@@ -42,16 +42,31 @@ Sets `TERMAGE_KITTY_GRAPHICS_VERBOSE=1` for the process (backend `q=0`) and adds
 
 ## Text overlays
 
-Kitty's `z` placement index controls image stacking relative to terminal text.
-Use a negative `z_index` to place the image behind text. Termage draws the image
-only; after `termage_draw` and `termage_flush`, write text through the
-application's normal terminal output at the desired cursor position. In the Go
-binding, set `Placement.ZIndex` to a negative value.
+Kitty's `z` placement index controls image stacking relative to terminal text
+and cell backgrounds. Termage maps semantic layers onto Kitty's three bands:
+
+| Termage layer plane | Kitty `z` range | Result |
+| --- | --- | --- |
+| `TERMAGE_LAYER_ABOVE_TEXT` | `>= 0` | In front of text and backgrounds (default) |
+| `TERMAGE_LAYER_BEHIND_TEXT` | `[-2^30, -1]` | Behind text glyphs, above colored backgrounds |
+| `TERMAGE_LAYER_BEHIND_BACKGROUND` | `< -2^30` | Behind text and colored backgrounds |
+
+`termage_layer.order` breaks ties within a plane. After `termage_draw` and
+`termage_flush`, write text through the application's normal terminal output at
+the desired cursor position. In Go, set `Placement.Layer` with
+`termage.BehindBackground(0)` (or `BehindText`).
+
+A `BehindBackground` image still sits behind cells that keep the terminal's
+default background. Opaque UI panels must paint an explicit background color to
+fully cover the image. Terminals that do not distinguish the `-2^30` boundary
+may treat every `z < 0` value as `BehindText`; query
+`termage_context_get_layer_caps` before relying on background coverage.
 
 TUI frameworks such as Bubble Tea manage their own screen updates. Coordinate
 image output with that render cycle instead of writing to the terminal
 independently, or a redraw may cover the image. This layering behavior is
-Kitty-specific; other protocols do not provide the same z-index guarantee.
+Kitty-specific; other protocols do not provide the same z-index guarantee, and
+cell renderers use `termage_surface_set_occlusions` instead.
 
 ## Animation capabilities and fallbacks
 

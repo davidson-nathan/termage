@@ -159,7 +159,7 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
         input.metrics.cell_width_px = 8U;
         input.metrics.cell_height_px = 16U;
     }
-    status = Place_ComputeDraw(context, placement, &input, &result);
+    status = Place_ComputeDraw(placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
     if (result.cellCols > UINT32_MAX / grid || result.cellRows > UINT32_MAX / grid)
@@ -190,8 +190,10 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
     Composite_OverBg(&scaled, context->backgroundRgba);
     if (context->cellDither == TERMAGE_CELL_DITHER_FS)
         CellCommon_Dither(&scaled, (int)DotCell_Depth(context));
-    uint32_t left = context->rendererSubmitting ? context->rendererTargetCellCol - 1U : context->origin.col;
-    uint32_t top = context->rendererSubmitting ? context->rendererTargetCellRow - 1U : context->origin.row;
+    uint32_t left =
+        context->rendererSubmitting ? context->rendererTargetCellCol - 1U : context->origin.col;
+    uint32_t top =
+        context->rendererSubmitting ? context->rendererTargetCellRow - 1U : context->origin.row;
     for (uint32_t row = 0U; row < result.cellRows; ++row)
     {
         bool haveSgr = false;
@@ -204,15 +206,13 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
             CellColorSpec fg;
             CellColorSpec bg;
             uint32_t codepoint;
-            if (Context_Protected(context, left + col + 1U,
-                                  top + row + 1U))
+            if (Context_Occluded(context, left + col + 1U, top + row + 1U))
             {
-                if (col + 1U < result.cellCols &&
-                    !Context_Protected(context, left + col + 2U,
-                                       top + row + 1U) &&
-                    (!Buffer_AppendCString(&frame, "\x1b[") ||
-                     !Buffer_AppendU32(&frame, left + col + 2U) ||
-                     !Buffer_AppendByte(&frame, 'G')))
+                if (col + 1U < result.cellCols
+                    && !Context_Occluded(context, left + col + 2U, top + row + 1U)
+                    && (!Buffer_AppendCString(&frame, "\x1b[")
+                        || !Buffer_AppendU32(&frame, left + col + 2U)
+                        || !Buffer_AppendByte(&frame, 'G')))
                 {
                     status = TERMAGE_STATUS_OUT_OF_MEMORY;
                     goto done;
@@ -246,11 +246,9 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
         {
             if (context->embedded)
             {
-                if (!Buffer_AppendCString(&frame, "\x1b[") ||
-                    !Buffer_AppendU32(&frame, top + row + 2U) ||
-                    !Buffer_AppendByte(&frame, ';') ||
-                    !Buffer_AppendU32(&frame, left + 1U) ||
-                    !Buffer_AppendByte(&frame, 'H'))
+                if (!Buffer_AppendCString(&frame, "\x1b[")
+                    || !Buffer_AppendU32(&frame, top + row + 2U) || !Buffer_AppendByte(&frame, ';')
+                    || !Buffer_AppendU32(&frame, left + 1U) || !Buffer_AppendByte(&frame, 'H'))
                 {
                     status = TERMAGE_STATUS_OUT_OF_MEMORY;
                     goto done;

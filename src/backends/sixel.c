@@ -1150,7 +1150,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         return Sixel_DrawSession(context, image);
     }
 
-    (void)placement->z_index;
+    (void)placement->layer;
     (void)placement->offset_x_px;
     (void)placement->offset_y_px;
 
@@ -1192,7 +1192,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     }
     else
     {
-        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
+        status = Place_ComputeDraw(placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)
@@ -1223,7 +1223,8 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     rasterW = Sixel_BandAlignWidth(placeOut.outWpx, placeOut.outHpx, rasterH);
     contentH = rasterH;
 
-    if (!context->embedded && placement->cols != 0U && placement->rows != 0U && placement->preserve_aspect == 0)
+    if (!context->embedded && placement->cols != 0U && placement->rows != 0U
+        && placement->preserve_aspect == 0)
     {
         uint64_t roundedH =
             ((uint64_t)placeOut.outHpx + k_sixelBandRows - 1U) / k_sixelBandRows * k_sixelBandRows;
@@ -1420,8 +1421,8 @@ static termage_status Sixel_EmitCUP(Context *context, uint32_t row, uint32_t col
     return Context_Emit(context, seq, (size_t)length);
 }
 
-static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t row,
-                                        uint32_t cols, uint32_t rows);
+static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t row, uint32_t cols,
+                                        uint32_t rows);
 
 static termage_status Sixel_ClearScreen(Context *context)
 {
@@ -1437,8 +1438,7 @@ static termage_status Sixel_ClearScreen(Context *context)
 
     memset(&size, 0, sizeof size);
     if (context->writeFn == NULL && context->writeFd >= 0 && isatty(context->writeFd) != 0
-        && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_col > 0U
-        && size.ws_row > 0U)
+        && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_col > 0U && size.ws_row > 0U)
     {
         cols = (uint32_t)size.ws_col;
         rows = (uint32_t)size.ws_row;
@@ -1526,16 +1526,15 @@ static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t
     }
     width = cols * cellW;
     height = rows * cellH;
-    alignedHeight = ((uint64_t)height + k_sixelBandRows - 1U) / k_sixelBandRows
-                    * k_sixelBandRows;
+    alignedHeight = ((uint64_t)height + k_sixelBandRows - 1U) / k_sixelBandRows * k_sixelBandRows;
     if (alignedHeight > UINT32_MAX)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
     rasterH = (uint32_t)alignedHeight;
     if (rasterH > TERMAGE_MAX_IMAGE_DIMENSION
-        || !Termage_SizeMul((size_t)width, (size_t)rasterH, &pixelCount)
-        || pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
+        || !Termage_SizeMul((size_t)width, (size_t)rasterH, &pixelCount) || pixelCount == 0U
+        || pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }

@@ -8,11 +8,49 @@
 namespace termage
 {
 
-using Insets = termage_insets;
+using CellPadding = termage_cell_padding;
+
+struct Layer
+{
+    termage_layer_plane plane = TERMAGE_LAYER_ABOVE_TEXT;
+    uint32_t order = 0;
+
+    [[nodiscard]] termage_layer ToC() const noexcept
+    {
+        termage_layer out{};
+        out.plane = plane;
+        out.order = order;
+        return out;
+    }
+
+    static Layer AboveText(uint32_t order = 0) noexcept
+    {
+        Layer layer;
+        layer.plane = TERMAGE_LAYER_ABOVE_TEXT;
+        layer.order = order;
+        return layer;
+    }
+
+    static Layer BehindText(uint32_t order = 0) noexcept
+    {
+        Layer layer;
+        layer.plane = TERMAGE_LAYER_BEHIND_TEXT;
+        layer.order = order;
+        return layer;
+    }
+
+    static Layer BehindBackground(uint32_t order = 0) noexcept
+    {
+        Layer layer;
+        layer.plane = TERMAGE_LAYER_BEHIND_BACKGROUND;
+        layer.order = order;
+        return layer;
+    }
+};
 
 class Placement
 {
-public:
+  public:
     Placement() = default;
 
     Placement &Cols(uint32_t cols) noexcept
@@ -45,9 +83,9 @@ public:
         return *this;
     }
 
-    Placement &ZIndex(int32_t zIndex) noexcept
+    Placement &SetLayer(Layer layer) noexcept
     {
-        m_zIndex = zIndex;
+        m_layer = layer;
         return *this;
     }
 
@@ -63,7 +101,7 @@ public:
         return *this;
     }
 
-    Placement &Padding(Insets padding) noexcept
+    Placement &Padding(CellPadding padding) noexcept
     {
         m_padding = padding;
         return *this;
@@ -77,23 +115,23 @@ public:
         placement.preserve_aspect = m_preserveAspect;
         placement.halign = m_halign;
         placement.valign = m_valign;
-        placement.z_index = m_zIndex;
+        placement.layer = m_layer.ToC();
         placement.offset_x_px = m_offsetXPx;
         placement.offset_y_px = m_offsetYPx;
         placement.padding = m_padding;
         return placement;
     }
 
-private:
+  private:
     uint32_t m_cols = 0;
     uint32_t m_rows = 0;
     int m_preserveAspect = 1;
     int32_t m_halign = 0;
     int32_t m_valign = 0;
-    int32_t m_zIndex = 0;
+    Layer m_layer{};
     uint32_t m_offsetXPx = 0;
     uint32_t m_offsetYPx = 0;
-    Insets m_padding{};
+    CellPadding m_padding{};
 };
 
 } // namespace termage

@@ -168,10 +168,26 @@ extern "C"
     } termage_cell_metrics;
 
     /* Interior spacing in terminal cells, in CSS order. */
-    typedef struct termage_insets
+    typedef struct termage_cell_padding
     {
         uint32_t top, right, bottom, left;
-    } termage_insets;
+    } termage_cell_padding;
+
+    /* Stacking plane relative to terminal text and cell backgrounds. */
+    typedef enum termage_layer_plane
+    {
+        TERMAGE_LAYER_ABOVE_TEXT = 0,
+        TERMAGE_LAYER_BEHIND_TEXT = 1,
+        TERMAGE_LAYER_BEHIND_BACKGROUND = 2
+    } termage_layer_plane;
+
+    /* Stacking intent. Order breaks ties within a plane; higher values sit
+     * closer to the viewer. It is the only image-to-image ordering knob. */
+    typedef struct termage_layer
+    {
+        termage_layer_plane plane;
+        uint32_t order;
+    } termage_layer;
 
     typedef struct termage_placement
     {
@@ -180,11 +196,28 @@ extern "C"
         int preserve_aspect;  /* nonzero default; 0 = stretch */
         int32_t halign;       /* -1 left, 0 center, 1 right */
         int32_t valign;       /* -1 top, 0 middle, 1 bottom */
-        int32_t z_index;      /* Kitty graphics protocol only; 0 = text layer */
+        termage_layer layer;  /* Kitty graphics protocol; see termage_layer_plane */
         uint32_t offset_x_px; /* Kitty graphics protocol precise placement */
         uint32_t offset_y_px;
-        termage_insets padding; /* Nonzero sides require a positive remaining size on that axis. */
+        termage_cell_padding
+            padding; /* Nonzero sides require a positive remaining size on that axis. */
     } termage_placement;
+
+    /* Zero-based terminal cell rectangle. */
+    typedef struct termage_rect
+    {
+        uint32_t col, row, cols, rows;
+    } termage_rect;
+
+    /* Layering capability bits for the resolved backend. */
+    typedef enum termage_layer_cap
+    {
+        TERMAGE_LAYER_CAP_NONE = 0,
+        TERMAGE_LAYER_CAP_BEHIND_TEXT = 1u << 0,       /* Kitty direct */
+        TERMAGE_LAYER_CAP_BEHIND_BACKGROUND = 1u << 1, /* Kitty direct */
+        TERMAGE_LAYER_CAP_IMAGE_STACKING = 1u << 2,    /* Kitty direct */
+        TERMAGE_LAYER_CAP_CELL_OCCLUSION = 1u << 3     /* Blockfit, Halfblock, Dot Cell */
+    } termage_layer_cap;
 
     typedef struct termage_context termage_context;
     typedef struct termage_image termage_image;
@@ -326,6 +359,9 @@ extern "C"
                                                 termage_protocol *protocol);
     termage_status termage_context_get_cell_metrics(const termage_context *context,
                                                     termage_cell_metrics *metrics);
+    /* Reports layering support for the resolved backend as a termage_layer_cap
+     * bitmask. Returns 0 before the protocol is resolved. */
+    termage_status termage_context_get_layer_caps(const termage_context *context, uint32_t *caps);
 
     /* Detection. termage_detect probes the given tty fd directly (saves/restores
      * terminal state). Alternatively a host event loop that owns the tty can use
@@ -376,7 +412,7 @@ extern "C"
     {
         uint32_t col;
         uint32_t row;
-        int preserve_cursor; /* save/restore within one packet only */
+        int preserve_cursor;     /* save/restore within one packet only */
         int synchronized_output; /* caller has verified DEC mode 2026 */
     } termage_origin;
 
@@ -395,19 +431,27 @@ extern "C"
     } termage_surface_stats;
 
     termage_status termage_surface_create(termage_context *parent, const termage_origin *origin,
-                                          const termage_placement *placement, termage_surface **out);
+                                          const termage_placement *placement,
+                                          termage_surface **out);
     /* Synchronous presentation borrows pixels only during the call. The host
      * chooses presentation times. Frame PTS and duration are ignored. */
-    termage_status termage_surface_present(termage_surface *surface, const termage_frame_view *view);
+    termage_status termage_surface_present(termage_surface *surface,
+                                           const termage_frame_view *view);
     termage_status termage_surface_draw(termage_surface *surface, const termage_image *image);
     termage_status termage_surface_configure(termage_surface *surface, const termage_origin *origin,
                                              const termage_placement *placement);
-    /* Protect one absolute, zero-based popup on cell protocols. A zero size
-     * releases it. The next submission repaints exposed cells. */
-    termage_status termage_surface_protect(termage_surface *surface, uint32_t col, uint32_t row,
-                                           uint32_t cols, uint32_t rows);
+    /* Replace the zero-based absolute screen rectangles that sit in front of
+     * this surface. count == 0 clears all occlusions and rects may be NULL.
+     * Cell backends skip these cells on the next submission. Non-empty sets
+     * return UNSUPPORTED on backends without occlusion support; Kitty accepts
+     * them as a no-op when the surface sits behind colored backgrounds. */
+    termage_status termage_surface_set_occlusions(termage_surface *surface,
+                                                  const termage_rect *rects, size_t count);
+    /* Change only the stacking layer; geometry and renderer state are kept. */
+    termage_status termage_surface_set_layer(termage_surface *surface, termage_layer layer);
     termage_status termage_surface_clear(termage_surface *surface);
-    termage_status termage_surface_get_stats(const termage_surface *surface, termage_surface_stats *out);
+    termage_status termage_surface_get_stats(const termage_surface *surface,
+                                             termage_surface_stats *out);
     /* Clears the owned output and releases resources even on output failure. */
     termage_status termage_surface_destroy(termage_surface *surface);
 
@@ -692,6 +736,69 @@ extern "C"
         void (*StopSession)(struct Context *context);
     } BackendVTable;
 
+    /* ------------------------------ layering ------------------------------- */
+
+    static inline bool Termage_LayerValid(termage_layer layer)
+    {
+        return layer.plane == TERMAGE_LAYER_ABOVE_TEXT || layer.plane == TERMAGE_LAYER_BEHIND_TEXT
+               || layer.plane == TERMAGE_LAYER_BEHIND_BACKGROUND;
+    }
+
+    /* Map a semantic layer onto Kitty's z-index bands. Kitty draws z >= 0 in
+     * front of text, -2^30 <= z < 0 behind text only, and z < -2^30 behind
+     * text and colored cell backgrounds. Values stay off the exact -2^30
+     * boundary and off INT32_MIN to avoid emulator edge cases. */
+    static inline int32_t Termage_LayerToKittyZ(termage_layer layer)
+    {
+        const uint32_t maxOffset = 1073741822U;
+        uint32_t order = layer.order > maxOffset ? maxOffset : layer.order;
+
+        if (layer.plane == TERMAGE_LAYER_BEHIND_TEXT)
+        {
+            return -1073741823 + (int32_t)order;
+        }
+
+        if (layer.plane == TERMAGE_LAYER_BEHIND_BACKGROUND)
+        {
+            return -2147483647 + (int32_t)order;
+        }
+
+        return layer.order > (uint32_t)INT32_MAX ? INT32_MAX : (int32_t)layer.order;
+    }
+
+    /* ----------------------------- occlusion ------------------------------- */
+
+#define TERMAGE_INLINE_OCCLUSIONS 8U
+#define TERMAGE_MAX_OCCLUSIONS 256U
+
+    typedef struct OcclusionList
+    {
+        termage_rect inlineRects[TERMAGE_INLINE_OCCLUSIONS];
+        termage_rect *heapRects; /* NULL while count <= TERMAGE_INLINE_OCCLUSIONS */
+        size_t count;
+        size_t capacity; /* heap allocation capacity in rects */
+    } OcclusionList;
+
+    static inline bool OcclusionList_Contains(const OcclusionList *list, uint32_t col, uint32_t row)
+    {
+        const termage_rect *rects =
+            list->count <= TERMAGE_INLINE_OCCLUSIONS ? list->inlineRects : list->heapRects;
+        size_t index;
+
+        for (index = 0U; index < list->count; ++index)
+        {
+            const termage_rect *rect = &rects[index];
+
+            if (col > rect->col && col - rect->col <= rect->cols && row > rect->row
+                && row - rect->row <= rect->rows)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
 #define TERMAGE_WRITER_MAX_PACKET_BYTES (8U * 1024U * 1024U)
 #define TERMAGE_WRITER_PENDING_PACKET_BYTES 0U
 #define TERMAGE_MAX_SOURCE_BYTES (512U * 1024U * 1024U)
@@ -794,7 +901,7 @@ extern "C"
         /* Session-only cursor state. One-shot drawing never consults these
          * fields, which keeps its byte stream and conservative cursor policy
          * unchanged. */
-        uint32_t popupCol, popupRow, popupCols, popupRows;
+        OcclusionList occlusions;
         bool embedded;
         termage_origin origin;
         bool rendererSessionActive;
@@ -892,10 +999,9 @@ extern "C"
     } Context;
 
     /* Encoder coordinates are one-based. */
-    static inline bool Context_Protected(const Context *ctx, uint32_t col, uint32_t row)
+    static inline bool Context_Occluded(const Context *ctx, uint32_t col, uint32_t row)
     {
-        return col > ctx->popupCol && col - ctx->popupCol <= ctx->popupCols &&
-               row > ctx->popupRow && row - ctx->popupRow <= ctx->popupRows;
+        return ctx->occlusions.count != 0U && OcclusionList_Contains(&ctx->occlusions, col, row);
     }
 
     struct KittyGraphicsLiveId
@@ -1300,8 +1406,8 @@ extern "C"
     /* Consume padding once before passing the inner box to a backend. */
     termage_status Place_Inner(termage_placement *box, termage_origin *origin);
 
-    termage_status Place_ComputeDraw(Context *context, const termage_placement *placement,
-                                     Place_Input *input, Place_Result *out);
+    termage_status Place_ComputeDraw(const termage_placement *placement, Place_Input *input,
+                                     Place_Result *out);
     termage_status Place_Compute(const Place_Input *input, Place_Result *out);
 
     /* Box-filter downscale / nearest upscale into a new owned Image. Output
@@ -39588,15 +39694,15 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
                             (uint8_t)(cell->bg >> 8U), (uint8_t)cell->bg, 0U};
         const BlockfitGlyph *candidates;
         (void)Blockfit_GetCandidates(context->blockfitGlyphs, &candidates);
-        if (Context_Protected(context, originCol + (uint32_t)(index % cols),
-                              originRow + (uint32_t)(index / cols)))
+        if (Context_Occluded(context, originCol + (uint32_t)(index % cols),
+                             originRow + (uint32_t)(index / cols)))
             continue;
         if (session && context->blockfitPreviousValid
             && CellCommon_CellEqual(cell, &context->blockfitPreviousCells[index]))
             continue;
         /* Adjacent changed cells form one run. Restart after any gap or wrap. */
-        if ((session || context->embedded) &&
-            (!context->embedded || index != nextCell || index % cols == 0U))
+        if ((session || context->embedded)
+            && (!context->embedded || index != nextCell || index % cols == 0U))
         {
             char move[48];
             int length =
@@ -39647,7 +39753,8 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     }
     if (!session)
     {
-        if (!Buffer_AppendCString(&context->blockfitFrame, context->embedded ? "\x1b[0m" : "\x1b[0m\n"))
+        if (!Buffer_AppendCString(&context->blockfitFrame,
+                                  context->embedded ? "\x1b[0m" : "\x1b[0m\n"))
         {
             status = TERMAGE_STATUS_OUT_OF_MEMORY;
             goto done;
@@ -39768,7 +39875,7 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
     input.metrics.cell_height_px = cellH;
     input.metrics.grid_cols = context->metrics.grid_cols;
     input.metrics.grid_rows = context->metrics.grid_rows;
-    status = Place_ComputeDraw(context, placement, &input, &result);
+    status = Place_ComputeDraw(placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
     if (result.cellCols > UINT32_MAX / context->blockfitGrid
@@ -39804,10 +39911,8 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
     {
         Buffer_Destroy(&context->blockfitScaled);
         Buffer_Destroy(&context->blockfitFrame);
-        if (!Buffer_InitLimited(&context->blockfitScaled, bytes,
-                                TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
-            || !Buffer_InitLimited(&context->blockfitFrame, 4096U,
-                                   TERMAGE_WRITER_MAX_PACKET_BYTES))
+        if (!Buffer_InitLimited(&context->blockfitScaled, bytes, TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+            || !Buffer_InitLimited(&context->blockfitFrame, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
         {
             Buffer_Destroy(&context->blockfitScaled);
             Buffer_Destroy(&context->blockfitFrame);
@@ -40367,7 +40472,7 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
         input.metrics.cell_width_px = 8U;
         input.metrics.cell_height_px = 16U;
     }
-    status = Place_ComputeDraw(context, placement, &input, &result);
+    status = Place_ComputeDraw(placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
     if (result.cellCols > UINT32_MAX / grid || result.cellRows > UINT32_MAX / grid)
@@ -40398,8 +40503,10 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
     Composite_OverBg(&scaled, context->backgroundRgba);
     if (context->cellDither == TERMAGE_CELL_DITHER_FS)
         CellCommon_Dither(&scaled, (int)DotCell_Depth(context));
-    uint32_t left = context->rendererSubmitting ? context->rendererTargetCellCol - 1U : context->origin.col;
-    uint32_t top = context->rendererSubmitting ? context->rendererTargetCellRow - 1U : context->origin.row;
+    uint32_t left =
+        context->rendererSubmitting ? context->rendererTargetCellCol - 1U : context->origin.col;
+    uint32_t top =
+        context->rendererSubmitting ? context->rendererTargetCellRow - 1U : context->origin.row;
     for (uint32_t row = 0U; row < result.cellRows; ++row)
     {
         bool haveSgr = false;
@@ -40412,15 +40519,13 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
             CellColorSpec fg;
             CellColorSpec bg;
             uint32_t codepoint;
-            if (Context_Protected(context, left + col + 1U,
-                                  top + row + 1U))
+            if (Context_Occluded(context, left + col + 1U, top + row + 1U))
             {
-                if (col + 1U < result.cellCols &&
-                    !Context_Protected(context, left + col + 2U,
-                                       top + row + 1U) &&
-                    (!Buffer_AppendCString(&frame, "\x1b[") ||
-                     !Buffer_AppendU32(&frame, left + col + 2U) ||
-                     !Buffer_AppendByte(&frame, 'G')))
+                if (col + 1U < result.cellCols
+                    && !Context_Occluded(context, left + col + 2U, top + row + 1U)
+                    && (!Buffer_AppendCString(&frame, "\x1b[")
+                        || !Buffer_AppendU32(&frame, left + col + 2U)
+                        || !Buffer_AppendByte(&frame, 'G')))
                 {
                     status = TERMAGE_STATUS_OUT_OF_MEMORY;
                     goto done;
@@ -40454,11 +40559,9 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
         {
             if (context->embedded)
             {
-                if (!Buffer_AppendCString(&frame, "\x1b[") ||
-                    !Buffer_AppendU32(&frame, top + row + 2U) ||
-                    !Buffer_AppendByte(&frame, ';') ||
-                    !Buffer_AppendU32(&frame, left + 1U) ||
-                    !Buffer_AppendByte(&frame, 'H'))
+                if (!Buffer_AppendCString(&frame, "\x1b[")
+                    || !Buffer_AppendU32(&frame, top + row + 2U) || !Buffer_AppendByte(&frame, ';')
+                    || !Buffer_AppendU32(&frame, left + 1U) || !Buffer_AppendByte(&frame, 'H'))
                 {
                     status = TERMAGE_STATUS_OUT_OF_MEMORY;
                     goto done;
@@ -40951,8 +41054,8 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
             uint32_t start = col;
             size_t index;
 
-            if (Context_Protected(context, context->rendererTargetCellCol + col,
-                                  context->rendererTargetCellRow + row))
+            if (Context_Occluded(context, context->rendererTargetCellCol + col,
+                                 context->rendererTargetCellRow + row))
             {
                 col++;
                 continue;
@@ -40972,8 +41075,8 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
             {
                 while (
                     col < context->rendererTargetCellCols
-                    && !Context_Protected(context, context->rendererTargetCellCol + col,
-                                          context->rendererTargetCellRow + row)
+                    && !Context_Occluded(context, context->rendererTargetCellCol + col,
+                                         context->rendererTargetCellRow + row)
                     && !CellCommon_CellEqual(
                         &context
                              ->halfblockCurrentCells[(size_t)row * context->rendererTargetCellCols
@@ -40987,20 +41090,20 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
             }
             else
             {
-                while (col < context->rendererTargetCellCols &&
-                       !Context_Protected(context, context->rendererTargetCellCol + col,
-                                          context->rendererTargetCellRow + row))
+                while (col < context->rendererTargetCellCols
+                       && !Context_Occluded(context, context->rendererTargetCellCol + col,
+                                            context->rendererTargetCellRow + row))
                     col++;
             }
 
             if (context->embedded)
             {
                 Buffer *frame = &context->halfblockFrame;
-                if (!Buffer_AppendCString(frame, "\x1b[") ||
-                    !Buffer_AppendU32(frame, context->rendererTargetCellRow + row) ||
-                    !Buffer_AppendByte(frame, ';') ||
-                    !Buffer_AppendU32(frame, context->rendererTargetCellCol + start) ||
-                    !Buffer_AppendByte(frame, 'H'))
+                if (!Buffer_AppendCString(frame, "\x1b[")
+                    || !Buffer_AppendU32(frame, context->rendererTargetCellRow + row)
+                    || !Buffer_AppendByte(frame, ';')
+                    || !Buffer_AppendU32(frame, context->rendererTargetCellCol + start)
+                    || !Buffer_AppendByte(frame, 'H'))
                     return TERMAGE_STATUS_OUT_OF_MEMORY;
             }
             else
@@ -41111,7 +41214,7 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
         return Halfblock_DrawSession(context, image);
     }
 
-    (void)placement->z_index;
+    (void)placement->layer;
     (void)placement->offset_x_px;
     (void)placement->offset_y_px;
 
@@ -41149,7 +41252,7 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
     }
     else
     {
-        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
+        status = Place_ComputeDraw(placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)
@@ -41249,7 +41352,7 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
             if (row + 1U < placeOut.cellRows)
             {
                 status = Halfblock_EmitCUP(context, context->origin.row + row + 2U,
-                                          context->origin.col + 1U);
+                                           context->origin.col + 1U);
                 if (status != TERMAGE_STATUS_OK)
                 {
                     Image_Destroy(sample);
@@ -41808,7 +41911,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    (void)placement->z_index;
+    (void)placement->layer;
     (void)placement->offset_x_px;
     (void)placement->offset_y_px;
 
@@ -41850,7 +41953,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     }
     else
     {
-        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
+        status = Place_ComputeDraw(placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)
@@ -42646,16 +42749,19 @@ static bool KittyGraphics_BuildTransmitControl(Buffer *ctrl, uint32_t format, ui
             }
         }
 
-        if (placement->z_index != 0)
         {
-            if (!Buffer_AppendCString(ctrl, ",z="))
+            int32_t z = Termage_LayerToKittyZ(placement->layer);
+            if (z != 0)
             {
-                return false;
-            }
+                if (!Buffer_AppendCString(ctrl, ",z="))
+                {
+                    return false;
+                }
 
-            if (!KittyGraphics_AppendI32(ctrl, placement->z_index))
-            {
-                return false;
+                if (!KittyGraphics_AppendI32(ctrl, z))
+                {
+                    return false;
+                }
             }
         }
 
@@ -42745,12 +42851,14 @@ static bool KittyGraphics_BuildContinueControl(Buffer *ctrl, uint32_t imageId, b
             }
         }
 
-        if (placement->z_index != 0)
         {
-            if (!Buffer_AppendCString(ctrl, ",z=")
-                || !KittyGraphics_AppendI32(ctrl, placement->z_index))
+            int32_t z = Termage_LayerToKittyZ(placement->layer);
+            if (z != 0)
             {
-                return false;
+                if (!Buffer_AppendCString(ctrl, ",z=") || !KittyGraphics_AppendI32(ctrl, z))
+                {
+                    return false;
+                }
             }
         }
 
@@ -42825,11 +42933,12 @@ static bool KittyGraphics_BuildFileControl(Buffer *ctrl, uint32_t imageId, bool 
             return false;
         }
 
-        if (placement->z_index != 0
-            && (!Buffer_AppendCString(ctrl, ",z=")
-                || !KittyGraphics_AppendI32(ctrl, placement->z_index)))
         {
-            return false;
+            int32_t z = Termage_LayerToKittyZ(placement->layer);
+            if (z != 0 && (!Buffer_AppendCString(ctrl, ",z=") || !KittyGraphics_AppendI32(ctrl, z)))
+            {
+                return false;
+            }
         }
 
         if (unicodePlaceholders
@@ -43283,7 +43392,7 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     }
     else
     {
-        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
+        status = Place_ComputeDraw(placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)
@@ -43842,24 +43951,22 @@ static int KittyGraphicsAnim_QuietMode(void)
     return 2;
 }
 
-static bool KittyGraphicsAnim_WriteCommand(Buffer *out, const char *control,
-                                   const uint8_t *payload, size_t payloadLen)
+static bool KittyGraphicsAnim_WriteCommand(Buffer *out, const char *control, const uint8_t *payload,
+                                           size_t payloadLen)
 {
     if (out == NULL || control == NULL)
     {
         return false;
     }
 
-    if (!Buffer_AppendCString(out, "\x1b_G") ||
-        !Buffer_AppendCString(out, control))
+    if (!Buffer_AppendCString(out, "\x1b_G") || !Buffer_AppendCString(out, control))
     {
         return false;
     }
 
     if (payloadLen > 0U)
     {
-        if (!Buffer_AppendByte(out, (uint8_t)';') ||
-            !Buffer_Append(out, payload, payloadLen))
+        if (!Buffer_AppendByte(out, (uint8_t)';') || !Buffer_Append(out, payload, payloadLen))
         {
             return false;
         }
@@ -43870,17 +43977,15 @@ static bool KittyGraphicsAnim_WriteCommand(Buffer *out, const char *control,
 
 /* Cheap alpha scan over an RGBA8 rectangle inside a tight canvas
  * (stride = canvasW * 4). */
-static bool KittyGraphicsAnim_RectIsOpaque(const uint8_t *rgba, uint32_t canvasW,
-                                           uint32_t canvasH, uint32_t x,
-                                           uint32_t y, uint32_t w, uint32_t h)
+static bool KittyGraphicsAnim_RectIsOpaque(const uint8_t *rgba, uint32_t canvasW, uint32_t canvasH,
+                                           uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 {
     uint32_t row;
     uint32_t col;
 
-    if (rgba == NULL || canvasW == 0U || canvasH == 0U || w == 0U ||
-        h == 0U || canvasW > TERMAGE_MAX_IMAGE_DIMENSION ||
-        canvasH > TERMAGE_MAX_IMAGE_DIMENSION ||
-        (uint64_t)canvasW * (uint64_t)canvasH > TERMAGE_MAX_IMAGE_PIXELS)
+    if (rgba == NULL || canvasW == 0U || canvasH == 0U || w == 0U || h == 0U
+        || canvasW > TERMAGE_MAX_IMAGE_DIMENSION || canvasH > TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)canvasW * (uint64_t)canvasH > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return false;
     }
@@ -43892,8 +43997,7 @@ static bool KittyGraphicsAnim_RectIsOpaque(const uint8_t *rgba, uint32_t canvasW
 
     for (row = 0U; row < h; ++row)
     {
-        const uint8_t *rowPx =
-            rgba + ((size_t)(y + row) * (size_t)canvasW + (size_t)x) * 4U;
+        const uint8_t *rowPx = rgba + ((size_t)(y + row) * (size_t)canvasW + (size_t)x) * 4U;
 
         for (col = 0U; col < w; ++col)
         {
@@ -43907,22 +44011,18 @@ static bool KittyGraphicsAnim_RectIsOpaque(const uint8_t *rgba, uint32_t canvasW
     return true;
 }
 
-static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
-                                                    const uint8_t *rgba,
-                                                    uint32_t canvasW,
-                                                    uint32_t canvasH, uint32_t x,
-                                                    uint32_t y, uint32_t w,
-                                                    uint32_t h, bool useRgb)
+static termage_status KittyGraphicsAnim_PackPayload(Buffer *out, const uint8_t *rgba,
+                                                    uint32_t canvasW, uint32_t canvasH, uint32_t x,
+                                                    uint32_t y, uint32_t w, uint32_t h, bool useRgb)
 {
     size_t pixelCount;
     size_t need;
     uint32_t row;
     uint32_t col;
 
-    if (out == NULL || rgba == NULL || canvasW == 0U || canvasH == 0U ||
-        w == 0U || h == 0U || canvasW > TERMAGE_MAX_IMAGE_DIMENSION ||
-        canvasH > TERMAGE_MAX_IMAGE_DIMENSION ||
-        (uint64_t)canvasW * (uint64_t)canvasH > TERMAGE_MAX_IMAGE_PIXELS)
+    if (out == NULL || rgba == NULL || canvasW == 0U || canvasH == 0U || w == 0U || h == 0U
+        || canvasW > TERMAGE_MAX_IMAGE_DIMENSION || canvasH > TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)canvasW * (uint64_t)canvasH > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -43932,8 +44032,8 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (!Termage_SizeMul((size_t)w, (size_t)h, &pixelCount) ||
-        !Termage_SizeMul(pixelCount, useRgb ? 3U : 4U, &need))
+    if (!Termage_SizeMul((size_t)w, (size_t)h, &pixelCount)
+        || !Termage_SizeMul(pixelCount, useRgb ? 3U : 4U, &need))
     {
         return TERMAGE_STATUS_IO;
     }
@@ -43952,8 +44052,7 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
 
     if (!useRgb && x == 0U && w == canvasW)
     {
-        const uint8_t *src =
-            rgba + (size_t)y * (size_t)canvasW * 4U;
+        const uint8_t *src = rgba + (size_t)y * (size_t)canvasW * 4U;
 
         if (!Buffer_Append(out, src, need))
         {
@@ -43965,8 +44064,7 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
 
     for (row = 0U; row < h; ++row)
     {
-        const uint8_t *rowPx =
-            rgba + ((size_t)(y + row) * (size_t)canvasW + (size_t)x) * 4U;
+        const uint8_t *rowPx = rgba + ((size_t)(y + row) * (size_t)canvasW + (size_t)x) * 4U;
 
         if (useRgb)
         {
@@ -43974,9 +44072,8 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
             {
                 const uint8_t *px = rowPx + (size_t)col * 4U;
 
-                if (!Buffer_AppendByte(out, px[0]) ||
-                    !Buffer_AppendByte(out, px[1]) ||
-                    !Buffer_AppendByte(out, px[2]))
+                if (!Buffer_AppendByte(out, px[0]) || !Buffer_AppendByte(out, px[1])
+                    || !Buffer_AppendByte(out, px[2]))
                 {
                     return TERMAGE_STATUS_OUT_OF_MEMORY;
                 }
@@ -43993,10 +44090,8 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
 
 /* Compress payload with zlib (RFC 1950) when kittyZlib is set. Use compressed
  * bytes only when compressed size plus ",o=z" overhead is strictly smaller. */
-static termage_status KittyGraphicsAnim_MaybeCompress(Context *context,
-                                                      Buffer *payload,
-                                                      Buffer *compressed,
-                                                      bool *usedZlib)
+static termage_status KittyGraphicsAnim_MaybeCompress(Context *context, Buffer *payload,
+                                                      Buffer *compressed, bool *usedZlib)
 {
     mz_ulong bound;
     mz_ulong destLen;
@@ -44009,8 +44104,8 @@ static termage_status KittyGraphicsAnim_MaybeCompress(Context *context,
 
     *usedZlib = false;
 
-    if (context == NULL || payload == NULL || compressed == NULL ||
-        payload->data == NULL || payload->count == 0U)
+    if (context == NULL || payload == NULL || compressed == NULL || payload->data == NULL
+        || payload->count == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -44036,17 +44131,15 @@ static termage_status KittyGraphicsAnim_MaybeCompress(Context *context,
     }
 
     destLen = bound;
-    rc = mz_compress2(compressed->data, &destLen, payload->data,
-                      (mz_ulong)payload->count, MZ_DEFAULT_COMPRESSION);
+    rc = mz_compress2(compressed->data, &destLen, payload->data, (mz_ulong)payload->count,
+                      MZ_DEFAULT_COMPRESSION);
 
-    if (rc != MZ_OK || destLen == 0U ||
-        destLen > (mz_ulong)compressed->capacity)
+    if (rc != MZ_OK || destLen == 0U || destLen > (mz_ulong)compressed->capacity)
     {
         return TERMAGE_STATUS_OK;
     }
 
-    if ((size_t)destLen + (size_t)TERMAGE_KITTY_GRAPHICS_OZ_OVERHEAD <
-        payload->count)
+    if ((size_t)destLen + (size_t)TERMAGE_KITTY_GRAPHICS_OZ_OVERHEAD < payload->count)
     {
         compressed->count = (size_t)destLen;
         *usedZlib = true;
@@ -44055,9 +44148,8 @@ static termage_status KittyGraphicsAnim_MaybeCompress(Context *context,
     return TERMAGE_STATUS_OK;
 }
 
-void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
-                                        const uint8_t *currRgba, uint32_t width,
-                                        uint32_t height,
+void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba, const uint8_t *currRgba,
+                                        uint32_t width, uint32_t height,
                                         KittyAnimDirtyRect *outRect)
 {
     uint32_t minX;
@@ -44075,10 +44167,9 @@ void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
 
     memset(outRect, 0, sizeof *outRect);
 
-    if (prevRgba == NULL || currRgba == NULL || width == 0U || height == 0U ||
-        width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        height > TERMAGE_MAX_IMAGE_DIMENSION ||
-        (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
+    if (prevRgba == NULL || currRgba == NULL || width == 0U || height == 0U
+        || width > TERMAGE_MAX_IMAGE_DIMENSION || height > TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return;
     }
@@ -44091,18 +44182,16 @@ void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
 
     for (row = 0U; row < height; ++row)
     {
-        const uint8_t *prevRow =
-            prevRgba + (size_t)row * (size_t)width * 4U;
-        const uint8_t *currRow =
-            currRgba + (size_t)row * (size_t)width * 4U;
+        const uint8_t *prevRow = prevRgba + (size_t)row * (size_t)width * 4U;
+        const uint8_t *currRow = currRgba + (size_t)row * (size_t)width * 4U;
 
         for (col = 0U; col < width; ++col)
         {
             const uint8_t *prevPx = prevRow + (size_t)col * 4U;
             const uint8_t *currPx = currRow + (size_t)col * 4U;
 
-            if (prevPx[0] != currPx[0] || prevPx[1] != currPx[1] ||
-                prevPx[2] != currPx[2] || prevPx[3] != currPx[3])
+            if (prevPx[0] != currPx[0] || prevPx[1] != currPx[1] || prevPx[2] != currPx[2]
+                || prevPx[3] != currPx[3])
             {
                 if (changed == UINT32_MAX)
                 {
@@ -44150,8 +44239,8 @@ bool KittyGraphicsAnim_PartialIsCheaper(size_t partialSize, size_t fullSize)
 {
     double rhs;
 
-    rhs = (double)fullSize * (double)TERMAGE_KITTY_PARTIAL_THRESHOLD -
-          (double)TERMAGE_KITTY_PARTIAL_CPU_PENALTY;
+    rhs = (double)fullSize * (double)TERMAGE_KITTY_PARTIAL_THRESHOLD
+          - (double)TERMAGE_KITTY_PARTIAL_CPU_PENALTY;
 
     if (!(rhs > 0.0))
     {
@@ -44161,10 +44250,10 @@ bool KittyGraphicsAnim_PartialIsCheaper(size_t partialSize, size_t fullSize)
     return (double)partialSize < rhs;
 }
 
-static termage_status KittyGraphicsAnim_MeasurePacked(
-    AnimationRenderer *renderer, Context *context, const uint8_t *rgba,
-    uint32_t canvasW, uint32_t canvasH, uint32_t x, uint32_t y, uint32_t w,
-    uint32_t h, size_t *outSize)
+static termage_status KittyGraphicsAnim_MeasurePacked(AnimationRenderer *renderer, Context *context,
+                                                      const uint8_t *rgba, uint32_t canvasW,
+                                                      uint32_t canvasH, uint32_t x, uint32_t y,
+                                                      uint32_t w, uint32_t h, size_t *outSize)
 {
     termage_status status;
     bool useRgb;
@@ -44177,8 +44266,8 @@ static termage_status KittyGraphicsAnim_MeasurePacked(
 
     *outSize = 0U;
 
-    if (renderer == NULL || context == NULL || rgba == NULL || canvasW == 0U ||
-        canvasH == 0U || w == 0U || h == 0U)
+    if (renderer == NULL || context == NULL || rgba == NULL || canvasW == 0U || canvasH == 0U
+        || w == 0U || h == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -44189,8 +44278,8 @@ static termage_status KittyGraphicsAnim_MeasurePacked(
     }
 
     useRgb = KittyGraphicsAnim_RectIsOpaque(rgba, canvasW, canvasH, x, y, w, h);
-    status = KittyGraphicsAnim_PackPayload(&renderer->payloadBuf, rgba, canvasW,
-                                           canvasH, x, y, w, h, useRgb);
+    status = KittyGraphicsAnim_PackPayload(&renderer->payloadBuf, rgba, canvasW, canvasH, x, y, w,
+                                           h, useRgb);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -44198,29 +44287,25 @@ static termage_status KittyGraphicsAnim_MeasurePacked(
     }
 
     status = KittyGraphicsAnim_MaybeCompress(context, &renderer->payloadBuf,
-                                             &renderer->compressedBuf,
-                                             &useZlib);
+                                             &renderer->compressedBuf, &useZlib);
 
     if (status != TERMAGE_STATUS_OK)
     {
         return status;
     }
 
-    *outSize = useZlib ? renderer->compressedBuf.count
-                       : renderer->payloadBuf.count;
+    *outSize = useZlib ? renderer->compressedBuf.count : renderer->payloadBuf.count;
     return TERMAGE_STATUS_OK;
 }
 
-static size_t KittyGraphicsAnim_PartialOverhead(uint32_t x, uint32_t y,
-                                                uint32_t canvasFrame)
+static size_t KittyGraphicsAnim_PartialOverhead(uint32_t x, uint32_t y, uint32_t canvasFrame)
 {
     char keys[80];
     int len;
 
     if (canvasFrame != 0U)
     {
-        len = snprintf(keys, sizeof keys, ",x=%u,y=%u,c=%u,X=1", x, y,
-                       canvasFrame);
+        len = snprintf(keys, sizeof keys, ",x=%u,y=%u,c=%u,X=1", x, y, canvasFrame);
     }
     else
     {
@@ -44241,12 +44326,13 @@ static size_t KittyGraphicsAnim_PartialOverhead(uint32_t x, uint32_t y,
  * disposal/blend operation on the previous frame can change pixels outside
  * the current source rectangle, so the exact dirty analyzer is authoritative
  * in that case. Empty and full-canvas rects fall back to the full-frame path. */
-static bool KittyGraphicsAnim_SelectPartialRect(
-    Context *context, AnimationRenderer *renderer, const uint8_t *prevRgba,
-    const uint8_t *currRgba, uint32_t width, uint32_t height, uint32_t sourceX,
-    uint32_t sourceY, uint32_t sourceW, uint32_t sourceH,
-    uint8_t previousDisposal, uint8_t previousBlend, uint32_t canvasFrame,
-    KittyAnimDirtyRect *outRect)
+static bool KittyGraphicsAnim_SelectPartialRect(Context *context, AnimationRenderer *renderer,
+                                                const uint8_t *prevRgba, const uint8_t *currRgba,
+                                                uint32_t width, uint32_t height, uint32_t sourceX,
+                                                uint32_t sourceY, uint32_t sourceW,
+                                                uint32_t sourceH, uint8_t previousDisposal,
+                                                uint8_t previousBlend, uint32_t canvasFrame,
+                                                KittyAnimDirtyRect *outRect)
 {
     KittyAnimDirtyRect rect;
     size_t fullSize = 0U;
@@ -44260,8 +44346,8 @@ static bool KittyGraphicsAnim_SelectPartialRect(
         memset(outRect, 0, sizeof *outRect);
     }
 
-    if (context == NULL || renderer == NULL || prevRgba == NULL ||
-        currRgba == NULL || width == 0U || height == 0U)
+    if (context == NULL || renderer == NULL || prevRgba == NULL || currRgba == NULL || width == 0U
+        || height == 0U)
     {
         return false;
     }
@@ -44288,8 +44374,7 @@ static bool KittyGraphicsAnim_SelectPartialRect(
     }
     else
     {
-        KittyGraphicsAnim_AnalyzeDirtyRect(prevRgba, currRgba, width, height,
-                                           &rect);
+        KittyGraphicsAnim_AnalyzeDirtyRect(prevRgba, currRgba, width, height, &rect);
     }
 
     if (rect.w == 0U || rect.h == 0U)
@@ -44302,18 +44387,16 @@ static bool KittyGraphicsAnim_SelectPartialRect(
         return false;
     }
 
-    status = KittyGraphicsAnim_MeasurePacked(renderer, context, currRgba, width,
-                                             height, 0U, 0U, width, height,
-                                             &fullSize);
+    status = KittyGraphicsAnim_MeasurePacked(renderer, context, currRgba, width, height, 0U, 0U,
+                                             width, height, &fullSize);
 
     if (status != TERMAGE_STATUS_OK)
     {
         return false;
     }
 
-    status = KittyGraphicsAnim_MeasurePacked(renderer, context, currRgba, width,
-                                             height, rect.x, rect.y, rect.w,
-                                             rect.h, &partialSize);
+    status = KittyGraphicsAnim_MeasurePacked(renderer, context, currRgba, width, height, rect.x,
+                                             rect.y, rect.w, rect.h, &partialSize);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -44340,9 +44423,9 @@ static bool KittyGraphicsAnim_SelectPartialRect(
     return true;
 }
 
-static termage_status KittyGraphicsAnim_RememberFrame(
-    AnimationRenderer *renderer, const uint8_t *rgba, uint32_t width,
-    uint32_t height)
+static termage_status KittyGraphicsAnim_RememberFrame(AnimationRenderer *renderer,
+                                                      const uint8_t *rgba, uint32_t width,
+                                                      uint32_t height)
 {
     size_t need;
 
@@ -44351,9 +44434,8 @@ static termage_status KittyGraphicsAnim_RememberFrame(
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (!Termage_SizeMul((size_t)width, (size_t)height, &need) ||
-        !Termage_SizeMul(need, 4U, &need) ||
-        need > (size_t)TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+    if (!Termage_SizeMul((size_t)width, (size_t)height, &need) || !Termage_SizeMul(need, 4U, &need)
+        || need > (size_t)TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -44372,11 +44454,10 @@ static termage_status KittyGraphicsAnim_RememberFrame(
 }
 
 static termage_status KittyGraphicsAnim_TransmitChunked(
-    AnimationRenderer *renderer, Buffer *out, char action, uint32_t imageId,
-    uint32_t width, uint32_t height, uint32_t gapMs, bool withPlace,
-    const Place_Result *place, const termage_placement *placement,
-    const uint8_t *raw, size_t rawLen, uint32_t format, bool useZlib,
-    int quiet, bool liveMode, bool partial, uint32_t originX, uint32_t originY,
+    AnimationRenderer *renderer, Buffer *out, char action, uint32_t imageId, uint32_t width,
+    uint32_t height, uint32_t gapMs, bool withPlace, const Place_Result *place,
+    const termage_placement *placement, const uint8_t *raw, size_t rawLen, uint32_t format,
+    bool useZlib, int quiet, bool liveMode, bool partial, uint32_t originX, uint32_t originY,
     uint32_t canvasFrame, uint32_t placementId)
 {
     size_t offset = 0U;
@@ -44431,26 +44512,22 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
         {
             if (liveMode && action == 'f')
             {
-                headLen = snprintf(head, sizeof head,
-                                   "a=f,i=%u,r=1,f=%u,s=%u,v=%u,t=d,X=1",
+                headLen = snprintf(head, sizeof head, "a=f,i=%u,r=1,f=%u,s=%u,v=%u,t=d,X=1",
                                    imageId, format, width, height);
             }
             else if (liveMode && action == 'T')
             {
-                headLen = snprintf(head, sizeof head,
-                                   "a=T,i=%u,f=%u,s=%u,v=%u,t=d", imageId,
+                headLen = snprintf(head, sizeof head, "a=T,i=%u,f=%u,s=%u,v=%u,t=d", imageId,
                                    format, width, height);
             }
             else if (action == 'f')
             {
-                headLen = snprintf(head, sizeof head,
-                                   "a=f,f=%u,s=%u,v=%u,t=d,i=%u", format, width,
+                headLen = snprintf(head, sizeof head, "a=f,f=%u,s=%u,v=%u,t=d,i=%u", format, width,
                                    height, imageId);
             }
             else
             {
-                headLen = snprintf(head, sizeof head,
-                                   "a=T,f=%u,s=%u,v=%u,t=d,i=%u", format, width,
+                headLen = snprintf(head, sizeof head, "a=T,f=%u,s=%u,v=%u,t=d,i=%u", format, width,
                                    height, imageId);
             }
 
@@ -44474,23 +44551,21 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
 
                 if (liveMode && action == 'f')
                 {
-                    rectLen = snprintf(rectKeys, sizeof rectKeys,
-                                       ",x=%u,y=%u", originX, originY);
+                    rectLen = snprintf(rectKeys, sizeof rectKeys, ",x=%u,y=%u", originX, originY);
                 }
                 else if (canvasFrame != 0U)
                 {
-                    rectLen = snprintf(rectKeys, sizeof rectKeys,
-                                       ",x=%u,y=%u,c=%u,X=1", originX, originY,
-                                       canvasFrame);
+                    rectLen = snprintf(rectKeys, sizeof rectKeys, ",x=%u,y=%u,c=%u,X=1", originX,
+                                       originY, canvasFrame);
                 }
                 else
                 {
-                    rectLen = snprintf(rectKeys, sizeof rectKeys,
-                                       ",x=%u,y=%u,X=1", originX, originY);
+                    rectLen =
+                        snprintf(rectKeys, sizeof rectKeys, ",x=%u,y=%u,X=1", originX, originY);
                 }
 
-                if (rectLen < 0 || (size_t)rectLen >= sizeof rectKeys ||
-                    ctrlLen + (size_t)rectLen >= sizeof ctrl)
+                if (rectLen < 0 || (size_t)rectLen >= sizeof rectKeys
+                    || ctrlLen + (size_t)rectLen >= sizeof ctrl)
                 {
                     return TERMAGE_STATUS_ENCODE;
                 }
@@ -44515,8 +44590,8 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
                 char gap[32];
                 int gapLen = snprintf(gap, sizeof gap, ",z=%u", gapMs);
 
-                if (gapLen < 0 || (size_t)gapLen >= sizeof gap ||
-                    ctrlLen + (size_t)gapLen >= sizeof ctrl)
+                if (gapLen < 0 || (size_t)gapLen >= sizeof gap
+                    || ctrlLen + (size_t)gapLen >= sizeof ctrl)
                 {
                     return TERMAGE_STATUS_ENCODE;
                 }
@@ -44525,26 +44600,25 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
                 ctrlLen += (size_t)gapLen;
             }
 
-            if (action == 'T' && withPlace && place != NULL && placement != NULL &&
-                (!more || renderer->context->embedded))
+            if (action == 'T' && withPlace && place != NULL && placement != NULL
+                && (!more || renderer->context->embedded))
             {
                 char placeKeys[112];
                 int placeLen;
 
                 if (placementId != 0U)
                 {
-                    placeLen = snprintf(placeKeys, sizeof placeKeys,
-                                        ",p=%u,c=%u,r=%u", placementId,
+                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",p=%u,c=%u,r=%u", placementId,
                                         place->cellCols, place->cellRows);
                 }
                 else
                 {
-                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",c=%u,r=%u",
-                                        place->cellCols, place->cellRows);
+                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",c=%u,r=%u", place->cellCols,
+                                        place->cellRows);
                 }
 
-                if (placeLen < 0 || (size_t)placeLen >= sizeof placeKeys ||
-                    ctrlLen + (size_t)placeLen >= sizeof ctrl)
+                if (placeLen < 0 || (size_t)placeLen >= sizeof placeKeys
+                    || ctrlLen + (size_t)placeLen >= sizeof ctrl)
                 {
                     return TERMAGE_STATUS_ENCODE;
                 }
@@ -44562,20 +44636,22 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
                     memcpy(ctrl + ctrlLen, offsets, (size_t)n);
                     ctrlLen += (size_t)n;
                 }
-                if (placement->z_index != 0)
                 {
-                    char zKey[32];
-                    int zLen = snprintf(zKey, sizeof zKey, ",z=%d",
-                                        (int)placement->z_index);
-
-                    if (zLen < 0 || (size_t)zLen >= sizeof zKey ||
-                        ctrlLen + (size_t)zLen >= sizeof ctrl)
+                    int32_t z = Termage_LayerToKittyZ(placement->layer);
+                    if (z != 0)
                     {
-                        return TERMAGE_STATUS_ENCODE;
-                    }
+                        char zKey[32];
+                        int zLen = snprintf(zKey, sizeof zKey, ",z=%d", (int)z);
 
-                    memcpy(ctrl + ctrlLen, zKey, (size_t)zLen);
-                    ctrlLen += (size_t)zLen;
+                        if (zLen < 0 || (size_t)zLen >= sizeof zKey
+                            || ctrlLen + (size_t)zLen >= sizeof ctrl)
+                        {
+                            return TERMAGE_STATUS_ENCODE;
+                        }
+
+                        memcpy(ctrl + ctrlLen, zKey, (size_t)zLen);
+                        ctrlLen += (size_t)zLen;
+                    }
                 }
             }
 
@@ -44591,8 +44667,7 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
         {
             headLen = snprintf(head, sizeof head, "a=%c,i=%u", action, imageId);
 
-            if (headLen < 0 || (size_t)headLen >= sizeof head ||
-                (size_t)headLen >= sizeof ctrl)
+            if (headLen < 0 || (size_t)headLen >= sizeof head || (size_t)headLen >= sizeof ctrl)
             {
                 return TERMAGE_STATUS_ENCODE;
             }
@@ -44607,18 +44682,17 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
 
                 if (placementId != 0U)
                 {
-                    placeLen = snprintf(placeKeys, sizeof placeKeys,
-                                        ",p=%u,c=%u,r=%u", placementId,
+                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",p=%u,c=%u,r=%u", placementId,
                                         place->cellCols, place->cellRows);
                 }
                 else
                 {
-                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",c=%u,r=%u",
-                                        place->cellCols, place->cellRows);
+                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",c=%u,r=%u", place->cellCols,
+                                        place->cellRows);
                 }
 
-                if (placeLen < 0 || (size_t)placeLen >= sizeof placeKeys ||
-                    ctrlLen + (size_t)placeLen >= sizeof ctrl)
+                if (placeLen < 0 || (size_t)placeLen >= sizeof placeKeys
+                    || ctrlLen + (size_t)placeLen >= sizeof ctrl)
                 {
                     return TERMAGE_STATUS_ENCODE;
                 }
@@ -44643,8 +44717,8 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
             char qKey[16];
             int qLen = snprintf(qKey, sizeof qKey, ",q=%d", quiet);
 
-            if (qLen < 0 || (size_t)qLen >= sizeof qKey ||
-                ctrlLen + (size_t)qLen + 1U > sizeof ctrl)
+            if (qLen < 0 || (size_t)qLen >= sizeof qKey
+                || ctrlLen + (size_t)qLen + 1U > sizeof ctrl)
             {
                 return TERMAGE_STATUS_OUT_OF_MEMORY;
             }
@@ -44659,8 +44733,7 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
             return TERMAGE_STATUS_IO;
         }
 
-        if (!KittyGraphicsAnim_WriteCommand(out, ctrl, b64Chunk->data,
-                                            b64Chunk->count))
+        if (!KittyGraphicsAnim_WriteCommand(out, ctrl, b64Chunk->data, b64Chunk->count))
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
@@ -44680,12 +44753,11 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
  * When partial is true, width/height are the rectangle size (s/v) packed from
  * origin (originX, originY) inside a canvasW-wide RGBA canvas. */
 static termage_status KittyGraphicsAnim_TransmitFrame(
-    AnimationRenderer *renderer, Buffer *out, char action, uint32_t imageId,
-    uint32_t canvasW, uint32_t canvasH, uint32_t gapMs, bool withPlace,
-    const Place_Result *place, const termage_placement *placement,
-    const uint8_t *rgba, int quiet, bool liveMode, bool partial,
-    uint32_t originX, uint32_t originY, uint32_t rectW, uint32_t rectH,
-    uint32_t canvasFrame, uint32_t placementId)
+    AnimationRenderer *renderer, Buffer *out, char action, uint32_t imageId, uint32_t canvasW,
+    uint32_t canvasH, uint32_t gapMs, bool withPlace, const Place_Result *place,
+    const termage_placement *placement, const uint8_t *rgba, int quiet, bool liveMode, bool partial,
+    uint32_t originX, uint32_t originY, uint32_t rectW, uint32_t rectH, uint32_t canvasFrame,
+    uint32_t placementId)
 {
     Context *context;
     termage_status status;
@@ -44699,8 +44771,8 @@ static termage_status KittyGraphicsAnim_TransmitFrame(
     uint32_t packX;
     uint32_t packY;
 
-    if (renderer == NULL || renderer->context == NULL || out == NULL ||
-        rgba == NULL || canvasW == 0U || canvasH == 0U)
+    if (renderer == NULL || renderer->context == NULL || out == NULL || rgba == NULL
+        || canvasW == 0U || canvasH == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -44721,20 +44793,18 @@ static termage_status KittyGraphicsAnim_TransmitFrame(
         canvasFrame = 0U;
     }
 
-    if (packW == 0U || packH == 0U || packX > canvasW ||
-        packW > canvasW - packX || packY > canvasH || packH > canvasH - packY)
+    if (packW == 0U || packH == 0U || packX > canvasW || packW > canvasW - packX || packY > canvasH
+        || packH > canvasH - packY)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
     context = renderer->context;
-    useRgb = KittyGraphicsAnim_RectIsOpaque(rgba, canvasW, canvasH, packX, packY,
-                                            packW, packH);
+    useRgb = KittyGraphicsAnim_RectIsOpaque(rgba, canvasW, canvasH, packX, packY, packW, packH);
     format = useRgb ? 24U : 32U;
 
-    status = KittyGraphicsAnim_PackPayload(&renderer->payloadBuf, rgba, canvasW,
-                                           canvasH, packX, packY, packW, packH,
-                                           useRgb);
+    status = KittyGraphicsAnim_PackPayload(&renderer->payloadBuf, rgba, canvasW, canvasH, packX,
+                                           packY, packW, packH, useRgb);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -44742,8 +44812,7 @@ static termage_status KittyGraphicsAnim_TransmitFrame(
     }
 
     status = KittyGraphicsAnim_MaybeCompress(context, &renderer->payloadBuf,
-                                             &renderer->compressedBuf,
-                                             &useZlib);
+                                             &renderer->compressedBuf, &useZlib);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -44761,14 +44830,14 @@ static termage_status KittyGraphicsAnim_TransmitFrame(
         transportLen = renderer->payloadBuf.count;
     }
 
-    return KittyGraphicsAnim_TransmitChunked(
-        renderer, out, action, imageId, packW, packH, gapMs, withPlace, place,
-        placement, transport, transportLen, format, useZlib, quiet, liveMode,
-        partial, packX, packY, canvasFrame, placementId);
+    return KittyGraphicsAnim_TransmitChunked(renderer, out, action, imageId, packW, packH, gapMs,
+                                             withPlace, place, placement, transport, transportLen,
+                                             format, useZlib, quiet, liveMode, partial, packX,
+                                             packY, canvasFrame, placementId);
 }
 
 static termage_status KittyGraphicsAnim_EmitControl(Context *context, Buffer *stream,
-                                            const char *control)
+                                                    const char *control)
 {
     Buffer cmd;
     termage_status status;
@@ -44818,8 +44887,8 @@ static uint32_t KittyGraphicsAnim_KittyGraphicsLoopValue(uint32_t loopCount)
     return loopCount + 1U;
 }
 
-static void KittyGraphicsAnim_PlaceFromRenderer(
-    const AnimationRenderer *renderer, Place_Result *place)
+static void KittyGraphicsAnim_PlaceFromRenderer(const AnimationRenderer *renderer,
+                                                Place_Result *place)
 {
     memset(place, 0, sizeof *place);
     place->outWpx = renderer->targetPixelWidth;
@@ -44832,9 +44901,8 @@ static void KittyGraphicsAnim_PlaceFromRenderer(
 
 static termage_status KittyGraphicsAnim_RequireSession(const Animation *animation)
 {
-    if (animation == NULL || animation->context == NULL ||
-        animation->renderer == NULL || !animation->renderer->prepared ||
-        animation->renderer->kittyImageId == 0U)
+    if (animation == NULL || animation->context == NULL || animation->renderer == NULL
+        || !animation->renderer->prepared || animation->renderer->kittyImageId == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -44842,8 +44910,7 @@ static termage_status KittyGraphicsAnim_RequireSession(const Animation *animatio
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status KittyGraphicsAnim_FlushBuilt(Context *context,
-                                                   Buffer *stream)
+static termage_status KittyGraphicsAnim_FlushBuilt(Context *context, Buffer *stream)
 {
     termage_status status;
 
@@ -44867,8 +44934,7 @@ static termage_status KittyGraphicsAnim_FlushBuilt(Context *context,
     return Writer_FlushSession(context);
 }
 
-static termage_status KittyGraphicsAnim_FlushPacket(Context *context,
-                                                    Buffer *stream)
+static termage_status KittyGraphicsAnim_FlushPacket(Context *context, Buffer *stream)
 {
     size_t start;
     termage_status status;
@@ -44971,10 +45037,9 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
 
     Buffer_Clear(stream);
 
-    status = KittyGraphicsAnim_TransmitFrame(
-        renderer, stream, 'T', imageId, outW, outH, 0U, true, &placeOut,
-        placement, animation->frames[0].pixels, quiet, false, false, 0U, 0U,
-        outW, outH, 0U, 0U);
+    status = KittyGraphicsAnim_TransmitFrame(renderer, stream, 'T', imageId, outW, outH, 0U, true,
+                                             &placeOut, placement, animation->frames[0].pixels,
+                                             quiet, false, false, 0U, 0U, outW, outH, 0U, 0U);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -44994,10 +45059,10 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
         KittyAnimDirtyRect rect;
 
         /* c=<N> is 1-based previous: animation frame i uses c=i (c=1 is root). */
-        if (KittyGraphicsAnim_SelectPartialRect(
-                context, renderer, prev->pixels, frame->pixels, outW, outH,
-                frame->sourceX, frame->sourceY, frame->sourceW, frame->sourceH,
-                prev->disposal, prev->blend, frameIndex, &rect))
+        if (KittyGraphicsAnim_SelectPartialRect(context, renderer, prev->pixels, frame->pixels,
+                                                outW, outH, frame->sourceX, frame->sourceY,
+                                                frame->sourceW, frame->sourceH, prev->disposal,
+                                                prev->blend, frameIndex, &rect))
         {
             partial = true;
             originX = rect.x;
@@ -45008,9 +45073,8 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
         }
 
         status = KittyGraphicsAnim_TransmitFrame(
-            renderer, stream, 'f', imageId, outW, outH, frame->delayMs, false,
-            NULL, NULL, frame->pixels, quiet, false, partial, originX, originY,
-            rectW, rectH, canvasFrame, 0U);
+            renderer, stream, 'f', imageId, outW, outH, frame->delayMs, false, NULL, NULL,
+            frame->pixels, quiet, false, partial, originX, originY, rectW, rectH, canvasFrame, 0U);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -45064,8 +45128,8 @@ termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation)
     }
 
     quiet = KittyGraphicsAnim_QuietMode();
-    length = snprintf(control, sizeof control, "a=a,i=%u,s=1,q=%d",
-                      animation->kittyGraphicsImageId, quiet);
+    length = snprintf(control, sizeof control, "a=a,i=%u,s=1,q=%d", animation->kittyGraphicsImageId,
+                      quiet);
 
     if (length < 0 || (size_t)length >= sizeof control)
     {
@@ -45097,8 +45161,9 @@ termage_status KittyGraphicsAnim_DeleteImage(Context *context, uint32_t imageId)
     }
 
     quiet = KittyGraphicsAnim_QuietMode();
-    length = snprintf(control, sizeof control, context->embedded ? "a=d,d=I,i=%u,q=%d" : "a=d,d=i,i=%u,q=%d", imageId,
-                      quiet);
+    length =
+        snprintf(control, sizeof control,
+                 context->embedded ? "a=d,d=I,i=%u,q=%d" : "a=d,d=i,i=%u,q=%d", imageId, quiet);
 
     if (length < 0 || (size_t)length >= sizeof control)
     {
@@ -45148,8 +45213,7 @@ termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation)
     animation->terminalDriven = false;
     animation->playing = false;
 
-    if (animation->renderer != NULL &&
-        animation->renderer->kittyImageId == imageId)
+    if (animation->renderer != NULL && animation->renderer->kittyImageId == imageId)
     {
         animation->renderer->kittyImageId = 0U;
     }
@@ -45157,8 +45221,7 @@ termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation)
     return status;
 }
 
-static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation,
-                                                     char action)
+static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char action)
 {
     Buffer *stream;
     Place_Result placeOut;
@@ -45222,13 +45285,12 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation,
         uint32_t rectH = outH;
         KittyAnimDirtyRect rect;
 
-        if (action == 'f' && renderer->previousFrame.data != NULL &&
-            renderer->previousWidth == outW && renderer->previousHeight == outH)
+        if (action == 'f' && renderer->previousFrame.data != NULL && renderer->previousWidth == outW
+            && renderer->previousHeight == outH)
         {
-            if (KittyGraphicsAnim_SelectPartialRect(
-                    animation->context, renderer, renderer->previousFrame.data,
-                    image->pixels, outW, outH, 0U, 0U, 0U, 0U, 0U, 0U, 0U,
-                    &rect))
+            if (KittyGraphicsAnim_SelectPartialRect(animation->context, renderer,
+                                                    renderer->previousFrame.data, image->pixels,
+                                                    outW, outH, 0U, 0U, 0U, 0U, 0U, 0U, 0U, &rect))
             {
                 partial = true;
                 originX = rect.x;
@@ -45238,10 +45300,10 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation,
             }
         }
 
-        status = KittyGraphicsAnim_TransmitFrame(
-            renderer, stream, action, imageId, outW, outH, 0U, withPlace,
-            &placeOut, &renderer->placement, image->pixels, quiet, true, partial,
-            originX, originY, rectW, rectH, 0U, 0U);
+        status = KittyGraphicsAnim_TransmitFrame(renderer, stream, action, imageId, outW, outH, 0U,
+                                                 withPlace, &placeOut, &renderer->placement,
+                                                 image->pixels, quiet, true, partial, originX,
+                                                 originY, rectW, rectH, 0U, 0U);
     }
 
     if (status == TERMAGE_STATUS_OK)
@@ -45255,8 +45317,7 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation,
         /* Best-effort canvas snapshot for the next dirty-rect compare. A
          * failed copy just forces the next live edit onto the full-frame
          * path; the frame itself already flushed. */
-        (void)KittyGraphicsAnim_RememberFrame(renderer, image->pixels, outW,
-                                              outH);
+        (void)KittyGraphicsAnim_RememberFrame(renderer, image->pixels, outW, outH);
         animation->redrawCount += 1U;
     }
 
@@ -45305,8 +45366,8 @@ termage_status KittyGraphicsAnim_DoubleBufferPrepare(Animation *animation)
     uint32_t secondId;
     termage_status status;
 
-    if (animation == NULL || animation->context == NULL ||
-        animation->renderer == NULL || !animation->renderer->prepared)
+    if (animation == NULL || animation->context == NULL || animation->renderer == NULL
+        || !animation->renderer->prepared)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -45314,20 +45375,18 @@ termage_status KittyGraphicsAnim_DoubleBufferPrepare(Animation *animation)
     renderer = animation->renderer;
     context = animation->context;
 
-    if (renderer->backend == NULL ||
-        renderer->backend->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+    if (renderer->backend == NULL || renderer->backend->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
     {
         return TERMAGE_STATUS_UNSUPPORTED;
     }
 
     /* Basic-only path for finite or streaming animations. Animation/edit
      * capable sessions stay on A/B. */
-    if (!context->capabilities.kittyGraphicsBasic ||
-        context->capabilities.kittyGraphicsAnimation ||
-        (!animation->streaming && animation->frameCount == 0U) ||
-        (animation->streaming &&
-         (animation->streamCurrent == NULL || animation->width == 0U ||
-          animation->height == 0U)))
+    if (!context->capabilities.kittyGraphicsBasic || context->capabilities.kittyGraphicsAnimation
+        || (!animation->streaming && animation->frameCount == 0U)
+        || (animation->streaming
+            && (animation->streamCurrent == NULL || animation->width == 0U
+                || animation->height == 0U)))
     {
         return TERMAGE_STATUS_UNSUPPORTED;
     }
@@ -45418,10 +45477,9 @@ termage_status KittyGraphicsAnim_DoubleBufferSubmit(Animation *animation)
     bool syncOpen = false;
     bool useSync;
 
-    if (animation == NULL || animation->context == NULL ||
-        animation->renderer == NULL || !animation->renderer->kittyDbPrepared ||
-        (!animation->streaming &&
-         (animation->frameCount == 0U || animation->frames == NULL)))
+    if (animation == NULL || animation->context == NULL || animation->renderer == NULL
+        || !animation->renderer->kittyDbPrepared
+        || (!animation->streaming && (animation->frameCount == 0U || animation->frames == NULL)))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -45526,9 +45584,8 @@ termage_status KittyGraphicsAnim_DoubleBufferSubmit(Animation *animation)
     {
         /* Complete root image only — never a=f frame storage or a=a control. */
         status = KittyGraphicsAnim_TransmitFrame(
-             renderer, stream, 'T', imageId, outW, outH, 0U, true, &placeOut,
-             &renderer->placement, pixels, quiet, false, false, 0U, 0U,
-             outW, outH, 0U, placementId);
+            renderer, stream, 'T', imageId, outW, outH, 0U, true, &placeOut, &renderer->placement,
+            pixels, quiet, false, false, 0U, 0U, outW, outH, 0U, placementId);
     }
 
     if (status == TERMAGE_STATUS_OK)
@@ -45546,9 +45603,8 @@ termage_status KittyGraphicsAnim_DoubleBufferSubmit(Animation *animation)
     /* After the new root is in the packet, drop the previous visible image.
      * Place-then-delete avoids a blank gap; without synchronized output the
      * terminal may briefly show both (flicker) until the delete is applied. */
-    if (status == TERMAGE_STATUS_OK && oldSlot != 0xFFU &&
-        renderer->kittyDbSlotLive[oldSlot] &&
-        renderer->kittyDbImageIds[oldSlot] != 0U)
+    if (status == TERMAGE_STATUS_OK && oldSlot != 0xFFU && renderer->kittyDbSlotLive[oldSlot]
+        && renderer->kittyDbImageIds[oldSlot] != 0U)
     {
         char control[64];
         int length;
@@ -46900,7 +46956,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         return Sixel_DrawSession(context, image);
     }
 
-    (void)placement->z_index;
+    (void)placement->layer;
     (void)placement->offset_x_px;
     (void)placement->offset_y_px;
 
@@ -46942,7 +46998,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     }
     else
     {
-        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
+        status = Place_ComputeDraw(placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)
@@ -46973,7 +47029,8 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     rasterW = Sixel_BandAlignWidth(placeOut.outWpx, placeOut.outHpx, rasterH);
     contentH = rasterH;
 
-    if (!context->embedded && placement->cols != 0U && placement->rows != 0U && placement->preserve_aspect == 0)
+    if (!context->embedded && placement->cols != 0U && placement->rows != 0U
+        && placement->preserve_aspect == 0)
     {
         uint64_t roundedH =
             ((uint64_t)placeOut.outHpx + k_sixelBandRows - 1U) / k_sixelBandRows * k_sixelBandRows;
@@ -47170,8 +47227,8 @@ static termage_status Sixel_EmitCUP(Context *context, uint32_t row, uint32_t col
     return Context_Emit(context, seq, (size_t)length);
 }
 
-static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t row,
-                                        uint32_t cols, uint32_t rows);
+static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t row, uint32_t cols,
+                                        uint32_t rows);
 
 static termage_status Sixel_ClearScreen(Context *context)
 {
@@ -47187,8 +47244,7 @@ static termage_status Sixel_ClearScreen(Context *context)
 
     memset(&size, 0, sizeof size);
     if (context->writeFn == NULL && context->writeFd >= 0 && isatty(context->writeFd) != 0
-        && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_col > 0U
-        && size.ws_row > 0U)
+        && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_col > 0U && size.ws_row > 0U)
     {
         cols = (uint32_t)size.ws_col;
         rows = (uint32_t)size.ws_row;
@@ -47276,16 +47332,15 @@ static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t
     }
     width = cols * cellW;
     height = rows * cellH;
-    alignedHeight = ((uint64_t)height + k_sixelBandRows - 1U) / k_sixelBandRows
-                    * k_sixelBandRows;
+    alignedHeight = ((uint64_t)height + k_sixelBandRows - 1U) / k_sixelBandRows * k_sixelBandRows;
     if (alignedHeight > UINT32_MAX)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
     rasterH = (uint32_t)alignedHeight;
     if (rasterH > TERMAGE_MAX_IMAGE_DIMENSION
-        || !Termage_SizeMul((size_t)width, (size_t)rasterH, &pixelCount)
-        || pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
+        || !Termage_SizeMul((size_t)width, (size_t)rasterH, &pixelCount) || pixelCount == 0U
+        || pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -55315,6 +55370,10 @@ void Context_Deinit(Context *context)
     Buffer_Destroy(&context->embeddedPacket);
     Buffer_Destroy(&context->writerWrappedPending);
     Buffer_Destroy(&context->probePassthrough);
+    free(context->occlusions.heapRects);
+    context->occlusions.heapRects = NULL;
+    context->occlusions.count = 0U;
+    context->occlusions.capacity = 0U;
     context->backend = NULL;
 }
 
@@ -55886,29 +55945,27 @@ static void Place_FitAspect(uint32_t imageW, uint32_t imageH, uint32_t boxW, uin
 
 termage_status Place_Inner(termage_placement *box, termage_origin *origin)
 {
-    const termage_insets p = box->padding;
+    const termage_cell_padding p = box->padding;
     uint64_t horizontal = (uint64_t)p.left + p.right;
     uint64_t vertical = (uint64_t)p.top + p.bottom;
 
     if ((horizontal && horizontal >= box->cols) || (vertical && vertical >= box->rows)
-        || (uint64_t)origin->col + p.left > INT32_MAX
-        || (uint64_t)origin->row + p.top > INT32_MAX)
+        || (uint64_t)origin->col + p.left > INT32_MAX || (uint64_t)origin->row + p.top > INT32_MAX)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
 
     origin->col += p.left;
     origin->row += p.top;
     box->cols -= (uint32_t)horizontal;
     box->rows -= (uint32_t)vertical;
-    box->padding = (termage_insets){0};
+    box->padding = (termage_cell_padding){0};
     return TERMAGE_STATUS_OK;
 }
 
-/* Standalone output starts at the current cursor. Embedded draws start at
- * the writer's origin, which may differ from the padded content origin. */
-termage_status Place_ComputeDraw(Context *context, const termage_placement *placement,
-                                 Place_Input *input, Place_Result *out)
+/* Compute the draw within the placement's padded content box. */
+termage_status Place_ComputeDraw(const termage_placement *placement, Place_Input *input,
+                                 Place_Result *out)
 {
-    const termage_insets p = placement->padding;
+    const termage_cell_padding p = placement->padding;
     if (!(p.top || p.right || p.bottom || p.left))
         return Place_Compute(input, out);
 
@@ -56047,18 +56104,22 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
     cellCols = Place_CeilDiv(outWpx, cellW);
     cellRows = Place_CeilDiv(outHpx, cellH);
 
-    if (input->targetCols > 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U &&
-        (outWpx == boxW ||
-         (!input->preserveAspect && Place_GridSpan(0U, input->targetCols, input->windowPixelWidth,
-                                                   input->windowGridCols) > 0U)))
+    if (input->targetCols > 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U
+        && (outWpx == boxW
+            || (!input->preserveAspect
+                && Place_GridSpan(0U, input->targetCols, input->windowPixelWidth,
+                                  input->windowGridCols)
+                       > 0U)))
     {
         cellCols = input->targetCols;
     }
 
-    if (input->targetRows > 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U &&
-        (outHpx == boxH ||
-         (!input->preserveAspect && Place_GridSpan(0U, input->targetRows, input->windowPixelHeight,
-                                                   input->windowGridRows) > 0U)))
+    if (input->targetRows > 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U
+        && (outHpx == boxH
+            || (!input->preserveAspect
+                && Place_GridSpan(0U, input->targetRows, input->windowPixelHeight,
+                                  input->windowGridRows)
+                       > 0U)))
     {
         cellRows = input->targetRows;
     }
@@ -56133,8 +56194,8 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
         }
     }
 
-    if (input->targetCols != 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U &&
-        (!input->preserveAspect || outWpx == boxW))
+    if (input->targetCols != 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U
+        && (!input->preserveAspect || outWpx == boxW))
     {
         uint32_t exact =
             Place_GridSpan(cellCol - 1U, cellCols, input->windowPixelWidth, input->windowGridCols);
@@ -56144,8 +56205,8 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
         }
     }
 
-    if (input->targetRows != 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U &&
-        (!input->preserveAspect || outHpx == boxH))
+    if (input->targetRows != 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U
+        && (!input->preserveAspect || outHpx == boxH))
     {
         uint32_t exact =
             Place_GridSpan(cellRow - 1U, cellRows, input->windowPixelHeight, input->windowGridRows);
@@ -59663,8 +59724,7 @@ void Animation_StreamDestroy(Animation *animation)
 }
 
 /* ---- src/core/termage.c ---- */
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
-    !defined(_DEFAULT_SOURCE)
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #if !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE)
@@ -59674,8 +59734,7 @@ void Animation_StreamDestroy(Animation *animation)
 
 
 
-termage_status termage_context_create(termage_context **context,
-                                      const termage_config *config)
+termage_status termage_context_create(termage_context **context, const termage_config *config)
 {
     Context *ctx;
     termage_status status;
@@ -59740,8 +59799,8 @@ termage_status termage_context_get_protocol(const termage_context *context,
     return TERMAGE_STATUS_OK;
 }
 
-termage_status termage_context_get_cell_metrics(
-    const termage_context *context, termage_cell_metrics *metrics)
+termage_status termage_context_get_cell_metrics(const termage_context *context,
+                                                termage_cell_metrics *metrics)
 {
     const Context *ctx = (const Context *)context;
 
@@ -59755,8 +59814,44 @@ termage_status termage_context_get_cell_metrics(
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Termage_DecodeImage(Context *context,
-                                          const uint8_t *data, size_t size,
+termage_status termage_context_get_layer_caps(const termage_context *context, uint32_t *caps)
+{
+    const Context *ctx = (const Context *)context;
+    uint32_t value = 0U;
+
+    if (ctx == NULL || caps == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (ctx->backend != NULL)
+    {
+        switch (ctx->protocol)
+        {
+        case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
+            value = TERMAGE_LAYER_CAP_BEHIND_TEXT | TERMAGE_LAYER_CAP_IMAGE_STACKING;
+            if (!ctx->tmuxWrap)
+            {
+                value |= TERMAGE_LAYER_CAP_BEHIND_BACKGROUND;
+            }
+            break;
+        case TERMAGE_PROTOCOL_BLOCKFIT:
+        case TERMAGE_PROTOCOL_HALFBLOCK:
+        case TERMAGE_PROTOCOL_DOT_CELL:
+            value = TERMAGE_LAYER_CAP_CELL_OCCLUSION;
+            break;
+        default:
+            value = TERMAGE_LAYER_CAP_NONE;
+            break;
+        }
+    }
+
+    *caps = value;
+
+    return TERMAGE_STATUS_OK;
+}
+
+static termage_status Termage_DecodeImage(Context *context, const uint8_t *data, size_t size,
                                           ImageFormat format, Image **out)
 {
     switch (format)
@@ -59778,8 +59873,7 @@ static termage_status Termage_DecodeImage(Context *context,
     }
 }
 
-static termage_status Termage_LoadImageBytes(Context *context,
-                                             const uint8_t *data, size_t size,
+static termage_status Termage_LoadImageBytes(Context *context, const uint8_t *data, size_t size,
                                              ImageFormat format, Image **out)
 {
     Image *decoded = NULL;
@@ -59810,10 +59904,8 @@ static termage_status Termage_LoadImageBytes(Context *context,
     return TERMAGE_STATUS_OK;
 }
 
-static void Termage_AttachFileSource(Image *image, uint8_t *data, size_t size,
-                                     ImageFormat format, char *pathCopy,
-                                     const char *path,
-                                     const struct stat *fileStat)
+static void Termage_AttachFileSource(Image *image, uint8_t *data, size_t size, ImageFormat format,
+                                     char *pathCopy, const char *path, const struct stat *fileStat)
 {
     char *absolutePath = NULL;
 
@@ -59826,8 +59918,8 @@ static void Termage_AttachFileSource(Image *image, uint8_t *data, size_t size,
     Image_AttachSourceFileMetadata(image, absolutePath, fileStat);
 }
 
-termage_status termage_image_load(termage_context *context, const void *data,
-                                  size_t size, termage_image **image)
+termage_status termage_image_load(termage_context *context, const void *data, size_t size,
+                                  termage_image **image)
 {
     ImageFormat format;
 
@@ -59846,12 +59938,11 @@ termage_status termage_image_load(termage_context *context, const void *data,
         return TERMAGE_STATUS_DECODE;
     }
 
-    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data,
-                                  size, format, (Image **)image);
+    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data, size, format,
+                                  (Image **)image);
 }
 
-termage_status termage_image_load_file(termage_context *context,
-                                       const char *path,
+termage_status termage_image_load_file(termage_context *context, const char *path,
                                        termage_image **image)
 {
     uint8_t *data = NULL;
@@ -59882,8 +59973,7 @@ termage_status termage_image_load_file(termage_context *context,
         return TERMAGE_STATUS_DECODE;
     }
 
-    status = Termage_DecodeImage((Context *)context, data, size, format,
-                                 &decoded);
+    status = Termage_DecodeImage((Context *)context, data, size, format, &decoded);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -59901,14 +59991,12 @@ termage_status termage_image_load_file(termage_context *context,
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    Termage_AttachFileSource(decoded, data, size, format, pathCopy, path,
-                             &fileStat);
+    Termage_AttachFileSource(decoded, data, size, format, pathCopy, path, &fileStat);
     *image = (termage_image *)decoded;
     return status;
 }
 
-termage_status termage_image_load_png(termage_context *context,
-                                      const void *data, size_t size,
+termage_status termage_image_load_png(termage_context *context, const void *data, size_t size,
                                       termage_image **image)
 {
     if (image == NULL)
@@ -59916,12 +60004,11 @@ termage_status termage_image_load_png(termage_context *context,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data,
-                                  size, ImageFormat_Png, (Image **)image);
+    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data, size, ImageFormat_Png,
+                                  (Image **)image);
 }
 
-termage_status termage_image_load_png_file(termage_context *context,
-                                           const char *path,
+termage_status termage_image_load_png_file(termage_context *context, const char *path,
                                            termage_image **image)
 {
     uint8_t *data = NULL;
@@ -59943,8 +60030,7 @@ termage_status termage_image_load_png_file(termage_context *context,
         return status;
     }
 
-    status = Termage_DecodeImage((Context *)context, data, size,
-                                 ImageFormat_Png, &decoded);
+    status = Termage_DecodeImage((Context *)context, data, size, ImageFormat_Png, &decoded);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -59962,14 +60048,12 @@ termage_status termage_image_load_png_file(termage_context *context,
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    Termage_AttachFileSource(decoded, data, size, ImageFormat_Png, pathCopy,
-                             path, &fileStat);
+    Termage_AttachFileSource(decoded, data, size, ImageFormat_Png, pathCopy, path, &fileStat);
     *image = (termage_image *)decoded;
     return status;
 }
 
-termage_status termage_image_load_jpeg(termage_context *context,
-                                       const void *data, size_t size,
+termage_status termage_image_load_jpeg(termage_context *context, const void *data, size_t size,
                                        termage_image **image)
 {
     if (image == NULL)
@@ -59977,12 +60061,11 @@ termage_status termage_image_load_jpeg(termage_context *context,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data,
-                                  size, ImageFormat_Jpeg, (Image **)image);
+    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data, size, ImageFormat_Jpeg,
+                                  (Image **)image);
 }
 
-termage_status termage_image_load_webp(termage_context *context,
-                                       const void *data, size_t size,
+termage_status termage_image_load_webp(termage_context *context, const void *data, size_t size,
                                        termage_image **image)
 {
     if (image == NULL)
@@ -59990,12 +60073,11 @@ termage_status termage_image_load_webp(termage_context *context,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data,
-                                  size, ImageFormat_Webp, (Image **)image);
+    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data, size, ImageFormat_Webp,
+                                  (Image **)image);
 }
 
-termage_status termage_image_load_gif(termage_context *context,
-                                      const void *data, size_t size,
+termage_status termage_image_load_gif(termage_context *context, const void *data, size_t size,
                                       termage_image **image)
 {
     if (image == NULL)
@@ -60003,22 +60085,19 @@ termage_status termage_image_load_gif(termage_context *context,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data,
-                                  size, ImageFormat_Gif, (Image **)image);
+    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data, size, ImageFormat_Gif,
+                                  (Image **)image);
 }
 
-termage_status termage_image_create_rgba(termage_context *context,
-                                         const uint8_t *rgba,
-                                         uint32_t width, uint32_t height,
-                                         uint32_t stride,
+termage_status termage_image_create_rgba(termage_context *context, const uint8_t *rgba,
+                                         uint32_t width, uint32_t height, uint32_t stride,
                                          termage_image **image)
 {
     (void)context;
     return Image_CreateRgba((Image **)image, rgba, width, height, stride);
 }
 
-termage_status termage_image_get_size(const termage_image *image,
-                                      uint32_t *width, uint32_t *height)
+termage_status termage_image_get_size(const termage_image *image, uint32_t *width, uint32_t *height)
 {
     const Image *img = (const Image *)image;
 
@@ -60041,9 +60120,9 @@ void termage_image_destroy(termage_image *image)
 termage_status termage_set_origin(termage_context *context, const termage_origin *origin)
 {
     Context *ctx = (Context *)context;
-    if (ctx == NULL || ctx->rendererSessionActive || ctx->emitBuffer.count != 0U ||
-        ctx->writerWrappedPending.count != 0U ||
-        (origin != NULL && (origin->col > INT32_MAX || origin->row > INT32_MAX)))
+    if (ctx == NULL || ctx->rendererSessionActive || ctx->emitBuffer.count != 0U
+        || ctx->writerWrappedPending.count != 0U
+        || (origin != NULL && (origin->col > INT32_MAX || origin->row > INT32_MAX)))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -60052,8 +60131,7 @@ termage_status termage_set_origin(termage_context *context, const termage_origin
     return TERMAGE_STATUS_OK;
 }
 
-termage_status termage_draw(termage_context *context,
-                            const termage_image *image,
+termage_status termage_draw(termage_context *context, const termage_image *image,
                             const termage_placement *placement)
 {
     Context *ctx = (Context *)context;
@@ -60072,6 +60150,11 @@ termage_status termage_draw(termage_context *context,
         memset(&defaultPlacement, 0, sizeof defaultPlacement);
         defaultPlacement.preserve_aspect = 1;
         placement = &defaultPlacement;
+    }
+
+    if (!Termage_LayerValid(placement->layer))
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
     status = Context_ResolveBackend(ctx);
@@ -60125,9 +60208,8 @@ termage_status termage_clear_screen(termage_context *context)
     return ctx->backend->ClearScreen(ctx);
 }
 
-termage_status termage_clear_region(termage_context *context, uint32_t col,
-                                    uint32_t row, uint32_t cols,
-                                    uint32_t rows)
+termage_status termage_clear_region(termage_context *context, uint32_t col, uint32_t row,
+                                    uint32_t cols, uint32_t rows)
 {
     Context *ctx = (Context *)context;
     termage_status status;
@@ -60157,8 +60239,7 @@ termage_status termage_flush(termage_context *context)
     return Context_Flush((Context *)context);
 }
 
-termage_status termage_animation_create(termage_context *context,
-                                        termage_animation **animation)
+termage_status termage_animation_create(termage_context *context, termage_animation **animation)
 {
     return Animation_Create((Context *)context, (Animation **)animation);
 }
@@ -60168,21 +60249,18 @@ void termage_animation_destroy(termage_animation *animation)
     Animation_Destroy((Animation *)animation);
 }
 
-termage_status termage_animation_feed_frame(termage_animation *animation,
-                                            const uint8_t *rgba,
-                                            uint32_t width, uint32_t height,
-                                            uint32_t stride, uint32_t delay_ms)
+termage_status termage_animation_feed_frame(termage_animation *animation, const uint8_t *rgba,
+                                            uint32_t width, uint32_t height, uint32_t stride,
+                                            uint32_t delay_ms)
 {
-    return Animation_FeedFrame((Animation *)animation, rgba, width, height,
-                               stride, delay_ms);
+    return Animation_FeedFrame((Animation *)animation, rgba, width, height, stride, delay_ms);
 }
 
-termage_status termage_animation_push_frame_copy(
-    termage_animation *animation, const termage_frame_view *view,
-    uint64_t pts_ns, uint64_t duration_ns)
+termage_status termage_animation_push_frame_copy(termage_animation *animation,
+                                                 const termage_frame_view *view, uint64_t pts_ns,
+                                                 uint64_t duration_ns)
 {
-    return Animation_PushFrameCopy((Animation *)animation, view, pts_ns,
-                                   duration_ns);
+    return Animation_PushFrameCopy((Animation *)animation, view, pts_ns, duration_ns);
 }
 
 termage_status termage_animation_push_frame_ref(termage_animation *animation,
@@ -60191,9 +60269,8 @@ termage_status termage_animation_push_frame_ref(termage_animation *animation,
     return Animation_PushFrameRef((Animation *)animation, owned_ref);
 }
 
-termage_status termage_animation_set_source(
-    termage_animation *animation, const termage_frame_source_ops *ops,
-    void *userdata)
+termage_status termage_animation_set_source(termage_animation *animation,
+                                            const termage_frame_source_ops *ops, void *userdata)
 {
     return Animation_SetSource((Animation *)animation, ops, userdata);
 }
@@ -60203,20 +60280,18 @@ termage_status termage_animation_end_stream(termage_animation *animation)
     return Animation_EndStream((Animation *)animation);
 }
 
-termage_status termage_animation_set_options(
-    termage_animation *animation, const termage_animation_options *options)
+termage_status termage_animation_set_options(termage_animation *animation,
+                                             const termage_animation_options *options)
 {
     return Animation_SetOptions((Animation *)animation, options);
 }
 
-termage_status termage_animation_set_loop(termage_animation *animation,
-                                          uint32_t loop_count)
+termage_status termage_animation_set_loop(termage_animation *animation, uint32_t loop_count)
 {
     return Animation_SetLoop((Animation *)animation, loop_count);
 }
 
-termage_status termage_animation_load_gif(termage_context *context,
-                                          const void *data, size_t size,
+termage_status termage_animation_load_gif(termage_context *context, const void *data, size_t size,
                                           termage_animation **animation)
 {
     Animation *decoded = NULL;
@@ -60227,16 +60302,14 @@ termage_status termage_animation_load_gif(termage_context *context,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Gif_DecodeAnimation((Context *)context, (const uint8_t *)data,
-                                 size, &decoded);
+    status = Gif_DecodeAnimation((Context *)context, (const uint8_t *)data, size, &decoded);
 
     if (status != TERMAGE_STATUS_OK)
     {
         return status;
     }
 
-    status = Animation_AttachSourceCopy(decoded, (const uint8_t *)data, size,
-                                        ImageFormat_Gif);
+    status = Animation_AttachSourceCopy(decoded, (const uint8_t *)data, size, ImageFormat_Gif);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -60248,16 +60321,15 @@ termage_status termage_animation_load_gif(termage_context *context,
     return TERMAGE_STATUS_OK;
 }
 
-termage_status termage_animation_load_webp(termage_context *context,
-                                           const void *data, size_t size,
+termage_status termage_animation_load_webp(termage_context *context, const void *data, size_t size,
                                            termage_animation **animation)
 {
     return Webp_DecodeAnimation((Context *)context, (const uint8_t *)data, size,
                                 (Animation **)animation);
 }
 
-termage_status termage_animation_get_frame_count(
-    const termage_animation *animation, uint32_t *count)
+termage_status termage_animation_get_frame_count(const termage_animation *animation,
+                                                 uint32_t *count)
 {
     const Animation *anim = (const Animation *)animation;
 
@@ -60270,8 +60342,8 @@ termage_status termage_animation_get_frame_count(
     return TERMAGE_STATUS_OK;
 }
 
-termage_status termage_animation_get_size(const termage_animation *animation,
-                                          uint32_t *width, uint32_t *height)
+termage_status termage_animation_get_size(const termage_animation *animation, uint32_t *width,
+                                          uint32_t *height)
 {
     const Animation *anim = (const Animation *)animation;
 
@@ -60285,8 +60357,8 @@ termage_status termage_animation_get_size(const termage_animation *animation,
     return TERMAGE_STATUS_OK;
 }
 
-termage_status termage_animation_get_frame_delay(
-    const termage_animation *animation, uint32_t index, uint32_t *delay_ms)
+termage_status termage_animation_get_frame_delay(const termage_animation *animation, uint32_t index,
+                                                 uint32_t *delay_ms)
 {
     const Animation *anim = (const Animation *)animation;
 
@@ -60299,14 +60371,13 @@ termage_status termage_animation_get_frame_delay(
     return TERMAGE_STATUS_OK;
 }
 
-termage_status termage_animation_get_frame_pixels(
-    const termage_animation *animation, uint32_t index, const uint8_t **rgba,
-    uint32_t *stride)
+termage_status termage_animation_get_frame_pixels(const termage_animation *animation,
+                                                  uint32_t index, const uint8_t **rgba,
+                                                  uint32_t *stride)
 {
     const Animation *anim = (const Animation *)animation;
 
-    if (anim == NULL || rgba == NULL || stride == NULL ||
-        index >= anim->frameCount)
+    if (anim == NULL || rgba == NULL || stride == NULL || index >= anim->frameCount)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -60317,15 +60388,18 @@ termage_status termage_animation_get_frame_pixels(
 }
 
 termage_status termage_animation_play(termage_animation *animation,
-                                      const termage_placement *placement,
-                                      uint64_t now_ms, uint64_t *next_due_ms)
+                                      const termage_placement *placement, uint64_t now_ms,
+                                      uint64_t *next_due_ms)
 {
-    return Animation_Play((Animation *)animation, placement, now_ms,
-                          next_due_ms);
+    if (placement != NULL && !Termage_LayerValid(placement->layer))
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+    return Animation_Play((Animation *)animation, placement, now_ms, next_due_ms);
 }
 
-termage_status termage_animation_tick(termage_animation *animation,
-                                      uint64_t now_ms, uint64_t *next_due_ms)
+termage_status termage_animation_tick(termage_animation *animation, uint64_t now_ms,
+                                      uint64_t *next_due_ms)
 {
     return Animation_Tick((Animation *)animation, now_ms, next_due_ms);
 }
@@ -60347,22 +60421,148 @@ struct termage_surface
     bool visible;
 };
 
-termage_status termage_surface_protect(termage_surface *s, uint32_t col, uint32_t row,
-                                        uint32_t cols, uint32_t rows)
+static bool OcclusionList_Matches(const OcclusionList *list, const termage_rect *rects,
+                                  size_t count)
+{
+    const termage_rect *current =
+        list->count <= TERMAGE_INLINE_OCCLUSIONS ? list->inlineRects : list->heapRects;
+    size_t i;
+    size_t kept = 0U;
+
+    for (i = 0U; i < count; ++i)
+    {
+        if (rects[i].cols == 0U || rects[i].rows == 0U)
+            continue;
+        if (kept >= list->count || current[kept].col != rects[i].col
+            || current[kept].row != rects[i].row || current[kept].cols != rects[i].cols
+            || current[kept].rows != rects[i].rows)
+            return false;
+        kept++;
+    }
+
+    return kept == list->count;
+}
+
+static termage_status OcclusionList_Assign(OcclusionList *list, const termage_rect *rects,
+                                           size_t count)
+{
+    size_t kept = 0U;
+    size_t i;
+
+    for (i = 0U; i < count; ++i)
+    {
+        if (rects[i].cols != 0U && rects[i].rows != 0U)
+            kept++;
+    }
+
+    if (kept <= TERMAGE_INLINE_OCCLUSIONS)
+    {
+        size_t cursor = 0U;
+
+        free(list->heapRects);
+        list->heapRects = NULL;
+        list->capacity = 0U;
+
+        for (i = 0U; i < count; ++i)
+        {
+            if (rects[i].cols == 0U || rects[i].rows == 0U)
+                continue;
+            list->inlineRects[cursor++] = rects[i];
+        }
+
+        list->count = kept;
+        return TERMAGE_STATUS_OK;
+    }
+
+    if (list->capacity < kept)
+    {
+        termage_rect *grown = realloc(list->heapRects, kept * sizeof *grown);
+
+        if (grown == NULL)
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+
+        list->heapRects = grown;
+        list->capacity = kept;
+    }
+
+    {
+        size_t cursor = 0U;
+
+        for (i = 0U; i < count; ++i)
+        {
+            if (rects[i].cols == 0U || rects[i].rows == 0U)
+                continue;
+            list->heapRects[cursor++] = rects[i];
+        }
+
+        list->count = kept;
+    }
+
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_set_occlusions(termage_surface *s, const termage_rect *rects,
+                                              size_t count)
 {
     Context *ctx;
-    if (s == NULL)
+    bool changed = false;
+    size_t i;
+
+    if (s == NULL || (count != 0U && rects == NULL) || count > TERMAGE_MAX_OCCLUSIONS)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+
     ctx = s->ctx;
-    if (ctx->protocol != TERMAGE_PROTOCOL_BLOCKFIT && ctx->protocol != TERMAGE_PROTOCOL_HALFBLOCK &&
-        ctx->protocol != TERMAGE_PROTOCOL_DOT_CELL)
+
+    for (i = 0U; i < count; ++i)
+    {
+        if (rects[i].cols == 0U || rects[i].rows == 0U)
+            continue;
+        if ((uint64_t)rects[i].col + rects[i].cols > INT32_MAX
+            || (uint64_t)rects[i].row + rects[i].rows > INT32_MAX)
+            return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (count == 0U)
+    {
+        changed = ctx->occlusions.count != 0U;
+        (void)OcclusionList_Assign(&ctx->occlusions, NULL, 0U);
+    }
+    else if (ctx->protocol == TERMAGE_PROTOCOL_BLOCKFIT
+             || ctx->protocol == TERMAGE_PROTOCOL_HALFBLOCK
+             || ctx->protocol == TERMAGE_PROTOCOL_DOT_CELL)
+    {
+        changed = !OcclusionList_Matches(&ctx->occlusions, rects, count);
+        {
+            termage_status status = OcclusionList_Assign(&ctx->occlusions, rects, count);
+            if (status != TERMAGE_STATUS_OK)
+                return status;
+        }
+    }
+    else if (ctx->protocol == TERMAGE_PROTOCOL_KITTY_GRAPHICS
+             && s->placement.layer.plane == TERMAGE_LAYER_BEHIND_BACKGROUND)
+    {
+        /* Kitty already composites host UI in front of a background-plane image. */
+        return TERMAGE_STATUS_OK;
+    }
+    else
+    {
         return TERMAGE_STATUS_UNSUPPORTED;
-    ctx->popupCol = col;
-    ctx->popupRow = row;
-    ctx->popupCols = cols;
-    ctx->popupRows = rows;
-    ctx->halfblockPreviousValid = false;
-    ctx->blockfitPreviousValid = false;
+    }
+
+    if (changed)
+    {
+        ctx->halfblockPreviousValid = false;
+        ctx->blockfitPreviousValid = false;
+    }
+
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_set_layer(termage_surface *s, termage_layer layer)
+{
+    if (s == NULL || !Termage_LayerValid(layer))
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    s->placement.layer = layer;
     return TERMAGE_STATUS_OK;
 }
 
@@ -60371,7 +60571,7 @@ static termage_status Surface_Erase(termage_surface *s)
     Context *ctx = s->ctx;
     uint32_t first = ctx->origin.col + 1U;
     uint32_t end = first + s->placement.cols;
-    if (ctx->popupCols == 0U || ctx->popupRows == 0U)
+    if (ctx->occlusions.count == 0U)
         return termage_clear_region((termage_context *)ctx, first, ctx->origin.row + 1U,
                                     s->placement.cols, s->placement.rows);
     for (uint32_t i = 0U; i < s->placement.rows; ++i)
@@ -60381,16 +60581,16 @@ static termage_status Surface_Erase(termage_surface *s)
         while (col < end)
         {
             uint32_t start = col;
-            while (col < end && !Context_Protected(ctx, col, row))
+            while (col < end && !Context_Occluded(ctx, col, row))
                 col++;
             if (col > start)
             {
-                termage_status status = termage_clear_region((termage_context *)ctx, start, row,
-                                                             col - start, 1U);
+                termage_status status =
+                    termage_clear_region((termage_context *)ctx, start, row, col - start, 1U);
                 if (status != TERMAGE_STATUS_OK)
                     return status;
             }
-            while (col < end && Context_Protected(ctx, col, row))
+            while (col < end && Context_Occluded(ctx, col, row))
                 col++;
         }
     }
@@ -60430,7 +60630,7 @@ termage_status termage_surface_configure(termage_surface *s, const termage_origi
     if (s == NULL || o == NULL || p == NULL || p->cols == 0U || p->rows == 0U
         || (uint64_t)o->col + p->cols > INT32_MAX || (uint64_t)o->row + p->rows > INT32_MAX
         || (uint64_t)p->cols * p->rows > TERMAGE_MAX_IMAGE_PIXELS || p->halign < -1 || p->halign > 1
-        || p->valign < -1 || p->valign > 1)
+        || p->valign < -1 || p->valign > 1 || !Termage_LayerValid(p->layer))
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     termage_placement checked = *p;
     termage_origin checkedOrigin = *o;

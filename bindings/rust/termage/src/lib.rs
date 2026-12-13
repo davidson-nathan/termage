@@ -23,23 +23,23 @@
 #![deny(missing_docs)]
 #![warn(clippy::all)]
 
+mod animation;
 mod config;
 mod context;
-mod animation;
 mod error;
 mod image;
 mod placement;
 mod protocol;
 mod surface;
 
-pub use config::Config;
 pub use animation::{Animation, PixelFormat};
+pub use config::Config;
 pub use context::{CellMetrics, Context};
 pub use error::{Error, Result, Status};
 pub use image::Image;
-pub use placement::{Insets, Placement, PlacementBuilder};
+pub use placement::{CellPadding, Layer, LayerPlane, Placement, PlacementBuilder};
 pub use protocol::Protocol;
-pub use surface::{Origin, Surface, SurfaceOptions, SurfaceStats};
+pub use surface::{LayerCapabilities, Origin, Rect, Surface, SurfaceOptions, SurfaceStats};
 
 /// Compile-time version and resource-limit constants mirrored from the C ABI.
 pub const VERSION_MAJOR: u32 = termage_sys::TERMAGE_VERSION_MAJOR;
@@ -56,8 +56,7 @@ pub const MAX_IMAGE_DIMENSION: u32 = termage_sys::TERMAGE_MAX_IMAGE_DIMENSION;
 /// Maximum decoded image pixel count.
 pub const MAX_IMAGE_PIXELS: u32 = termage_sys::TERMAGE_MAX_IMAGE_PIXELS;
 /// Maximum PNG inflate/RGBA working set.
-pub const MAX_PNG_UNCOMPRESSED_BYTES: u32 =
-    termage_sys::TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES;
+pub const MAX_PNG_UNCOMPRESSED_BYTES: u32 = termage_sys::TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES;
 /// Default alpha-compositing background.
 pub const DEFAULT_BACKGROUND_RGBA: u32 = termage_sys::TERMAGE_DEFAULT_BG_RGBA;
 /// Maximum raw Kitty graphics chunk.
@@ -78,8 +77,6 @@ pub fn version() -> &'static str {
         if ptr.is_null() {
             return "";
         }
-        std::ffi::CStr::from_ptr(ptr)
-            .to_str()
-            .unwrap_or("")
+        std::ffi::CStr::from_ptr(ptr).to_str().unwrap_or("")
     }
 }

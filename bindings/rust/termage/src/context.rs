@@ -13,7 +13,7 @@ use crate::error::{check, Result};
 use crate::image::Image;
 use crate::placement::Placement;
 use crate::protocol::Protocol;
-use crate::surface::{Origin, Surface, SurfaceOptions};
+use crate::surface::{LayerCapabilities, Origin, Surface, SurfaceOptions};
 
 /// Cell and grid metrics reported by the terminal (after detection).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -173,6 +173,13 @@ impl Context {
             grid_cols: m.grid_cols,
             grid_rows: m.grid_rows,
         })
+    }
+
+    /// Report native layering support for the resolved backend.
+    pub fn layer_capabilities(&self) -> Result<LayerCapabilities> {
+        let mut caps: u32 = 0;
+        check(unsafe { sys::termage_context_get_layer_caps(self.raw, &mut caps) })?;
+        Ok(LayerCapabilities::from_bits(caps))
     }
 
     /// Anchor standalone draws and animations at a zero-based cell position.

@@ -9,7 +9,7 @@ use crate::animation::PixelFormat;
 use crate::context::Context;
 use crate::error::{check, Error, Result, Status};
 use crate::image::Image;
-use crate::placement::Placement;
+use crate::placement::{Layer, Placement};
 
 /// Zero-based terminal cell origin and output framing options.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -56,6 +56,64 @@ pub struct SurfaceStats {
     /// Number of writer packets.
     pub packets: u64,
 }
+
+/// Zero-based terminal cell rectangle that occludes a surface.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Rect {
+    /// Terminal column of the rectangle's left edge.
+    pub col: u32,
+    /// Terminal row of the rectangle's top edge.
+    pub row: u32,
+    /// Rectangle width in cells.
+    pub cols: u32,
+    /// Rectangle height in cells.
+    pub rows: u32,
+}
+
+impl Rect {
+    fn to_raw(self) -> sys::termage_rect {
+        sys::termage_rect {
+            col: self.col,
+            row: self.row,
+            cols: self.cols,
+            rows: self.rows,
+        }
+    }
+}
+
+/// Native layering support reported by the resolved backend.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LayerCapabilities {
+    /// Images can be drawn behind text glyphs.
+    pub behind_text: bool,
+    /// Images can be drawn behind colored cell backgrounds.
+    pub behind_background: bool,
+    /// Overlapping images are ordered natively.
+    pub image_stacking: bool,
+    /// Cell renderers can mask rectangular popups.
+    pub cell_occlusion: bool,
+}
+
+impl LayerCapabilities {
+    /// Whether opaque popups can stay in front of a surface without hiding it.
+    pub fn supports_foreground_ui(self) -> bool {
+        self.behind_background || self.cell_occlusion
+    }
+
+    pub(crate) fn from_bits(bits: u32) -> Self {
+        Self {
+            behind_text: bits & TERMAGE_LAYER_CAP_BEHIND_TEXT != 0,
+            behind_background: bits & TERMAGE_LAYER_CAP_BEHIND_BACKGROUND != 0,
+            image_stacking: bits & TERMAGE_LAYER_CAP_IMAGE_STACKING != 0,
+            cell_occlusion: bits & TERMAGE_LAYER_CAP_CELL_OCCLUSION != 0,
+        }
+    }
+}
+
+const TERMAGE_LAYER_CAP_BEHIND_TEXT: u32 = 1 << 0;
+const TERMAGE_LAYER_CAP_BEHIND_BACKGROUND: u32 = 1 << 1;
+const TERMAGE_LAYER_CAP_IMAGE_STACKING: u32 = 1 << 2;
+const TERMAGE_LAYER_CAP_CELL_OCCLUSION: u32 = 1 << 3;
 
 /// A renderer that owns an independent terminal rectangle.
 ///
@@ -152,9 +210,33 @@ impl<'ctx> Surface<'ctx> {
         check(unsafe { sys::termage_surface_configure(self.raw, &origin, &placement) })
     }
 
-    /// Protect a popup rectangle on cell protocols. Zero dimensions release it.
-    pub fn protect(&mut self, col: u32, row: u32, cols: u32, rows: u32) -> Result<()> {
-        check(unsafe { sys::termage_surface_protect(self.raw, col, row, cols, rows) })
+    /// Replace the screen rectangles that sit in front of this surface.
+    ///
+    /// Cell renderers skip these cells on the next submission. Kitty accepts a
+    /// non-empty set as a no-op only while the surface sits behind colored
+    /// backgrounds; otherwise it returns [`Status::Unsupported`], as do Sixel
+    /// and iTerm2. Pass an empty slice to clear all occlusions.
+    pub fn set_occlusions(&mut self, rects: &[Rect]) -> Result<()> {
+        let converted: Vec<sys::termage_rect> = rects.iter().map(|rect| rect.to_raw()).collect();
+        let (ptr, count) = if converted.is_empty() {
+            (ptr::null(), 0)
+        } else {
+            (converted.as_ptr(), converted.len())
+        };
+        // SAFETY: `converted` outlives this call and holds valid C rects.
+        check(unsafe { sys::termage_surface_set_occlusions(self.raw, ptr, count) })
+    }
+
+    /// Clear every occlusion rectangle; the next submission repaints exposed
+    /// cells.
+    pub fn clear_occlusions(&mut self) -> Result<()> {
+        check(unsafe { sys::termage_surface_set_occlusions(self.raw, ptr::null(), 0) })
+    }
+
+    /// Change the stacking layer for subsequent submissions without clearing
+    /// the surface.
+    pub fn set_layer(&mut self, layer: Layer) -> Result<()> {
+        check(unsafe { sys::termage_surface_set_layer(self.raw, layer.to_raw()) })
     }
 
     /// Return submission and writer totals since surface creation.

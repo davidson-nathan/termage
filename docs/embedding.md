@@ -36,7 +36,7 @@ termage_status open_video(termage_context *ctx, termage_surface **out)
 {
     termage_origin origin = {.col = 4, .row = 2, .preserve_cursor = 1};
     termage_placement box = {.cols = 60, .rows = 16, .preserve_aspect = 1,
-                             .z_index = -1};
+                             .layer = {TERMAGE_LAYER_BEHIND_BACKGROUND, 0}};
     return termage_surface_create(ctx, &origin, &box, out);
 }
 
@@ -83,11 +83,14 @@ after changing the parent terminal or its measured cell geometry.
   rasters down to full six-pixel bands. Allow at least six pixels of height.
   Sixel and iTerm2 replacement, scrolling at the bottom margin and erasure
   depend on the emulator. Test the target terminal at its smallest layout.
-- For Blockfit, Halfblock and Dot Cell, `termage_surface_protect` skips one
-  absolute menu rectangle on future draws and clears. Paint the menu in the
-  host. Pass zero dimensions and submit another frame when the menu closes.
-  Graphics protocols return `TERMAGE_STATUS_UNSUPPORTED` for this operation.
-  Kitty supports layering via the placement z-index.
+- For Blockfit, Halfblock and Dot Cell, `termage_surface_set_occlusions` skips
+  absolute menu and toast rectangles on future draws and clears. Paint those
+  regions in the host. Clear the set and submit another frame when they close.
+  Graphics protocols return `TERMAGE_STATUS_UNSUPPORTED` for non-empty sets,
+  except Kitty, which accepts them as a no-op when the surface sits in
+  `TERMAGE_LAYER_BEHIND_BACKGROUND`. Use
+  `termage_context_get_layer_caps` to choose an overlay strategy instead of
+  branching on protocol names.
 - `termage_surface_get_stats` counts successful submissions, output bytes,
   writer time in nanoseconds and writer calls up to the stats call. Destroy
   may write additional cleanup output after the last stats query. These
@@ -159,9 +162,10 @@ fn show_frames(frames: &[&[u8]], width: u32, height: u32, stride: u32)
 ```
 
 Use `Surface::draw` for a decoded `Image`, `Surface::configure` to move or
-resize the rectangle, and `Surface::protect` to keep a cell-rendered popup
-visible. Rust also allows a borrowed `Animation` and `Surface` to coexist;
-schedule frames on the host clock and submit their pixels with `present`.
+resize the rectangle, and `Surface::set_occlusions` to keep cell-rendered
+popups visible. Rust also allows a borrowed `Animation` and `Surface` to
+coexist; schedule frames on the host clock and submit their pixels with
+`present`.
 
 ## Draw a still image
 

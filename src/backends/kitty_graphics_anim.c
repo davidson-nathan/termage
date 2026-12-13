@@ -63,24 +63,22 @@ static int KittyGraphicsAnim_QuietMode(void)
     return 2;
 }
 
-static bool KittyGraphicsAnim_WriteCommand(Buffer *out, const char *control,
-                                   const uint8_t *payload, size_t payloadLen)
+static bool KittyGraphicsAnim_WriteCommand(Buffer *out, const char *control, const uint8_t *payload,
+                                           size_t payloadLen)
 {
     if (out == NULL || control == NULL)
     {
         return false;
     }
 
-    if (!Buffer_AppendCString(out, "\x1b_G") ||
-        !Buffer_AppendCString(out, control))
+    if (!Buffer_AppendCString(out, "\x1b_G") || !Buffer_AppendCString(out, control))
     {
         return false;
     }
 
     if (payloadLen > 0U)
     {
-        if (!Buffer_AppendByte(out, (uint8_t)';') ||
-            !Buffer_Append(out, payload, payloadLen))
+        if (!Buffer_AppendByte(out, (uint8_t)';') || !Buffer_Append(out, payload, payloadLen))
         {
             return false;
         }
@@ -91,17 +89,15 @@ static bool KittyGraphicsAnim_WriteCommand(Buffer *out, const char *control,
 
 /* Cheap alpha scan over an RGBA8 rectangle inside a tight canvas
  * (stride = canvasW * 4). */
-static bool KittyGraphicsAnim_RectIsOpaque(const uint8_t *rgba, uint32_t canvasW,
-                                           uint32_t canvasH, uint32_t x,
-                                           uint32_t y, uint32_t w, uint32_t h)
+static bool KittyGraphicsAnim_RectIsOpaque(const uint8_t *rgba, uint32_t canvasW, uint32_t canvasH,
+                                           uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 {
     uint32_t row;
     uint32_t col;
 
-    if (rgba == NULL || canvasW == 0U || canvasH == 0U || w == 0U ||
-        h == 0U || canvasW > TERMAGE_MAX_IMAGE_DIMENSION ||
-        canvasH > TERMAGE_MAX_IMAGE_DIMENSION ||
-        (uint64_t)canvasW * (uint64_t)canvasH > TERMAGE_MAX_IMAGE_PIXELS)
+    if (rgba == NULL || canvasW == 0U || canvasH == 0U || w == 0U || h == 0U
+        || canvasW > TERMAGE_MAX_IMAGE_DIMENSION || canvasH > TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)canvasW * (uint64_t)canvasH > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return false;
     }
@@ -113,8 +109,7 @@ static bool KittyGraphicsAnim_RectIsOpaque(const uint8_t *rgba, uint32_t canvasW
 
     for (row = 0U; row < h; ++row)
     {
-        const uint8_t *rowPx =
-            rgba + ((size_t)(y + row) * (size_t)canvasW + (size_t)x) * 4U;
+        const uint8_t *rowPx = rgba + ((size_t)(y + row) * (size_t)canvasW + (size_t)x) * 4U;
 
         for (col = 0U; col < w; ++col)
         {
@@ -128,22 +123,18 @@ static bool KittyGraphicsAnim_RectIsOpaque(const uint8_t *rgba, uint32_t canvasW
     return true;
 }
 
-static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
-                                                    const uint8_t *rgba,
-                                                    uint32_t canvasW,
-                                                    uint32_t canvasH, uint32_t x,
-                                                    uint32_t y, uint32_t w,
-                                                    uint32_t h, bool useRgb)
+static termage_status KittyGraphicsAnim_PackPayload(Buffer *out, const uint8_t *rgba,
+                                                    uint32_t canvasW, uint32_t canvasH, uint32_t x,
+                                                    uint32_t y, uint32_t w, uint32_t h, bool useRgb)
 {
     size_t pixelCount;
     size_t need;
     uint32_t row;
     uint32_t col;
 
-    if (out == NULL || rgba == NULL || canvasW == 0U || canvasH == 0U ||
-        w == 0U || h == 0U || canvasW > TERMAGE_MAX_IMAGE_DIMENSION ||
-        canvasH > TERMAGE_MAX_IMAGE_DIMENSION ||
-        (uint64_t)canvasW * (uint64_t)canvasH > TERMAGE_MAX_IMAGE_PIXELS)
+    if (out == NULL || rgba == NULL || canvasW == 0U || canvasH == 0U || w == 0U || h == 0U
+        || canvasW > TERMAGE_MAX_IMAGE_DIMENSION || canvasH > TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)canvasW * (uint64_t)canvasH > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -153,8 +144,8 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (!Termage_SizeMul((size_t)w, (size_t)h, &pixelCount) ||
-        !Termage_SizeMul(pixelCount, useRgb ? 3U : 4U, &need))
+    if (!Termage_SizeMul((size_t)w, (size_t)h, &pixelCount)
+        || !Termage_SizeMul(pixelCount, useRgb ? 3U : 4U, &need))
     {
         return TERMAGE_STATUS_IO;
     }
@@ -173,8 +164,7 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
 
     if (!useRgb && x == 0U && w == canvasW)
     {
-        const uint8_t *src =
-            rgba + (size_t)y * (size_t)canvasW * 4U;
+        const uint8_t *src = rgba + (size_t)y * (size_t)canvasW * 4U;
 
         if (!Buffer_Append(out, src, need))
         {
@@ -186,8 +176,7 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
 
     for (row = 0U; row < h; ++row)
     {
-        const uint8_t *rowPx =
-            rgba + ((size_t)(y + row) * (size_t)canvasW + (size_t)x) * 4U;
+        const uint8_t *rowPx = rgba + ((size_t)(y + row) * (size_t)canvasW + (size_t)x) * 4U;
 
         if (useRgb)
         {
@@ -195,9 +184,8 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
             {
                 const uint8_t *px = rowPx + (size_t)col * 4U;
 
-                if (!Buffer_AppendByte(out, px[0]) ||
-                    !Buffer_AppendByte(out, px[1]) ||
-                    !Buffer_AppendByte(out, px[2]))
+                if (!Buffer_AppendByte(out, px[0]) || !Buffer_AppendByte(out, px[1])
+                    || !Buffer_AppendByte(out, px[2]))
                 {
                     return TERMAGE_STATUS_OUT_OF_MEMORY;
                 }
@@ -214,10 +202,8 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
 
 /* Compress payload with zlib (RFC 1950) when kittyZlib is set. Use compressed
  * bytes only when compressed size plus ",o=z" overhead is strictly smaller. */
-static termage_status KittyGraphicsAnim_MaybeCompress(Context *context,
-                                                      Buffer *payload,
-                                                      Buffer *compressed,
-                                                      bool *usedZlib)
+static termage_status KittyGraphicsAnim_MaybeCompress(Context *context, Buffer *payload,
+                                                      Buffer *compressed, bool *usedZlib)
 {
     mz_ulong bound;
     mz_ulong destLen;
@@ -230,8 +216,8 @@ static termage_status KittyGraphicsAnim_MaybeCompress(Context *context,
 
     *usedZlib = false;
 
-    if (context == NULL || payload == NULL || compressed == NULL ||
-        payload->data == NULL || payload->count == 0U)
+    if (context == NULL || payload == NULL || compressed == NULL || payload->data == NULL
+        || payload->count == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -257,17 +243,15 @@ static termage_status KittyGraphicsAnim_MaybeCompress(Context *context,
     }
 
     destLen = bound;
-    rc = mz_compress2(compressed->data, &destLen, payload->data,
-                      (mz_ulong)payload->count, MZ_DEFAULT_COMPRESSION);
+    rc = mz_compress2(compressed->data, &destLen, payload->data, (mz_ulong)payload->count,
+                      MZ_DEFAULT_COMPRESSION);
 
-    if (rc != MZ_OK || destLen == 0U ||
-        destLen > (mz_ulong)compressed->capacity)
+    if (rc != MZ_OK || destLen == 0U || destLen > (mz_ulong)compressed->capacity)
     {
         return TERMAGE_STATUS_OK;
     }
 
-    if ((size_t)destLen + (size_t)TERMAGE_KITTY_GRAPHICS_OZ_OVERHEAD <
-        payload->count)
+    if ((size_t)destLen + (size_t)TERMAGE_KITTY_GRAPHICS_OZ_OVERHEAD < payload->count)
     {
         compressed->count = (size_t)destLen;
         *usedZlib = true;
@@ -276,9 +260,8 @@ static termage_status KittyGraphicsAnim_MaybeCompress(Context *context,
     return TERMAGE_STATUS_OK;
 }
 
-void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
-                                        const uint8_t *currRgba, uint32_t width,
-                                        uint32_t height,
+void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba, const uint8_t *currRgba,
+                                        uint32_t width, uint32_t height,
                                         KittyAnimDirtyRect *outRect)
 {
     uint32_t minX;
@@ -296,10 +279,9 @@ void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
 
     memset(outRect, 0, sizeof *outRect);
 
-    if (prevRgba == NULL || currRgba == NULL || width == 0U || height == 0U ||
-        width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        height > TERMAGE_MAX_IMAGE_DIMENSION ||
-        (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
+    if (prevRgba == NULL || currRgba == NULL || width == 0U || height == 0U
+        || width > TERMAGE_MAX_IMAGE_DIMENSION || height > TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return;
     }
@@ -312,18 +294,16 @@ void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
 
     for (row = 0U; row < height; ++row)
     {
-        const uint8_t *prevRow =
-            prevRgba + (size_t)row * (size_t)width * 4U;
-        const uint8_t *currRow =
-            currRgba + (size_t)row * (size_t)width * 4U;
+        const uint8_t *prevRow = prevRgba + (size_t)row * (size_t)width * 4U;
+        const uint8_t *currRow = currRgba + (size_t)row * (size_t)width * 4U;
 
         for (col = 0U; col < width; ++col)
         {
             const uint8_t *prevPx = prevRow + (size_t)col * 4U;
             const uint8_t *currPx = currRow + (size_t)col * 4U;
 
-            if (prevPx[0] != currPx[0] || prevPx[1] != currPx[1] ||
-                prevPx[2] != currPx[2] || prevPx[3] != currPx[3])
+            if (prevPx[0] != currPx[0] || prevPx[1] != currPx[1] || prevPx[2] != currPx[2]
+                || prevPx[3] != currPx[3])
             {
                 if (changed == UINT32_MAX)
                 {
@@ -371,8 +351,8 @@ bool KittyGraphicsAnim_PartialIsCheaper(size_t partialSize, size_t fullSize)
 {
     double rhs;
 
-    rhs = (double)fullSize * (double)TERMAGE_KITTY_PARTIAL_THRESHOLD -
-          (double)TERMAGE_KITTY_PARTIAL_CPU_PENALTY;
+    rhs = (double)fullSize * (double)TERMAGE_KITTY_PARTIAL_THRESHOLD
+          - (double)TERMAGE_KITTY_PARTIAL_CPU_PENALTY;
 
     if (!(rhs > 0.0))
     {
@@ -382,10 +362,10 @@ bool KittyGraphicsAnim_PartialIsCheaper(size_t partialSize, size_t fullSize)
     return (double)partialSize < rhs;
 }
 
-static termage_status KittyGraphicsAnim_MeasurePacked(
-    AnimationRenderer *renderer, Context *context, const uint8_t *rgba,
-    uint32_t canvasW, uint32_t canvasH, uint32_t x, uint32_t y, uint32_t w,
-    uint32_t h, size_t *outSize)
+static termage_status KittyGraphicsAnim_MeasurePacked(AnimationRenderer *renderer, Context *context,
+                                                      const uint8_t *rgba, uint32_t canvasW,
+                                                      uint32_t canvasH, uint32_t x, uint32_t y,
+                                                      uint32_t w, uint32_t h, size_t *outSize)
 {
     termage_status status;
     bool useRgb;
@@ -398,8 +378,8 @@ static termage_status KittyGraphicsAnim_MeasurePacked(
 
     *outSize = 0U;
 
-    if (renderer == NULL || context == NULL || rgba == NULL || canvasW == 0U ||
-        canvasH == 0U || w == 0U || h == 0U)
+    if (renderer == NULL || context == NULL || rgba == NULL || canvasW == 0U || canvasH == 0U
+        || w == 0U || h == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -410,8 +390,8 @@ static termage_status KittyGraphicsAnim_MeasurePacked(
     }
 
     useRgb = KittyGraphicsAnim_RectIsOpaque(rgba, canvasW, canvasH, x, y, w, h);
-    status = KittyGraphicsAnim_PackPayload(&renderer->payloadBuf, rgba, canvasW,
-                                           canvasH, x, y, w, h, useRgb);
+    status = KittyGraphicsAnim_PackPayload(&renderer->payloadBuf, rgba, canvasW, canvasH, x, y, w,
+                                           h, useRgb);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -419,29 +399,25 @@ static termage_status KittyGraphicsAnim_MeasurePacked(
     }
 
     status = KittyGraphicsAnim_MaybeCompress(context, &renderer->payloadBuf,
-                                             &renderer->compressedBuf,
-                                             &useZlib);
+                                             &renderer->compressedBuf, &useZlib);
 
     if (status != TERMAGE_STATUS_OK)
     {
         return status;
     }
 
-    *outSize = useZlib ? renderer->compressedBuf.count
-                       : renderer->payloadBuf.count;
+    *outSize = useZlib ? renderer->compressedBuf.count : renderer->payloadBuf.count;
     return TERMAGE_STATUS_OK;
 }
 
-static size_t KittyGraphicsAnim_PartialOverhead(uint32_t x, uint32_t y,
-                                                uint32_t canvasFrame)
+static size_t KittyGraphicsAnim_PartialOverhead(uint32_t x, uint32_t y, uint32_t canvasFrame)
 {
     char keys[80];
     int len;
 
     if (canvasFrame != 0U)
     {
-        len = snprintf(keys, sizeof keys, ",x=%u,y=%u,c=%u,X=1", x, y,
-                       canvasFrame);
+        len = snprintf(keys, sizeof keys, ",x=%u,y=%u,c=%u,X=1", x, y, canvasFrame);
     }
     else
     {
@@ -462,12 +438,13 @@ static size_t KittyGraphicsAnim_PartialOverhead(uint32_t x, uint32_t y,
  * disposal/blend operation on the previous frame can change pixels outside
  * the current source rectangle, so the exact dirty analyzer is authoritative
  * in that case. Empty and full-canvas rects fall back to the full-frame path. */
-static bool KittyGraphicsAnim_SelectPartialRect(
-    Context *context, AnimationRenderer *renderer, const uint8_t *prevRgba,
-    const uint8_t *currRgba, uint32_t width, uint32_t height, uint32_t sourceX,
-    uint32_t sourceY, uint32_t sourceW, uint32_t sourceH,
-    uint8_t previousDisposal, uint8_t previousBlend, uint32_t canvasFrame,
-    KittyAnimDirtyRect *outRect)
+static bool KittyGraphicsAnim_SelectPartialRect(Context *context, AnimationRenderer *renderer,
+                                                const uint8_t *prevRgba, const uint8_t *currRgba,
+                                                uint32_t width, uint32_t height, uint32_t sourceX,
+                                                uint32_t sourceY, uint32_t sourceW,
+                                                uint32_t sourceH, uint8_t previousDisposal,
+                                                uint8_t previousBlend, uint32_t canvasFrame,
+                                                KittyAnimDirtyRect *outRect)
 {
     KittyAnimDirtyRect rect;
     size_t fullSize = 0U;
@@ -481,8 +458,8 @@ static bool KittyGraphicsAnim_SelectPartialRect(
         memset(outRect, 0, sizeof *outRect);
     }
 
-    if (context == NULL || renderer == NULL || prevRgba == NULL ||
-        currRgba == NULL || width == 0U || height == 0U)
+    if (context == NULL || renderer == NULL || prevRgba == NULL || currRgba == NULL || width == 0U
+        || height == 0U)
     {
         return false;
     }
@@ -509,8 +486,7 @@ static bool KittyGraphicsAnim_SelectPartialRect(
     }
     else
     {
-        KittyGraphicsAnim_AnalyzeDirtyRect(prevRgba, currRgba, width, height,
-                                           &rect);
+        KittyGraphicsAnim_AnalyzeDirtyRect(prevRgba, currRgba, width, height, &rect);
     }
 
     if (rect.w == 0U || rect.h == 0U)
@@ -523,18 +499,16 @@ static bool KittyGraphicsAnim_SelectPartialRect(
         return false;
     }
 
-    status = KittyGraphicsAnim_MeasurePacked(renderer, context, currRgba, width,
-                                             height, 0U, 0U, width, height,
-                                             &fullSize);
+    status = KittyGraphicsAnim_MeasurePacked(renderer, context, currRgba, width, height, 0U, 0U,
+                                             width, height, &fullSize);
 
     if (status != TERMAGE_STATUS_OK)
     {
         return false;
     }
 
-    status = KittyGraphicsAnim_MeasurePacked(renderer, context, currRgba, width,
-                                             height, rect.x, rect.y, rect.w,
-                                             rect.h, &partialSize);
+    status = KittyGraphicsAnim_MeasurePacked(renderer, context, currRgba, width, height, rect.x,
+                                             rect.y, rect.w, rect.h, &partialSize);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -561,9 +535,9 @@ static bool KittyGraphicsAnim_SelectPartialRect(
     return true;
 }
 
-static termage_status KittyGraphicsAnim_RememberFrame(
-    AnimationRenderer *renderer, const uint8_t *rgba, uint32_t width,
-    uint32_t height)
+static termage_status KittyGraphicsAnim_RememberFrame(AnimationRenderer *renderer,
+                                                      const uint8_t *rgba, uint32_t width,
+                                                      uint32_t height)
 {
     size_t need;
 
@@ -572,9 +546,8 @@ static termage_status KittyGraphicsAnim_RememberFrame(
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (!Termage_SizeMul((size_t)width, (size_t)height, &need) ||
-        !Termage_SizeMul(need, 4U, &need) ||
-        need > (size_t)TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+    if (!Termage_SizeMul((size_t)width, (size_t)height, &need) || !Termage_SizeMul(need, 4U, &need)
+        || need > (size_t)TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -593,11 +566,10 @@ static termage_status KittyGraphicsAnim_RememberFrame(
 }
 
 static termage_status KittyGraphicsAnim_TransmitChunked(
-    AnimationRenderer *renderer, Buffer *out, char action, uint32_t imageId,
-    uint32_t width, uint32_t height, uint32_t gapMs, bool withPlace,
-    const Place_Result *place, const termage_placement *placement,
-    const uint8_t *raw, size_t rawLen, uint32_t format, bool useZlib,
-    int quiet, bool liveMode, bool partial, uint32_t originX, uint32_t originY,
+    AnimationRenderer *renderer, Buffer *out, char action, uint32_t imageId, uint32_t width,
+    uint32_t height, uint32_t gapMs, bool withPlace, const Place_Result *place,
+    const termage_placement *placement, const uint8_t *raw, size_t rawLen, uint32_t format,
+    bool useZlib, int quiet, bool liveMode, bool partial, uint32_t originX, uint32_t originY,
     uint32_t canvasFrame, uint32_t placementId)
 {
     size_t offset = 0U;
@@ -652,26 +624,22 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
         {
             if (liveMode && action == 'f')
             {
-                headLen = snprintf(head, sizeof head,
-                                   "a=f,i=%u,r=1,f=%u,s=%u,v=%u,t=d,X=1",
+                headLen = snprintf(head, sizeof head, "a=f,i=%u,r=1,f=%u,s=%u,v=%u,t=d,X=1",
                                    imageId, format, width, height);
             }
             else if (liveMode && action == 'T')
             {
-                headLen = snprintf(head, sizeof head,
-                                   "a=T,i=%u,f=%u,s=%u,v=%u,t=d", imageId,
+                headLen = snprintf(head, sizeof head, "a=T,i=%u,f=%u,s=%u,v=%u,t=d", imageId,
                                    format, width, height);
             }
             else if (action == 'f')
             {
-                headLen = snprintf(head, sizeof head,
-                                   "a=f,f=%u,s=%u,v=%u,t=d,i=%u", format, width,
+                headLen = snprintf(head, sizeof head, "a=f,f=%u,s=%u,v=%u,t=d,i=%u", format, width,
                                    height, imageId);
             }
             else
             {
-                headLen = snprintf(head, sizeof head,
-                                   "a=T,f=%u,s=%u,v=%u,t=d,i=%u", format, width,
+                headLen = snprintf(head, sizeof head, "a=T,f=%u,s=%u,v=%u,t=d,i=%u", format, width,
                                    height, imageId);
             }
 
@@ -695,23 +663,21 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
 
                 if (liveMode && action == 'f')
                 {
-                    rectLen = snprintf(rectKeys, sizeof rectKeys,
-                                       ",x=%u,y=%u", originX, originY);
+                    rectLen = snprintf(rectKeys, sizeof rectKeys, ",x=%u,y=%u", originX, originY);
                 }
                 else if (canvasFrame != 0U)
                 {
-                    rectLen = snprintf(rectKeys, sizeof rectKeys,
-                                       ",x=%u,y=%u,c=%u,X=1", originX, originY,
-                                       canvasFrame);
+                    rectLen = snprintf(rectKeys, sizeof rectKeys, ",x=%u,y=%u,c=%u,X=1", originX,
+                                       originY, canvasFrame);
                 }
                 else
                 {
-                    rectLen = snprintf(rectKeys, sizeof rectKeys,
-                                       ",x=%u,y=%u,X=1", originX, originY);
+                    rectLen =
+                        snprintf(rectKeys, sizeof rectKeys, ",x=%u,y=%u,X=1", originX, originY);
                 }
 
-                if (rectLen < 0 || (size_t)rectLen >= sizeof rectKeys ||
-                    ctrlLen + (size_t)rectLen >= sizeof ctrl)
+                if (rectLen < 0 || (size_t)rectLen >= sizeof rectKeys
+                    || ctrlLen + (size_t)rectLen >= sizeof ctrl)
                 {
                     return TERMAGE_STATUS_ENCODE;
                 }
@@ -736,8 +702,8 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
                 char gap[32];
                 int gapLen = snprintf(gap, sizeof gap, ",z=%u", gapMs);
 
-                if (gapLen < 0 || (size_t)gapLen >= sizeof gap ||
-                    ctrlLen + (size_t)gapLen >= sizeof ctrl)
+                if (gapLen < 0 || (size_t)gapLen >= sizeof gap
+                    || ctrlLen + (size_t)gapLen >= sizeof ctrl)
                 {
                     return TERMAGE_STATUS_ENCODE;
                 }
@@ -746,26 +712,25 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
                 ctrlLen += (size_t)gapLen;
             }
 
-            if (action == 'T' && withPlace && place != NULL && placement != NULL &&
-                (!more || renderer->context->embedded))
+            if (action == 'T' && withPlace && place != NULL && placement != NULL
+                && (!more || renderer->context->embedded))
             {
                 char placeKeys[112];
                 int placeLen;
 
                 if (placementId != 0U)
                 {
-                    placeLen = snprintf(placeKeys, sizeof placeKeys,
-                                        ",p=%u,c=%u,r=%u", placementId,
+                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",p=%u,c=%u,r=%u", placementId,
                                         place->cellCols, place->cellRows);
                 }
                 else
                 {
-                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",c=%u,r=%u",
-                                        place->cellCols, place->cellRows);
+                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",c=%u,r=%u", place->cellCols,
+                                        place->cellRows);
                 }
 
-                if (placeLen < 0 || (size_t)placeLen >= sizeof placeKeys ||
-                    ctrlLen + (size_t)placeLen >= sizeof ctrl)
+                if (placeLen < 0 || (size_t)placeLen >= sizeof placeKeys
+                    || ctrlLen + (size_t)placeLen >= sizeof ctrl)
                 {
                     return TERMAGE_STATUS_ENCODE;
                 }
@@ -783,20 +748,22 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
                     memcpy(ctrl + ctrlLen, offsets, (size_t)n);
                     ctrlLen += (size_t)n;
                 }
-                if (placement->z_index != 0)
                 {
-                    char zKey[32];
-                    int zLen = snprintf(zKey, sizeof zKey, ",z=%d",
-                                        (int)placement->z_index);
-
-                    if (zLen < 0 || (size_t)zLen >= sizeof zKey ||
-                        ctrlLen + (size_t)zLen >= sizeof ctrl)
+                    int32_t z = Termage_LayerToKittyZ(placement->layer);
+                    if (z != 0)
                     {
-                        return TERMAGE_STATUS_ENCODE;
-                    }
+                        char zKey[32];
+                        int zLen = snprintf(zKey, sizeof zKey, ",z=%d", (int)z);
 
-                    memcpy(ctrl + ctrlLen, zKey, (size_t)zLen);
-                    ctrlLen += (size_t)zLen;
+                        if (zLen < 0 || (size_t)zLen >= sizeof zKey
+                            || ctrlLen + (size_t)zLen >= sizeof ctrl)
+                        {
+                            return TERMAGE_STATUS_ENCODE;
+                        }
+
+                        memcpy(ctrl + ctrlLen, zKey, (size_t)zLen);
+                        ctrlLen += (size_t)zLen;
+                    }
                 }
             }
 
@@ -812,8 +779,7 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
         {
             headLen = snprintf(head, sizeof head, "a=%c,i=%u", action, imageId);
 
-            if (headLen < 0 || (size_t)headLen >= sizeof head ||
-                (size_t)headLen >= sizeof ctrl)
+            if (headLen < 0 || (size_t)headLen >= sizeof head || (size_t)headLen >= sizeof ctrl)
             {
                 return TERMAGE_STATUS_ENCODE;
             }
@@ -828,18 +794,17 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
 
                 if (placementId != 0U)
                 {
-                    placeLen = snprintf(placeKeys, sizeof placeKeys,
-                                        ",p=%u,c=%u,r=%u", placementId,
+                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",p=%u,c=%u,r=%u", placementId,
                                         place->cellCols, place->cellRows);
                 }
                 else
                 {
-                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",c=%u,r=%u",
-                                        place->cellCols, place->cellRows);
+                    placeLen = snprintf(placeKeys, sizeof placeKeys, ",c=%u,r=%u", place->cellCols,
+                                        place->cellRows);
                 }
 
-                if (placeLen < 0 || (size_t)placeLen >= sizeof placeKeys ||
-                    ctrlLen + (size_t)placeLen >= sizeof ctrl)
+                if (placeLen < 0 || (size_t)placeLen >= sizeof placeKeys
+                    || ctrlLen + (size_t)placeLen >= sizeof ctrl)
                 {
                     return TERMAGE_STATUS_ENCODE;
                 }
@@ -864,8 +829,8 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
             char qKey[16];
             int qLen = snprintf(qKey, sizeof qKey, ",q=%d", quiet);
 
-            if (qLen < 0 || (size_t)qLen >= sizeof qKey ||
-                ctrlLen + (size_t)qLen + 1U > sizeof ctrl)
+            if (qLen < 0 || (size_t)qLen >= sizeof qKey
+                || ctrlLen + (size_t)qLen + 1U > sizeof ctrl)
             {
                 return TERMAGE_STATUS_OUT_OF_MEMORY;
             }
@@ -880,8 +845,7 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
             return TERMAGE_STATUS_IO;
         }
 
-        if (!KittyGraphicsAnim_WriteCommand(out, ctrl, b64Chunk->data,
-                                            b64Chunk->count))
+        if (!KittyGraphicsAnim_WriteCommand(out, ctrl, b64Chunk->data, b64Chunk->count))
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
@@ -901,12 +865,11 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
  * When partial is true, width/height are the rectangle size (s/v) packed from
  * origin (originX, originY) inside a canvasW-wide RGBA canvas. */
 static termage_status KittyGraphicsAnim_TransmitFrame(
-    AnimationRenderer *renderer, Buffer *out, char action, uint32_t imageId,
-    uint32_t canvasW, uint32_t canvasH, uint32_t gapMs, bool withPlace,
-    const Place_Result *place, const termage_placement *placement,
-    const uint8_t *rgba, int quiet, bool liveMode, bool partial,
-    uint32_t originX, uint32_t originY, uint32_t rectW, uint32_t rectH,
-    uint32_t canvasFrame, uint32_t placementId)
+    AnimationRenderer *renderer, Buffer *out, char action, uint32_t imageId, uint32_t canvasW,
+    uint32_t canvasH, uint32_t gapMs, bool withPlace, const Place_Result *place,
+    const termage_placement *placement, const uint8_t *rgba, int quiet, bool liveMode, bool partial,
+    uint32_t originX, uint32_t originY, uint32_t rectW, uint32_t rectH, uint32_t canvasFrame,
+    uint32_t placementId)
 {
     Context *context;
     termage_status status;
@@ -920,8 +883,8 @@ static termage_status KittyGraphicsAnim_TransmitFrame(
     uint32_t packX;
     uint32_t packY;
 
-    if (renderer == NULL || renderer->context == NULL || out == NULL ||
-        rgba == NULL || canvasW == 0U || canvasH == 0U)
+    if (renderer == NULL || renderer->context == NULL || out == NULL || rgba == NULL
+        || canvasW == 0U || canvasH == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -942,20 +905,18 @@ static termage_status KittyGraphicsAnim_TransmitFrame(
         canvasFrame = 0U;
     }
 
-    if (packW == 0U || packH == 0U || packX > canvasW ||
-        packW > canvasW - packX || packY > canvasH || packH > canvasH - packY)
+    if (packW == 0U || packH == 0U || packX > canvasW || packW > canvasW - packX || packY > canvasH
+        || packH > canvasH - packY)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
     context = renderer->context;
-    useRgb = KittyGraphicsAnim_RectIsOpaque(rgba, canvasW, canvasH, packX, packY,
-                                            packW, packH);
+    useRgb = KittyGraphicsAnim_RectIsOpaque(rgba, canvasW, canvasH, packX, packY, packW, packH);
     format = useRgb ? 24U : 32U;
 
-    status = KittyGraphicsAnim_PackPayload(&renderer->payloadBuf, rgba, canvasW,
-                                           canvasH, packX, packY, packW, packH,
-                                           useRgb);
+    status = KittyGraphicsAnim_PackPayload(&renderer->payloadBuf, rgba, canvasW, canvasH, packX,
+                                           packY, packW, packH, useRgb);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -963,8 +924,7 @@ static termage_status KittyGraphicsAnim_TransmitFrame(
     }
 
     status = KittyGraphicsAnim_MaybeCompress(context, &renderer->payloadBuf,
-                                             &renderer->compressedBuf,
-                                             &useZlib);
+                                             &renderer->compressedBuf, &useZlib);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -982,14 +942,14 @@ static termage_status KittyGraphicsAnim_TransmitFrame(
         transportLen = renderer->payloadBuf.count;
     }
 
-    return KittyGraphicsAnim_TransmitChunked(
-        renderer, out, action, imageId, packW, packH, gapMs, withPlace, place,
-        placement, transport, transportLen, format, useZlib, quiet, liveMode,
-        partial, packX, packY, canvasFrame, placementId);
+    return KittyGraphicsAnim_TransmitChunked(renderer, out, action, imageId, packW, packH, gapMs,
+                                             withPlace, place, placement, transport, transportLen,
+                                             format, useZlib, quiet, liveMode, partial, packX,
+                                             packY, canvasFrame, placementId);
 }
 
 static termage_status KittyGraphicsAnim_EmitControl(Context *context, Buffer *stream,
-                                            const char *control)
+                                                    const char *control)
 {
     Buffer cmd;
     termage_status status;
@@ -1039,8 +999,8 @@ static uint32_t KittyGraphicsAnim_KittyGraphicsLoopValue(uint32_t loopCount)
     return loopCount + 1U;
 }
 
-static void KittyGraphicsAnim_PlaceFromRenderer(
-    const AnimationRenderer *renderer, Place_Result *place)
+static void KittyGraphicsAnim_PlaceFromRenderer(const AnimationRenderer *renderer,
+                                                Place_Result *place)
 {
     memset(place, 0, sizeof *place);
     place->outWpx = renderer->targetPixelWidth;
@@ -1053,9 +1013,8 @@ static void KittyGraphicsAnim_PlaceFromRenderer(
 
 static termage_status KittyGraphicsAnim_RequireSession(const Animation *animation)
 {
-    if (animation == NULL || animation->context == NULL ||
-        animation->renderer == NULL || !animation->renderer->prepared ||
-        animation->renderer->kittyImageId == 0U)
+    if (animation == NULL || animation->context == NULL || animation->renderer == NULL
+        || !animation->renderer->prepared || animation->renderer->kittyImageId == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -1063,8 +1022,7 @@ static termage_status KittyGraphicsAnim_RequireSession(const Animation *animatio
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status KittyGraphicsAnim_FlushBuilt(Context *context,
-                                                   Buffer *stream)
+static termage_status KittyGraphicsAnim_FlushBuilt(Context *context, Buffer *stream)
 {
     termage_status status;
 
@@ -1088,8 +1046,7 @@ static termage_status KittyGraphicsAnim_FlushBuilt(Context *context,
     return Writer_FlushSession(context);
 }
 
-static termage_status KittyGraphicsAnim_FlushPacket(Context *context,
-                                                    Buffer *stream)
+static termage_status KittyGraphicsAnim_FlushPacket(Context *context, Buffer *stream)
 {
     size_t start;
     termage_status status;
@@ -1192,10 +1149,9 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
 
     Buffer_Clear(stream);
 
-    status = KittyGraphicsAnim_TransmitFrame(
-        renderer, stream, 'T', imageId, outW, outH, 0U, true, &placeOut,
-        placement, animation->frames[0].pixels, quiet, false, false, 0U, 0U,
-        outW, outH, 0U, 0U);
+    status = KittyGraphicsAnim_TransmitFrame(renderer, stream, 'T', imageId, outW, outH, 0U, true,
+                                             &placeOut, placement, animation->frames[0].pixels,
+                                             quiet, false, false, 0U, 0U, outW, outH, 0U, 0U);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -1215,10 +1171,10 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
         KittyAnimDirtyRect rect;
 
         /* c=<N> is 1-based previous: animation frame i uses c=i (c=1 is root). */
-        if (KittyGraphicsAnim_SelectPartialRect(
-                context, renderer, prev->pixels, frame->pixels, outW, outH,
-                frame->sourceX, frame->sourceY, frame->sourceW, frame->sourceH,
-                prev->disposal, prev->blend, frameIndex, &rect))
+        if (KittyGraphicsAnim_SelectPartialRect(context, renderer, prev->pixels, frame->pixels,
+                                                outW, outH, frame->sourceX, frame->sourceY,
+                                                frame->sourceW, frame->sourceH, prev->disposal,
+                                                prev->blend, frameIndex, &rect))
         {
             partial = true;
             originX = rect.x;
@@ -1229,9 +1185,8 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
         }
 
         status = KittyGraphicsAnim_TransmitFrame(
-            renderer, stream, 'f', imageId, outW, outH, frame->delayMs, false,
-            NULL, NULL, frame->pixels, quiet, false, partial, originX, originY,
-            rectW, rectH, canvasFrame, 0U);
+            renderer, stream, 'f', imageId, outW, outH, frame->delayMs, false, NULL, NULL,
+            frame->pixels, quiet, false, partial, originX, originY, rectW, rectH, canvasFrame, 0U);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -1285,8 +1240,8 @@ termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation)
     }
 
     quiet = KittyGraphicsAnim_QuietMode();
-    length = snprintf(control, sizeof control, "a=a,i=%u,s=1,q=%d",
-                      animation->kittyGraphicsImageId, quiet);
+    length = snprintf(control, sizeof control, "a=a,i=%u,s=1,q=%d", animation->kittyGraphicsImageId,
+                      quiet);
 
     if (length < 0 || (size_t)length >= sizeof control)
     {
@@ -1318,8 +1273,9 @@ termage_status KittyGraphicsAnim_DeleteImage(Context *context, uint32_t imageId)
     }
 
     quiet = KittyGraphicsAnim_QuietMode();
-    length = snprintf(control, sizeof control, context->embedded ? "a=d,d=I,i=%u,q=%d" : "a=d,d=i,i=%u,q=%d", imageId,
-                      quiet);
+    length =
+        snprintf(control, sizeof control,
+                 context->embedded ? "a=d,d=I,i=%u,q=%d" : "a=d,d=i,i=%u,q=%d", imageId, quiet);
 
     if (length < 0 || (size_t)length >= sizeof control)
     {
@@ -1369,8 +1325,7 @@ termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation)
     animation->terminalDriven = false;
     animation->playing = false;
 
-    if (animation->renderer != NULL &&
-        animation->renderer->kittyImageId == imageId)
+    if (animation->renderer != NULL && animation->renderer->kittyImageId == imageId)
     {
         animation->renderer->kittyImageId = 0U;
     }
@@ -1378,8 +1333,7 @@ termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation)
     return status;
 }
 
-static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation,
-                                                     char action)
+static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char action)
 {
     Buffer *stream;
     Place_Result placeOut;
@@ -1443,13 +1397,12 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation,
         uint32_t rectH = outH;
         KittyAnimDirtyRect rect;
 
-        if (action == 'f' && renderer->previousFrame.data != NULL &&
-            renderer->previousWidth == outW && renderer->previousHeight == outH)
+        if (action == 'f' && renderer->previousFrame.data != NULL && renderer->previousWidth == outW
+            && renderer->previousHeight == outH)
         {
-            if (KittyGraphicsAnim_SelectPartialRect(
-                    animation->context, renderer, renderer->previousFrame.data,
-                    image->pixels, outW, outH, 0U, 0U, 0U, 0U, 0U, 0U, 0U,
-                    &rect))
+            if (KittyGraphicsAnim_SelectPartialRect(animation->context, renderer,
+                                                    renderer->previousFrame.data, image->pixels,
+                                                    outW, outH, 0U, 0U, 0U, 0U, 0U, 0U, 0U, &rect))
             {
                 partial = true;
                 originX = rect.x;
@@ -1459,10 +1412,10 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation,
             }
         }
 
-        status = KittyGraphicsAnim_TransmitFrame(
-            renderer, stream, action, imageId, outW, outH, 0U, withPlace,
-            &placeOut, &renderer->placement, image->pixels, quiet, true, partial,
-            originX, originY, rectW, rectH, 0U, 0U);
+        status = KittyGraphicsAnim_TransmitFrame(renderer, stream, action, imageId, outW, outH, 0U,
+                                                 withPlace, &placeOut, &renderer->placement,
+                                                 image->pixels, quiet, true, partial, originX,
+                                                 originY, rectW, rectH, 0U, 0U);
     }
 
     if (status == TERMAGE_STATUS_OK)
@@ -1476,8 +1429,7 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation,
         /* Best-effort canvas snapshot for the next dirty-rect compare. A
          * failed copy just forces the next live edit onto the full-frame
          * path; the frame itself already flushed. */
-        (void)KittyGraphicsAnim_RememberFrame(renderer, image->pixels, outW,
-                                              outH);
+        (void)KittyGraphicsAnim_RememberFrame(renderer, image->pixels, outW, outH);
         animation->redrawCount += 1U;
     }
 
@@ -1526,8 +1478,8 @@ termage_status KittyGraphicsAnim_DoubleBufferPrepare(Animation *animation)
     uint32_t secondId;
     termage_status status;
 
-    if (animation == NULL || animation->context == NULL ||
-        animation->renderer == NULL || !animation->renderer->prepared)
+    if (animation == NULL || animation->context == NULL || animation->renderer == NULL
+        || !animation->renderer->prepared)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -1535,20 +1487,18 @@ termage_status KittyGraphicsAnim_DoubleBufferPrepare(Animation *animation)
     renderer = animation->renderer;
     context = animation->context;
 
-    if (renderer->backend == NULL ||
-        renderer->backend->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+    if (renderer->backend == NULL || renderer->backend->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
     {
         return TERMAGE_STATUS_UNSUPPORTED;
     }
 
     /* Basic-only path for finite or streaming animations. Animation/edit
      * capable sessions stay on A/B. */
-    if (!context->capabilities.kittyGraphicsBasic ||
-        context->capabilities.kittyGraphicsAnimation ||
-        (!animation->streaming && animation->frameCount == 0U) ||
-        (animation->streaming &&
-         (animation->streamCurrent == NULL || animation->width == 0U ||
-          animation->height == 0U)))
+    if (!context->capabilities.kittyGraphicsBasic || context->capabilities.kittyGraphicsAnimation
+        || (!animation->streaming && animation->frameCount == 0U)
+        || (animation->streaming
+            && (animation->streamCurrent == NULL || animation->width == 0U
+                || animation->height == 0U)))
     {
         return TERMAGE_STATUS_UNSUPPORTED;
     }
@@ -1639,10 +1589,9 @@ termage_status KittyGraphicsAnim_DoubleBufferSubmit(Animation *animation)
     bool syncOpen = false;
     bool useSync;
 
-    if (animation == NULL || animation->context == NULL ||
-        animation->renderer == NULL || !animation->renderer->kittyDbPrepared ||
-        (!animation->streaming &&
-         (animation->frameCount == 0U || animation->frames == NULL)))
+    if (animation == NULL || animation->context == NULL || animation->renderer == NULL
+        || !animation->renderer->kittyDbPrepared
+        || (!animation->streaming && (animation->frameCount == 0U || animation->frames == NULL)))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -1747,9 +1696,8 @@ termage_status KittyGraphicsAnim_DoubleBufferSubmit(Animation *animation)
     {
         /* Complete root image only — never a=f frame storage or a=a control. */
         status = KittyGraphicsAnim_TransmitFrame(
-             renderer, stream, 'T', imageId, outW, outH, 0U, true, &placeOut,
-             &renderer->placement, pixels, quiet, false, false, 0U, 0U,
-             outW, outH, 0U, placementId);
+            renderer, stream, 'T', imageId, outW, outH, 0U, true, &placeOut, &renderer->placement,
+            pixels, quiet, false, false, 0U, 0U, outW, outH, 0U, placementId);
     }
 
     if (status == TERMAGE_STATUS_OK)
@@ -1767,9 +1715,8 @@ termage_status KittyGraphicsAnim_DoubleBufferSubmit(Animation *animation)
     /* After the new root is in the packet, drop the previous visible image.
      * Place-then-delete avoids a blank gap; without synchronized output the
      * terminal may briefly show both (flicker) until the delete is applied. */
-    if (status == TERMAGE_STATUS_OK && oldSlot != 0xFFU &&
-        renderer->kittyDbSlotLive[oldSlot] &&
-        renderer->kittyDbImageIds[oldSlot] != 0U)
+    if (status == TERMAGE_STATUS_OK && oldSlot != 0xFFU && renderer->kittyDbSlotLive[oldSlot]
+        && renderer->kittyDbImageIds[oldSlot] != 0U)
     {
         char control[64];
         int length;

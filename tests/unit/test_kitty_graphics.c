@@ -12,14 +12,14 @@
 #include <string.h>
 #include <unistd.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 #define TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64 4096U
@@ -74,8 +74,7 @@ static int CaptureWrite(void *userData, const void *data, size_t size)
     return 0;
 }
 
-static int CaptureContains(const Capture *capture, const void *needle,
-                           size_t needleSize)
+static int CaptureContains(const Capture *capture, const void *needle, size_t needleSize)
 {
     size_t i;
 
@@ -100,8 +99,7 @@ static int CaptureContainsCString(const Capture *capture, const char *text)
     return CaptureContains(capture, text, strlen(text));
 }
 
-static int CaptureContainsFrom(const Capture *capture, size_t start,
-                               const char *text)
+static int CaptureContainsFrom(const Capture *capture, size_t start, const char *text)
 {
     Capture suffix;
 
@@ -199,16 +197,13 @@ static void FileTransportEnv_RestoreOne(const char *name, char *saved)
 
 static void FileTransportEnv_Restore(FileTransportEnv *env)
 {
-    FileTransportEnv_RestoreOne("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD",
-                                env->pngThreshold);
-    FileTransportEnv_RestoreOne("TERMAGE_KITTY_GRAPHICS_VERBOSE",
-                                env->verbose);
+    FileTransportEnv_RestoreOne("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD", env->pngThreshold);
+    FileTransportEnv_RestoreOne("TERMAGE_KITTY_GRAPHICS_VERBOSE", env->verbose);
     FileTransportEnv_RestoreOne("KITTY_WINDOW_ID", env->kittyWindowId);
     FileTransportEnv_RestoreOne("TERM", env->term);
     FileTransportEnv_RestoreOne("TERM_PROGRAM", env->termProgram);
     FileTransportEnv_RestoreOne("KONSOLE_VERSION", env->konsoleVersion);
-    FileTransportEnv_RestoreOne("GHOSTTY_RESOURCES_PATH",
-                                env->ghosttyResourcesPath);
+    FileTransportEnv_RestoreOne("GHOSTTY_RESOURCES_PATH", env->ghosttyResourcesPath);
     FileTransportEnv_RestoreOne("SSH_TTY", env->sshTty);
     FileTransportEnv_RestoreOne("SSH_CONNECTION", env->sshConnection);
     FileTransportEnv_RestoreOne("SSH_CLIENT", env->sshClient);
@@ -228,8 +223,8 @@ static void FileTransportEnv_ClearMarkers(void)
 }
 
 /* Count APC frames (ESC _ G ... ESC \) and record max base64 payload length. */
-static int InspectApcFrames(const Capture *capture, size_t *frameCount,
-                            size_t *maxPayload, size_t *m1Count)
+static int InspectApcFrames(const Capture *capture, size_t *frameCount, size_t *maxPayload,
+                            size_t *m1Count)
 {
     size_t i = 0;
     size_t frames = 0;
@@ -239,8 +234,8 @@ static int InspectApcFrames(const Capture *capture, size_t *frameCount,
     while (i + 3U < capture->count)
     {
         /* ESC _ G */
-        if (capture->data[i] == 0x1Bu && capture->data[i + 1U] == (uint8_t)'_' &&
-            capture->data[i + 2U] == (uint8_t)'G')
+        if (capture->data[i] == 0x1Bu && capture->data[i + 1U] == (uint8_t)'_'
+            && capture->data[i + 2U] == (uint8_t)'G')
         {
             size_t start = i + 3U;
             size_t semi = start;
@@ -252,8 +247,7 @@ static int InspectApcFrames(const Capture *capture, size_t *frameCount,
             /* Find ST terminator ESC \ */
             for (end = start; end + 1U < capture->count; ++end)
             {
-                if (capture->data[end] == 0x1Bu &&
-                    capture->data[end + 1U] == (uint8_t)'\\')
+                if (capture->data[end] == 0x1Bu && capture->data[end + 1U] == (uint8_t)'\\')
                 {
                     break;
                 }
@@ -281,16 +275,13 @@ static int InspectApcFrames(const Capture *capture, size_t *frameCount,
 
             /* m=1 inside the control region. */
             {
-                size_t ctrlEnd = (semi < end && capture->data[semi] == (uint8_t)';')
-                                     ? semi
-                                     : end;
+                size_t ctrlEnd = (semi < end && capture->data[semi] == (uint8_t)';') ? semi : end;
                 size_t c;
 
                 for (c = start; c + 2U < ctrlEnd; ++c)
                 {
-                    if (capture->data[c] == (uint8_t)'m' &&
-                        capture->data[c + 1U] == (uint8_t)'=' &&
-                        capture->data[c + 2U] == (uint8_t)'1')
+                    if (capture->data[c] == (uint8_t)'m' && capture->data[c + 1U] == (uint8_t)'='
+                        && capture->data[c + 2U] == (uint8_t)'1')
                     {
                         m1 += 1U;
                         break;
@@ -324,25 +315,21 @@ static int InspectApcFrames(const Capture *capture, size_t *frameCount,
 }
 
 /* Concatenate all APC base64 payloads and decode; verify equals expected raw. */
-static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData,
-                     size_t *outSize)
+static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData, size_t *outSize)
 {
     static const int8_t s_dec[256] = {
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, 62, -1, -1, -1, 63, 52, 53, 54, 55, 56, 57,
-        58, 59, 60, 61, -1, -1, -1, -1, -1, -1, -1, 0,  1,  2,  3,  4,  5,  6,
-        7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-        25, -1, -1, -1, -1, -1, -1, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
-        37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1};
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 62,
+        -1, -1, -1, 63, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, -1, -1, -1, -1, -1, -1, -1, 0,
+        1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+        23, 24, 25, -1, -1, -1, -1, -1, -1, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
+        39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     size_t i;
     size_t o = 0;
     uint8_t *buf;
@@ -404,8 +391,7 @@ static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData,
             return -1;
         }
 
-        triple = ((uint32_t)a << 18U) | ((uint32_t)b << 12U) |
-                 ((uint32_t)c << 6U) | (uint32_t)d;
+        triple = ((uint32_t)a << 18U) | ((uint32_t)b << 12U) | ((uint32_t)c << 6U) | (uint32_t)d;
         buf[o++] = (uint8_t)((triple >> 16U) & 0xFFU);
 
         if (pad < 2)
@@ -424,8 +410,7 @@ static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData,
     return 0;
 }
 
-static int CollectAllPayloads(const Capture *capture, uint8_t **outB64,
-                              size_t *outLen)
+static int CollectAllPayloads(const Capture *capture, uint8_t **outB64, size_t *outLen)
 {
     size_t i = 0;
     uint8_t *acc = NULL;
@@ -437,8 +422,8 @@ static int CollectAllPayloads(const Capture *capture, uint8_t **outB64,
 
     while (i + 3U < capture->count)
     {
-        if (capture->data[i] == 0x1Bu && capture->data[i + 1U] == (uint8_t)'_' &&
-            capture->data[i + 2U] == (uint8_t)'G')
+        if (capture->data[i] == 0x1Bu && capture->data[i + 1U] == (uint8_t)'_'
+            && capture->data[i + 2U] == (uint8_t)'G')
         {
             size_t start = i + 3U;
             size_t end;
@@ -446,8 +431,7 @@ static int CollectAllPayloads(const Capture *capture, uint8_t **outB64,
 
             for (end = start; end + 1U < capture->count; ++end)
             {
-                if (capture->data[end] == 0x1Bu &&
-                    capture->data[end + 1U] == (uint8_t)'\\')
+                if (capture->data[end] == 0x1Bu && capture->data[end + 1U] == (uint8_t)'\\')
                 {
                     break;
                 }
@@ -545,10 +529,9 @@ static int SetupCtx(termage_context **context, Capture *capture)
 
 static int ReadGoldenPng(uint8_t **data, size_t *size)
 {
-    static const char *const k_paths[] = {
-        "tests/fixtures/png/rgb_gradient.png",
-        "../tests/fixtures/png/rgb_gradient.png",
-        "../../tests/fixtures/png/rgb_gradient.png"};
+    static const char *const k_paths[] = {"tests/fixtures/png/rgb_gradient.png",
+                                          "../tests/fixtures/png/rgb_gradient.png",
+                                          "../../tests/fixtures/png/rgb_gradient.png"};
     size_t index;
 
     for (index = 0U; index < sizeof k_paths / sizeof k_paths[0]; ++index)
@@ -712,8 +695,7 @@ static int TestDrawSmallRgba(void)
     termage_status status;
     /* 2x2 with translucent pixel → f=32 path. */
     uint8_t pixels[2 * 2 * 4] = {
-        255, 0,   0,   255, 0,   255, 0,   255,
-        0,   0,   255, 128, 255, 255, 0,   255,
+        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 128, 255, 255, 0, 255,
     };
     size_t frames = 0;
     size_t maxPay = 0;
@@ -735,7 +717,7 @@ static int TestDrawSmallRgba(void)
     placement.preserve_aspect = 0;
     placement.halign = -1;
     placement.valign = -1;
-    placement.z_index = 10;
+    placement.layer = (termage_layer){TERMAGE_LAYER_ABOVE_TEXT, 10};
     placement.offset_x_px = 3;
     placement.offset_y_px = 1;
 
@@ -860,9 +842,8 @@ static int TestChunkBoundaries(void)
     uint8_t *raw = NULL;
     size_t rawLen = 0;
     const size_t expectedRaw = 64U * 64U * 4U;
-    const size_t expectedChunks =
-        (expectedRaw + TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW - 1U) /
-        TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW;
+    const size_t expectedChunks = (expectedRaw + TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW - 1U)
+                                  / TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW;
 
     ForceRawPath();
     CHECK(SetupCtx(&context, &capture) == 0);
@@ -879,8 +860,7 @@ static int TestChunkBoundaries(void)
         pixels[i + 3U] = 0x80U; /* translucent → f=32, no composite */
     }
 
-    status = termage_image_create_rgba(context, pixels, 64, 64, 64U * 4U,
-                                       &image);
+    status = termage_image_create_rgba(context, pixels, 64, 64, 64U * 4U, &image);
     free(pixels);
     CHECK(status == TERMAGE_STATUS_OK);
 
@@ -1057,8 +1037,7 @@ static int TestIdAllocationMany(void)
         Image *img;
         termage_status status;
 
-        status =
-            termage_image_create_rgba(context, pixel, 1, 1, 4, &image);
+        status = termage_image_create_rgba(context, pixel, 1, 1, 4, &image);
         CHECK(status == TERMAGE_STATUS_OK);
         img = (Image *)image;
         status = vtable->Draw(ctx, img, &placement);
@@ -1139,8 +1118,8 @@ static int TestPngFastPath(void)
         CHECK(CollectAllPayloads(&capture, &b64, &b64Len) == 0);
         CHECK(B64Decode(b64, b64Len, &decoded, &decodedLen) == 0);
         CHECK(decodedLen > 8);
-        CHECK(decoded[0] == 0x89u && decoded[1] == (uint8_t)'P' &&
-              decoded[2] == (uint8_t)'N' && decoded[3] == (uint8_t)'G');
+        CHECK(decoded[0] == 0x89u && decoded[1] == (uint8_t)'P' && decoded[2] == (uint8_t)'N'
+              && decoded[3] == (uint8_t)'G');
         free(decoded);
         free(b64);
     }
@@ -1178,12 +1157,10 @@ static int TestOversizedRetainedPng(void)
 
     pixels = calloc(pixelSize, 1U);
     CHECK(pixels != NULL);
-    status = PngEncode_RgbaToPng(pixels, nativeWidth, 1U, nativeWidth * 4U,
-                                 &png);
+    status = PngEncode_RgbaToPng(pixels, nativeWidth, 1U, nativeWidth * 4U, &png);
     free(pixels);
     CHECK(status == TERMAGE_STATUS_OK);
-    CHECK(termage_image_load_png(context, png.data, png.count, &image) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_load_png(context, png.data, png.count, &image) == TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
     placement.cols = 1U;
@@ -1204,12 +1181,10 @@ static int TestOversizedRetainedPng(void)
     CHECK(CollectAllPayloads(&capture, &payload, &payloadSize) == 0);
     CHECK(B64Decode(payload, payloadSize, &decoded, &decodedSize) == 0);
     CHECK(decodedSize > 24U);
-    CHECK(decoded[0] == 0x89U && decoded[1] == (uint8_t)'P' &&
-          decoded[2] == (uint8_t)'N' && decoded[3] == (uint8_t)'G');
-    CHECK(decoded[16] == 0U && decoded[17] == 0U && decoded[18] == 0U &&
-          decoded[19] == 8U);
-    CHECK(decoded[20] == 0U && decoded[21] == 0U && decoded[22] == 0U &&
-          decoded[23] == 16U);
+    CHECK(decoded[0] == 0x89U && decoded[1] == (uint8_t)'P' && decoded[2] == (uint8_t)'N'
+          && decoded[3] == (uint8_t)'G');
+    CHECK(decoded[16] == 0U && decoded[17] == 0U && decoded[18] == 0U && decoded[19] == 8U);
+    CHECK(decoded[20] == 0U && decoded[21] == 0U && decoded[22] == 0U && decoded[23] == 16U);
 
     free(decoded);
     free(payload);
@@ -1255,8 +1230,7 @@ static int TestLocalFilePathAndFallbacks(void)
     /* Local-file fast path is Kitty/Ghostty only; pin a Kitty marker here. */
     setenv("KITTY_WINDOW_ID", "1", 1);
     CHECK(Buffer_Init(&replacementPng, 0U));
-    CHECK(PngEncode_RgbaToPng(replacementPixel, 1U, 1U, 4U,
-                              &replacementPng) == TERMAGE_STATUS_OK);
+    CHECK(PngEncode_RgbaToPng(replacementPixel, 1U, 1U, 4U, &replacementPng) == TERMAGE_STATUS_OK);
     CHECK(ReadGoldenPng(&source, &sourceSize) == 0);
     /* rgb_gradient.png is 8x6; retained f=100 transport must advertise that. */
     CHECK(getcwd(cwd, sizeof cwd) != NULL);
@@ -1273,21 +1247,18 @@ static int TestLocalFilePathAndFallbacks(void)
     CHECK(WriteAll(descriptor, source, sourceSize) == 0);
     CHECK(close(descriptor) == 0);
     relativeCreated = 1;
-    CHECK(cwdLength + separatorLength + strlen(relativePath) + 1U <=
-          sizeof expectedAbsolute);
+    CHECK(cwdLength + separatorLength + strlen(relativePath) + 1U <= sizeof expectedAbsolute);
     memcpy(expectedAbsolute, cwd, cwdLength);
     if (separatorLength != 0U)
     {
         expectedAbsolute[cwdLength] = '/';
     }
-    memcpy(expectedAbsolute + cwdLength + separatorLength, relativePath,
-           strlen(relativePath) + 1U);
+    memcpy(expectedAbsolute + cwdLength + separatorLength, relativePath, strlen(relativePath) + 1U);
 
     CHECK(SetupCtx(&context, &capture) == 0);
     ctx = (Context *)context;
     vtable = KittyGraphics_GetVTable();
-    CHECK(termage_image_load_png_file(context, path, &image) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_load_png_file(context, path, &image) == TERMAGE_STATUS_OK);
     CHECK(((Image *)image)->sourcePath != NULL);
     CHECK(strcmp(((Image *)image)->sourcePath, path) == 0);
     CHECK(((Image *)image)->width == 8U);
@@ -1317,12 +1288,10 @@ static int TestLocalFilePathAndFallbacks(void)
      * absolute so Kitty resolves against its own cwd correctly. */
     CaptureClear(&capture);
     Buffer_Clear(&ctx->emitBuffer);
-    CHECK(termage_image_load_png_file(context, relativePath, &relativeImage) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_load_png_file(context, relativePath, &relativeImage) == TERMAGE_STATUS_OK);
     CHECK(((Image *)relativeImage)->sourcePath != NULL);
     CHECK(strcmp(((Image *)relativeImage)->sourcePath, relativePath) == 0);
-    CHECK(vtable->Draw(ctx, (Image *)relativeImage, &placement) ==
-          TERMAGE_STATUS_OK);
+    CHECK(vtable->Draw(ctx, (Image *)relativeImage, &placement) == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
     CHECK(CaptureContainsCString(&capture, "a=T,f=100,t=f"));
     CHECK(!CaptureContainsCString(&capture, "t=d"));
@@ -1409,8 +1378,7 @@ static int DrawRetainedPngFileOnce(const char *path, Capture *capture)
     CHECK(SetupCtx(&context, capture) == 0);
     ctx = (Context *)context;
     vtable = KittyGraphics_GetVTable();
-    CHECK(termage_image_load_png_file(context, path, &image) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_load_png_file(context, path, &image) == TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
     placement.cols = 4U;
@@ -1539,10 +1507,8 @@ static int TestTwoContextTeardownIsolation(void)
     placement.preserve_aspect = 0;
     placement.halign = -1;
     placement.valign = -1;
-    CHECK(termage_image_create_rgba(first, pixel, 1U, 1U, 4U, &firstImage) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_image_create_rgba(second, pixel, 1U, 1U, 4U, &secondImage) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_create_rgba(first, pixel, 1U, 1U, 4U, &firstImage) == TERMAGE_STATUS_OK);
+    CHECK(termage_image_create_rgba(second, pixel, 1U, 1U, 4U, &secondImage) == TERMAGE_STATUS_OK);
     CHECK(termage_draw(first, firstImage, &placement) == TERMAGE_STATUS_OK);
     CHECK(termage_flush(first) == TERMAGE_STATUS_OK);
     CHECK(termage_draw(second, secondImage, &placement) == TERMAGE_STATUS_OK);
@@ -1579,9 +1545,8 @@ static int TestUnicodePlaceholdersUnderTmux(void)
     /* U+10EEEE in UTF-8 */
     const uint8_t placeholder[4] = {0xF4u, 0x8Eu, 0xBBu, 0xAEu};
     /* U+030D (hex digit 1), U+0305 (hex digit 0): row 0x10, column 0. */
-    const uint8_t largeCoordinate[10] = {
-        0xF4u, 0x8Eu, 0xBBu, 0xAEu, 0xCCu, 0x8Du, 0xCCu, 0x85u,
-        0xCCu, 0x85u};
+    const uint8_t largeCoordinate[10] = {0xF4u, 0x8Eu, 0xBBu, 0xAEu, 0xCCu,
+                                         0x8Du, 0xCCu, 0x85u, 0xCCu, 0x85u};
 
     ForceRawPath();
     CHECK(SetupCtx(&context, &capture) == 0);
@@ -1692,8 +1657,7 @@ static int TestQuietDefaultAndVerbose(void)
 
     CaptureClear(&capture);
     Buffer_Clear(&ctx->emitBuffer);
-    CHECK(Context_KittyGraphics_RegisterId(ctx, 1U, NULL) ==
-          TERMAGE_STATUS_OK);
+    CHECK(Context_KittyGraphics_RegisterId(ctx, 1U, NULL) == TERMAGE_STATUS_OK);
     unsetenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
     CHECK(vtable->DeleteAll(ctx) == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
@@ -1701,8 +1665,7 @@ static int TestQuietDefaultAndVerbose(void)
 
     CaptureClear(&capture);
     Buffer_Clear(&ctx->emitBuffer);
-    CHECK(Context_KittyGraphics_RegisterId(ctx, 2U, NULL) ==
-          TERMAGE_STATUS_OK);
+    CHECK(Context_KittyGraphics_RegisterId(ctx, 2U, NULL) == TERMAGE_STATUS_OK);
     setenv("TERMAGE_KITTY_GRAPHICS_VERBOSE", "1", 1);
     CHECK(vtable->DeleteAll(ctx) == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
@@ -1733,27 +1696,29 @@ static int TestStreamingSessionImageLifetime(void)
     ctx = (Context *)context;
     CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
     CHECK(termage_animation_push_frame_copy(
-              animation, &(termage_frame_view){
-                             .struct_size = sizeof(termage_frame_view),
-                             .version = TERMAGE_FRAME_VIEW_VERSION,
-                             .planes = {first, NULL, NULL, NULL},
-                             .strides = {4, 0, 0, 0},
-                             .width = 1,
-                             .height = 1,
-                             .plane_count = 1,
-                             .format = TERMAGE_PIXFMT_RGBA32},
-              0U, 10000000U) == TERMAGE_STATUS_OK);
+              animation,
+              &(termage_frame_view){.struct_size = sizeof(termage_frame_view),
+                                    .version = TERMAGE_FRAME_VIEW_VERSION,
+                                    .planes = {first, NULL, NULL, NULL},
+                                    .strides = {4, 0, 0, 0},
+                                    .width = 1,
+                                    .height = 1,
+                                    .plane_count = 1,
+                                    .format = TERMAGE_PIXFMT_RGBA32},
+              0U, 10000000U)
+          == TERMAGE_STATUS_OK);
     CHECK(termage_animation_push_frame_copy(
-              animation, &(termage_frame_view){
-                             .struct_size = sizeof(termage_frame_view),
-                             .version = TERMAGE_FRAME_VIEW_VERSION,
-                             .planes = {second, NULL, NULL, NULL},
-                             .strides = {4, 0, 0, 0},
-                             .width = 1,
-                             .height = 1,
-                             .plane_count = 1,
-                             .format = TERMAGE_PIXFMT_RGBA32},
-              10000000U, 10000000U) == TERMAGE_STATUS_OK);
+              animation,
+              &(termage_frame_view){.struct_size = sizeof(termage_frame_view),
+                                    .version = TERMAGE_FRAME_VIEW_VERSION,
+                                    .planes = {second, NULL, NULL, NULL},
+                                    .strides = {4, 0, 0, 0},
+                                    .width = 1,
+                                    .height = 1,
+                                    .plane_count = 1,
+                                    .format = TERMAGE_PIXFMT_RGBA32},
+              10000000U, 10000000U)
+          == TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
     placement.cols = 1U;
@@ -1761,8 +1726,7 @@ static int TestStreamingSessionImageLifetime(void)
     placement.preserve_aspect = 0;
     placement.halign = -1;
     placement.valign = -1;
-    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
 
     internal = (Animation *)animation;
     CHECK(internal->renderer != NULL);
@@ -1774,8 +1738,7 @@ static int TestStreamingSessionImageLifetime(void)
     imageId = internal->renderer->kittyImageId;
     CHECK(imageId != 0U);
 
-    CHECK(termage_animation_tick(animation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(animation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(ctx->kittyGraphicsLiveCount == 1U);
     CHECK(internal->renderer->kittyImageId == imageId);
     CHECK(Context_KittyGraphics_HasId(ctx, imageId));

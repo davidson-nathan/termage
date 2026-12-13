@@ -425,7 +425,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    (void)placement->z_index;
+    (void)placement->layer;
     (void)placement->offset_x_px;
     (void)placement->offset_y_px;
 
@@ -467,7 +467,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     }
     else
     {
-        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
+        status = Place_ComputeDraw(placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)

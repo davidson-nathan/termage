@@ -375,15 +375,15 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
                             (uint8_t)(cell->bg >> 8U), (uint8_t)cell->bg, 0U};
         const BlockfitGlyph *candidates;
         (void)Blockfit_GetCandidates(context->blockfitGlyphs, &candidates);
-        if (Context_Protected(context, originCol + (uint32_t)(index % cols),
-                              originRow + (uint32_t)(index / cols)))
+        if (Context_Occluded(context, originCol + (uint32_t)(index % cols),
+                             originRow + (uint32_t)(index / cols)))
             continue;
         if (session && context->blockfitPreviousValid
             && CellCommon_CellEqual(cell, &context->blockfitPreviousCells[index]))
             continue;
         /* Adjacent changed cells form one run. Restart after any gap or wrap. */
-        if ((session || context->embedded) &&
-            (!context->embedded || index != nextCell || index % cols == 0U))
+        if ((session || context->embedded)
+            && (!context->embedded || index != nextCell || index % cols == 0U))
         {
             char move[48];
             int length =
@@ -434,7 +434,8 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     }
     if (!session)
     {
-        if (!Buffer_AppendCString(&context->blockfitFrame, context->embedded ? "\x1b[0m" : "\x1b[0m\n"))
+        if (!Buffer_AppendCString(&context->blockfitFrame,
+                                  context->embedded ? "\x1b[0m" : "\x1b[0m\n"))
         {
             status = TERMAGE_STATUS_OUT_OF_MEMORY;
             goto done;
@@ -555,7 +556,7 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
     input.metrics.cell_height_px = cellH;
     input.metrics.grid_cols = context->metrics.grid_cols;
     input.metrics.grid_rows = context->metrics.grid_rows;
-    status = Place_ComputeDraw(context, placement, &input, &result);
+    status = Place_ComputeDraw(placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
     if (result.cellCols > UINT32_MAX / context->blockfitGrid
@@ -591,10 +592,8 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
     {
         Buffer_Destroy(&context->blockfitScaled);
         Buffer_Destroy(&context->blockfitFrame);
-        if (!Buffer_InitLimited(&context->blockfitScaled, bytes,
-                                TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
-            || !Buffer_InitLimited(&context->blockfitFrame, 4096U,
-                                   TERMAGE_WRITER_MAX_PACKET_BYTES))
+        if (!Buffer_InitLimited(&context->blockfitScaled, bytes, TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+            || !Buffer_InitLimited(&context->blockfitFrame, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
         {
             Buffer_Destroy(&context->blockfitScaled);
             Buffer_Destroy(&context->blockfitFrame);

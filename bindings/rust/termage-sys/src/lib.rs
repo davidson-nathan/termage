@@ -219,11 +219,36 @@ pub struct termage_cell_metrics {
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
-pub struct termage_insets {
+pub struct termage_cell_padding {
     pub top: u32,
     pub right: u32,
     pub bottom: u32,
     pub left: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
+pub enum termage_layer_plane {
+    #[default]
+    TERMAGE_LAYER_ABOVE_TEXT = 0,
+    TERMAGE_LAYER_BEHIND_TEXT = 1,
+    TERMAGE_LAYER_BEHIND_BACKGROUND = 2,
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
+pub struct termage_layer {
+    pub plane: termage_layer_plane,
+    pub order: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
+pub struct termage_rect {
+    pub col: u32,
+    pub row: u32,
+    pub cols: u32,
+    pub rows: u32,
 }
 
 #[repr(C)]
@@ -234,10 +259,10 @@ pub struct termage_placement {
     pub preserve_aspect: c_int,
     pub halign: i32,
     pub valign: i32,
-    pub z_index: i32,
+    pub layer: termage_layer,
     pub offset_x_px: u32,
     pub offset_y_px: u32,
-    pub padding: termage_insets,
+    pub padding: termage_cell_padding,
 }
 
 #[repr(C)]
@@ -266,10 +291,10 @@ impl Default for termage_placement {
             preserve_aspect: 1,
             halign: 0,
             valign: 0,
-            z_index: 0,
+            layer: termage_layer::default(),
             offset_x_px: 0,
             offset_y_px: 0,
-            padding: termage_insets::default(),
+            padding: termage_cell_padding::default(),
         }
     }
 }
@@ -310,6 +335,10 @@ extern "C" {
     pub fn termage_context_get_cell_metrics(
         context: *const termage_context,
         metrics: *mut termage_cell_metrics,
+    ) -> termage_status;
+    pub fn termage_context_get_layer_caps(
+        context: *const termage_context,
+        caps: *mut u32,
     ) -> termage_status;
 
     pub fn termage_detect(context: *mut termage_context, tty_fd: c_int) -> termage_status;
@@ -423,12 +452,14 @@ extern "C" {
         origin: *const termage_origin,
         placement: *const termage_placement,
     ) -> termage_status;
-    pub fn termage_surface_protect(
+    pub fn termage_surface_set_occlusions(
         surface: *mut termage_surface,
-        col: u32,
-        row: u32,
-        cols: u32,
-        rows: u32,
+        rects: *const termage_rect,
+        count: usize,
+    ) -> termage_status;
+    pub fn termage_surface_set_layer(
+        surface: *mut termage_surface,
+        layer: termage_layer,
     ) -> termage_status;
     pub fn termage_surface_clear(surface: *mut termage_surface) -> termage_status;
     pub fn termage_surface_get_stats(

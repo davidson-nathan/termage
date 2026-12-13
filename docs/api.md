@@ -231,9 +231,10 @@ typedef struct termage_placement {
     int preserve_aspect;
     int32_t halign;
     int32_t valign;
-    int32_t z_index;
+    termage_layer layer;
     uint32_t offset_x_px;
     uint32_t offset_y_px;
+    termage_cell_padding padding;
 } termage_placement;
 ```
 
@@ -242,8 +243,22 @@ typedef struct termage_placement {
 | `cols` / `rows` | natural size | 0 = natural |
 | `preserve_aspect` | nonzero | 0 = stretch |
 | `halign` / `valign` | center / middle | -1 / 0 / 1 |
-| `z_index` | 0 | Kitty graphics protocol only; see [text overlays](protocols/kitty-graphics.md#text-overlays) |
+| `layer` | `{ABOVE_TEXT, 0}` | see [text overlays](protocols/kitty-graphics.md#text-overlays) |
 | `offset_*_px` | 0 | Kitty graphics protocol precise placement |
+| `padding` | none | `termage_cell_padding`, in terminal cells; removes cells from the target box and insets the draw |
+
+Padding is applied before fitting and alignment. The top and left values move
+the draw within the target box; opposing sides reduce the available width or
+height. Padding does not change the origin of the target box.
+
+`termage_layer.plane` selects `TERMAGE_LAYER_ABOVE_TEXT`,
+`TERMAGE_LAYER_BEHIND_TEXT`, or `TERMAGE_LAYER_BEHIND_BACKGROUND`.
+`termage_layer.order` breaks ties within the same plane; higher values sit
+closer to the viewer. A zero-initialized placement maps to the historical
+default, which omits the Kitty `z` key.
+
+`termage_context_get_layer_caps` reports which planes the resolved backend
+supports as a `termage_layer_cap` bitmask.
 
 ______________________________________________________________________
 
@@ -338,6 +353,25 @@ termage_status termage_context_get_cell_metrics(const termage_context *context,
 | `metrics` | non-null | out write |
 
 **Status:** `OK`, `INVALID_ARGUMENT`.
+
+______________________________________________________________________
+
+## `termage_context_get_layer_caps`
+
+```c
+termage_status termage_context_get_layer_caps(const termage_context *context,
+                                              uint32_t *caps);
+```
+
+Writes a `termage_layer_cap` bitmask describing native layering for the
+resolved backend. Returns 0 before the protocol is resolved.
+
+| Bit | Meaning |
+| --- | --- |
+| `TERMAGE_LAYER_CAP_BEHIND_TEXT` | Images can be drawn behind text glyphs (Kitty direct). |
+| `TERMAGE_LAYER_CAP_BEHIND_BACKGROUND` | Images can be drawn behind colored cell backgrounds (Kitty direct, not under tmux wrappers). |
+| `TERMAGE_LAYER_CAP_IMAGE_STACKING` | Overlapping images are ordered natively (Kitty direct). |
+| `TERMAGE_LAYER_CAP_CELL_OCCLUSION` | Cell renderers support `termage_surface_set_occlusions`. |
 
 ______________________________________________________________________
 
@@ -748,23 +782,32 @@ timing and the call may block on terminal output. Planar YUV formats return
 `UNSUPPORTED`. `termage_surface_draw` submits an existing image without taking
 ownership.
 
-### Configure and protect
+### Configure and occlude
 
 ```c
 termage_status termage_surface_configure(termage_surface *surface,
                                          const termage_origin *origin,
                                          const termage_placement *placement);
-termage_status termage_surface_protect(termage_surface *surface,
-                                       uint32_t col, uint32_t row,
-                                       uint32_t cols, uint32_t rows);
+termage_status termage_surface_set_occlusions(termage_surface *surface,
+                                              const termage_rect *rects,
+                                              size_t count);
+termage_status termage_surface_set_layer(termage_surface *surface,
+                                         termage_layer layer);
 ```
 
 Configure clears the previous rectangle before applying its new origin and
-placement. Placement dimensions must be positive and alignment values must be
-in `[-1, 1]`. Protect excludes an absolute, zero-based popup rectangle from
-future draws and clears on Blockfit, Halfblock and Dot Cell. Pass zero width or
-height to release the protected rectangle. Other protocols return
-`UNSUPPORTED`.
+placement. Placement dimensions must be positive, alignment values must be in
+`[-1, 1]`, and `layer.plane` must be a valid `termage_layer_plane`.
+
+`set_occlusions` replaces the zero-based absolute screen rectangles that sit in
+front of the surface, such as menus and toasts. Cell backends (Blockfit,
+Halfblock, Dot Cell) skip those cells on the next submission and invalidate
+their differential caches when the set changes. Pass `count == 0` (with
+`rects == NULL`) to clear every occlusion. Non-empty sets return `UNSUPPORTED`
+on backends without occlusion support; Kitty accepts them as a no-op only while
+the surface layer is `BEHIND_BACKGROUND`, because the terminal already paints
+colored UI in front. `set_layer` changes only the stacking plane and order,
+keeping the geometry and renderer state.
 
 ### Clear, stats and destroy
 

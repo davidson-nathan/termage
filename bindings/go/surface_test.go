@@ -44,7 +44,7 @@ func TestEmbeddedSurfaces(t *testing.T) {
 	for _, p := range protocols {
 		t.Run(p.String(), func(t *testing.T) {
 			ctx, buf := capture(t, p)
-			opts := tg.SurfaceOptions{Origin: tg.Origin{Col: 5, Row: 3, PreserveCursor: true, SynchronizedOutput: true}, Placement: tg.Placement{Cols: 6, Rows: 3, ZIndex: -1}}
+			opts := tg.SurfaceOptions{Origin: tg.Origin{Col: 5, Row: 3, PreserveCursor: true, SynchronizedOutput: true}, Placement: tg.Placement{Cols: 6, Rows: 3, Layer: tg.BehindBackground(0)}}
 			s, err := ctx.NewSurface(opts)
 			if err != nil {
 				t.Fatal(err)
@@ -160,7 +160,7 @@ func TestSurfacePlaybackAndProtection(t *testing.T) {
 			if err := a.FeedFrame(pixels, 4, 4, 16, 5); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.Protect(2, 4, 3, 2); err != nil {
+			if err := s.SetOcclusions(tg.Rect{Col: 2, Row: 4, Cols: 3, Rows: 2}); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.PresentRGBA(pixels, 4, 4, 16); err != nil {
@@ -169,7 +169,7 @@ func TestSurfacePlaybackAndProtection(t *testing.T) {
 			if bytes.Contains(b.Bytes(), []byte("38;")) {
 				t.Fatalf("popup overwritten %q", b.String())
 			}
-			if err := s.Protect(0, 0, 0, 0); err != nil {
+			if err := s.ClearOcclusions(); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.Play(context.Background(), a, tg.PlaybackOptions{Loops: 2, Speed: 2}); err != nil {
@@ -198,7 +198,7 @@ func TestKittyIndependentSurfaces(t *testing.T) {
 	ids := map[string]bool{}
 	findID := regexp.MustCompile(",i=([0-9]+)")
 	for _, row := range []uint32{0, 10} {
-		s, err := ctx.NewSurface(tg.SurfaceOptions{Origin: tg.Origin{Row: row}, Placement: tg.Placement{Cols: 16, Rows: 8, ZIndex: -1}})
+		s, err := ctx.NewSurface(tg.SurfaceOptions{Origin: tg.Origin{Row: row}, Placement: tg.Placement{Cols: 16, Rows: 8, Layer: tg.BehindBackground(0)}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +210,7 @@ func TestKittyIndependentSurfaces(t *testing.T) {
 			}
 			out := b.String()
 			id := findID.FindString(out)
-			if id == "" || ids[id] || !bytes.Contains(b.Bytes(), []byte(",C=1")) || !bytes.Contains(b.Bytes(), []byte(",z=-1")) || !bytes.Contains(b.Bytes(), []byte("\x1b_Gm=0,")) {
+			if id == "" || ids[id] || !bytes.Contains(b.Bytes(), []byte(",C=1")) || !bytes.Contains(b.Bytes(), []byte(",z=-2147483647")) || !bytes.Contains(b.Bytes(), []byte("\x1b_Gm=0,")) {
 				t.Fatalf("unexpected kitty frame %q", out[:min(140, len(out))])
 			}
 			ids[id] = true

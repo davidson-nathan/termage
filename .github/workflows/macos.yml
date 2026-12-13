@@ -1,0 +1,16 @@
+name: macOS CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  macos:
+    name: Build and Test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CMake
+        run: brew install cmake
+      - name: Build and run tests
+        run: make test

@@ -125,29 +125,27 @@ static void Place_FitAspect(uint32_t imageW, uint32_t imageH, uint32_t boxW, uin
 
 termage_status Place_Inner(termage_placement *box, termage_origin *origin)
 {
-    const termage_insets p = box->padding;
+    const termage_cell_padding p = box->padding;
     uint64_t horizontal = (uint64_t)p.left + p.right;
     uint64_t vertical = (uint64_t)p.top + p.bottom;
 
     if ((horizontal && horizontal >= box->cols) || (vertical && vertical >= box->rows)
-        || (uint64_t)origin->col + p.left > INT32_MAX
-        || (uint64_t)origin->row + p.top > INT32_MAX)
+        || (uint64_t)origin->col + p.left > INT32_MAX || (uint64_t)origin->row + p.top > INT32_MAX)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
 
     origin->col += p.left;
     origin->row += p.top;
     box->cols -= (uint32_t)horizontal;
     box->rows -= (uint32_t)vertical;
-    box->padding = (termage_insets){0};
+    box->padding = (termage_cell_padding){0};
     return TERMAGE_STATUS_OK;
 }
 
-/* Standalone output starts at the current cursor. Embedded draws start at
- * the writer's origin, which may differ from the padded content origin. */
-termage_status Place_ComputeDraw(Context *context, const termage_placement *placement,
-                                 Place_Input *input, Place_Result *out)
+/* Compute the draw within the placement's padded content box. */
+termage_status Place_ComputeDraw(const termage_placement *placement, Place_Input *input,
+                                 Place_Result *out)
 {
-    const termage_insets p = placement->padding;
+    const termage_cell_padding p = placement->padding;
     if (!(p.top || p.right || p.bottom || p.left))
         return Place_Compute(input, out);
 
@@ -286,18 +284,22 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
     cellCols = Place_CeilDiv(outWpx, cellW);
     cellRows = Place_CeilDiv(outHpx, cellH);
 
-    if (input->targetCols > 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U &&
-        (outWpx == boxW ||
-         (!input->preserveAspect && Place_GridSpan(0U, input->targetCols, input->windowPixelWidth,
-                                                   input->windowGridCols) > 0U)))
+    if (input->targetCols > 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U
+        && (outWpx == boxW
+            || (!input->preserveAspect
+                && Place_GridSpan(0U, input->targetCols, input->windowPixelWidth,
+                                  input->windowGridCols)
+                       > 0U)))
     {
         cellCols = input->targetCols;
     }
 
-    if (input->targetRows > 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U &&
-        (outHpx == boxH ||
-         (!input->preserveAspect && Place_GridSpan(0U, input->targetRows, input->windowPixelHeight,
-                                                   input->windowGridRows) > 0U)))
+    if (input->targetRows > 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U
+        && (outHpx == boxH
+            || (!input->preserveAspect
+                && Place_GridSpan(0U, input->targetRows, input->windowPixelHeight,
+                                  input->windowGridRows)
+                       > 0U)))
     {
         cellRows = input->targetRows;
     }
@@ -372,8 +374,8 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
         }
     }
 
-    if (input->targetCols != 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U &&
-        (!input->preserveAspect || outWpx == boxW))
+    if (input->targetCols != 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U
+        && (!input->preserveAspect || outWpx == boxW))
     {
         uint32_t exact =
             Place_GridSpan(cellCol - 1U, cellCols, input->windowPixelWidth, input->windowGridCols);
@@ -383,8 +385,8 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
         }
     }
 
-    if (input->targetRows != 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U &&
-        (!input->preserveAspect || outHpx == boxH))
+    if (input->targetRows != 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U
+        && (!input->preserveAspect || outHpx == boxH))
     {
         uint32_t exact =
             Place_GridSpan(cellRow - 1U, cellRows, input->windowPixelHeight, input->windowGridRows);

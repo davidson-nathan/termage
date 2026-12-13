@@ -210,7 +210,8 @@ void TestLoadCorruptIsDecode()
     CHECK(ctxResult.Ok());
     termage::Context context = std::move(ctxResult).Value();
 
-    termage::Result<termage::Image> jpegCorrupt = context.LoadFile("tests/fixtures/jpeg/corrupt.jpg");
+    termage::Result<termage::Image> jpegCorrupt =
+        context.LoadFile("tests/fixtures/jpeg/corrupt.jpg");
     CHECK(!jpegCorrupt.Ok());
     CHECK(jpegCorrupt.GetStatus() == termage::Status::Decode);
 
@@ -342,7 +343,7 @@ void TestPlacementToCRoundTrip()
         .PreserveAspect(false)
         .HAlign(-1)
         .VAlign(1)
-        .ZIndex(3)
+        .SetLayer(termage::Layer::AboveText(3))
         .OffsetXPx(7)
         .OffsetYPx(11);
 
@@ -352,7 +353,8 @@ void TestPlacementToCRoundTrip()
     CHECK(c.preserve_aspect == 0);
     CHECK(c.halign == -1);
     CHECK(c.valign == 1);
-    CHECK(c.z_index == 3);
+    CHECK(c.layer.plane == TERMAGE_LAYER_ABOVE_TEXT);
+    CHECK(c.layer.order == 3U);
     CHECK(c.offset_x_px == 7U);
     CHECK(c.offset_y_px == 11U);
 }

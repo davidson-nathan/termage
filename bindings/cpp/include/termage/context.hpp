@@ -50,56 +50,84 @@ struct SurfaceStats
 
 class Surface
 {
-public:
+  public:
     Surface() noexcept = default;
     Surface(Surface &&other) noexcept;
     Surface &operator=(Surface &&other) noexcept;
     Surface(const Surface &) = delete;
     Surface &operator=(const Surface &) = delete;
-    ~Surface() { (void)Reset(); }
+    ~Surface()
+    {
+        (void)Reset();
+    }
 
-    [[nodiscard]] bool IsValid() const noexcept { return m_surface != nullptr; }
+    [[nodiscard]] bool IsValid() const noexcept
+    {
+        return m_surface != nullptr;
+    }
     [[nodiscard]] Status Present(const termage_frame_view &view) noexcept
     {
         return m_surface == nullptr ? Status::InvalidArgument
-            : FromCStatus(termage_surface_present(m_surface, &view));
+                                    : FromCStatus(termage_surface_present(m_surface, &view));
     }
     [[nodiscard]] Status Draw(const Image &image) noexcept
     {
-        return m_surface == nullptr || !image.IsValid() ? Status::InvalidArgument
-            : FromCStatus(termage_surface_draw(m_surface, image.Get()));
+        return m_surface == nullptr || !image.IsValid()
+                   ? Status::InvalidArgument
+                   : FromCStatus(termage_surface_draw(m_surface, image.Get()));
     }
     [[nodiscard]] Status Configure(const SurfaceOptions &options) noexcept
     {
-        if (m_surface == nullptr) return Status::InvalidArgument;
+        if (m_surface == nullptr)
+            return Status::InvalidArgument;
         const auto origin = options.origin.ToC();
         const auto placement = options.placement.ToC();
         return FromCStatus(termage_surface_configure(m_surface, &origin, &placement));
     }
-    [[nodiscard]] Status Protect(uint32_t col, uint32_t row, uint32_t cols, uint32_t rows) noexcept
+    [[nodiscard]] Status SetOcclusions(const termage_rect *rects, size_t count) noexcept
     {
-        return m_surface == nullptr ? Status::InvalidArgument
-            : FromCStatus(termage_surface_protect(m_surface, col, row, cols, rows));
+        return m_surface == nullptr
+                   ? Status::InvalidArgument
+                   : FromCStatus(termage_surface_set_occlusions(m_surface, rects, count));
+    }
+    [[nodiscard]] Status ClearOcclusions() noexcept
+    {
+        return m_surface == nullptr
+                   ? Status::InvalidArgument
+                   : FromCStatus(termage_surface_set_occlusions(m_surface, nullptr, 0));
+    }
+    [[nodiscard]] Status SetLayer(Layer layer) noexcept
+    {
+        return m_surface == nullptr
+                   ? Status::InvalidArgument
+                   : FromCStatus(termage_surface_set_layer(m_surface, layer.ToC()));
     }
     [[nodiscard]] Status Clear() noexcept
     {
         return m_surface == nullptr ? Status::InvalidArgument
-            : FromCStatus(termage_surface_clear(m_surface));
+                                    : FromCStatus(termage_surface_clear(m_surface));
     }
     [[nodiscard]] Result<SurfaceStats> GetStats() const noexcept
     {
-        if (m_surface == nullptr) return Result<SurfaceStats>(Status::InvalidArgument);
+        if (m_surface == nullptr)
+            return Result<SurfaceStats>(Status::InvalidArgument);
         termage_surface_stats stats{};
         const auto status = termage_surface_get_stats(m_surface, &stats);
-        if (status != TERMAGE_STATUS_OK) return Result<SurfaceStats>(FromCStatus(status));
-        return Result<SurfaceStats>(SurfaceStats{stats.frames, stats.bytes_written,
-                                                  stats.write_ns, stats.packets});
+        if (status != TERMAGE_STATUS_OK)
+            return Result<SurfaceStats>(FromCStatus(status));
+        return Result<SurfaceStats>(
+            SurfaceStats{stats.frames, stats.bytes_written, stats.write_ns, stats.packets});
     }
-    [[nodiscard]] Status Close() noexcept { return Reset(); }
+    [[nodiscard]] Status Close() noexcept
+    {
+        return Reset();
+    }
 
-private:
+  private:
     friend class Context;
-    explicit Surface(termage_surface *surface) noexcept : m_surface(surface) {}
+    explicit Surface(termage_surface *surface) noexcept : m_surface(surface)
+    {
+    }
     Status Reset() noexcept;
     void Attach(Context *parent) noexcept;
     void Detach() noexcept;
@@ -113,12 +141,11 @@ private:
 
 class Context
 {
-public:
+  public:
     Context() noexcept = default;
 
     Context(Context &&other) noexcept
-        : m_context(other.m_context), m_animations(other.m_animations),
-          m_surfaces(other.m_surfaces)
+        : m_context(other.m_context), m_animations(other.m_animations), m_surfaces(other.m_surfaces)
     {
         if (m_animations != nullptr)
         {
@@ -151,8 +178,8 @@ public:
             if (m_animations != nullptr)
             {
                 m_animations->m_link = &m_animations;
-                for (Animation *animation = m_animations;
-                     animation != nullptr; animation = animation->m_next)
+                for (Animation *animation = m_animations; animation != nullptr;
+                     animation = animation->m_next)
                 {
                     animation->m_context = this;
                 }
@@ -220,8 +247,7 @@ public:
         }
 
         termage_protocol protocol = TERMAGE_PROTOCOL_NONE;
-        const termage_status status =
-            termage_context_get_protocol(m_context, &protocol);
+        const termage_status status = termage_context_get_protocol(m_context, &protocol);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -229,6 +255,24 @@ public:
         }
 
         return Result<Protocol>(FromCProtocol(protocol));
+    }
+
+    [[nodiscard]] Result<uint32_t> GetLayerCapabilities() const noexcept
+    {
+        if (m_context == nullptr)
+        {
+            return Result<uint32_t>(Status::InvalidArgument);
+        }
+
+        uint32_t caps = 0;
+        const termage_status status = termage_context_get_layer_caps(m_context, &caps);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            return Result<uint32_t>(FromCStatus(status));
+        }
+
+        return Result<uint32_t>(caps);
     }
 
     [[nodiscard]] Result<CellMetrics> GetCellMetrics() const noexcept
@@ -239,8 +283,7 @@ public:
         }
 
         termage_cell_metrics metrics{};
-        const termage_status status =
-            termage_context_get_cell_metrics(m_context, &metrics);
+        const termage_status status = termage_context_get_cell_metrics(m_context, &metrics);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -299,15 +342,14 @@ public:
     }
 
     [[nodiscard]] Status ProbeReadPassthrough(void *data, std::size_t capacity,
-                                               std::size_t *size) noexcept
+                                              std::size_t *size) noexcept
     {
         if (m_context == nullptr)
         {
             return Status::InvalidArgument;
         }
 
-        return FromCStatus(termage_probe_read_passthrough(m_context, data,
-                                                           capacity, size));
+        return FromCStatus(termage_probe_read_passthrough(m_context, data, capacity, size));
     }
 
     [[nodiscard]] Result<Image> Load(const void *data, std::size_t size) noexcept
@@ -320,8 +362,7 @@ public:
         return LoadImagePath(termage_image_load_file, path);
     }
 
-    [[nodiscard]] Result<Image> LoadPng(const void *data,
-                                        std::size_t size) noexcept
+    [[nodiscard]] Result<Image> LoadPng(const void *data, std::size_t size) noexcept
     {
         return LoadImage(termage_image_load_png, data, size);
     }
@@ -331,26 +372,22 @@ public:
         return LoadImagePath(termage_image_load_png_file, path);
     }
 
-    [[nodiscard]] Result<Image> LoadJpeg(const void *data,
-                                         std::size_t size) noexcept
+    [[nodiscard]] Result<Image> LoadJpeg(const void *data, std::size_t size) noexcept
     {
         return LoadImage(termage_image_load_jpeg, data, size);
     }
 
-    [[nodiscard]] Result<Image> LoadWebp(const void *data,
-                                         std::size_t size) noexcept
+    [[nodiscard]] Result<Image> LoadWebp(const void *data, std::size_t size) noexcept
     {
         return LoadImage(termage_image_load_webp, data, size);
     }
 
-    [[nodiscard]] Result<Image> LoadGif(const void *data,
-                                        std::size_t size) noexcept
+    [[nodiscard]] Result<Image> LoadGif(const void *data, std::size_t size) noexcept
     {
         return LoadImage(termage_image_load_gif, data, size);
     }
 
-    [[nodiscard]] Result<Image> CreateRgba(const uint8_t *rgba, uint32_t width,
-                                           uint32_t height,
+    [[nodiscard]] Result<Image> CreateRgba(const uint8_t *rgba, uint32_t width, uint32_t height,
                                            uint32_t stride) noexcept
     {
         if (m_context == nullptr)
@@ -359,8 +396,8 @@ public:
         }
 
         termage_image *handle = nullptr;
-        const termage_status status = termage_image_create_rgba(
-            m_context, rgba, width, height, stride, &handle);
+        const termage_status status =
+            termage_image_create_rgba(m_context, rgba, width, height, stride, &handle);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -383,8 +420,7 @@ public:
         }
 
         termage_animation *handle = nullptr;
-        const termage_status status =
-            termage_animation_create(m_context, &handle);
+        const termage_status status = termage_animation_create(m_context, &handle);
         if (status != TERMAGE_STATUS_OK)
         {
             return Result<Animation>(FromCStatus(status));
@@ -402,13 +438,16 @@ public:
 
     [[nodiscard]] Result<Surface> CreateSurface(const SurfaceOptions &options) noexcept
     {
-        if (m_context == nullptr) return Result<Surface>(Status::InvalidArgument);
+        if (m_context == nullptr)
+            return Result<Surface>(Status::InvalidArgument);
         const auto origin = options.origin.ToC();
         const auto placement = options.placement.ToC();
         termage_surface *handle = nullptr;
         const auto status = termage_surface_create(m_context, &origin, &placement, &handle);
-        if (status != TERMAGE_STATUS_OK) return Result<Surface>(FromCStatus(status));
-        if (handle == nullptr) return Result<Surface>(Status::OutOfMemory);
+        if (status != TERMAGE_STATUS_OK)
+            return Result<Surface>(FromCStatus(status));
+        if (handle == nullptr)
+            return Result<Surface>(Status::OutOfMemory);
         Surface surface(handle);
         surface.Attach(this);
         return Result<Surface>(std::move(surface));
@@ -416,7 +455,8 @@ public:
 
     [[nodiscard]] Status SetOrigin(const Origin &origin) noexcept
     {
-        if (m_context == nullptr) return Status::InvalidArgument;
+        if (m_context == nullptr)
+            return Status::InvalidArgument;
         const auto raw = origin.ToC();
         return FromCStatus(termage_set_origin(m_context, &raw));
     }
@@ -424,17 +464,15 @@ public:
     [[nodiscard]] Status ResetOrigin() noexcept
     {
         return m_context == nullptr ? Status::InvalidArgument
-            : FromCStatus(termage_set_origin(m_context, nullptr));
+                                    : FromCStatus(termage_set_origin(m_context, nullptr));
     }
 
-    [[nodiscard]] Result<Animation> LoadGifAnimation(const void *data,
-                                                     std::size_t size) noexcept
+    [[nodiscard]] Result<Animation> LoadGifAnimation(const void *data, std::size_t size) noexcept
     {
         return LoadAnimation(termage_animation_load_gif, data, size);
     }
 
-    [[nodiscard]] Result<Animation> LoadWebpAnimation(const void *data,
-                                                      std::size_t size) noexcept
+    [[nodiscard]] Result<Animation> LoadWebpAnimation(const void *data, std::size_t size) noexcept
     {
         return LoadAnimation(termage_animation_load_webp, data, size);
     }
@@ -444,8 +482,7 @@ public:
         return Draw(image, nullptr);
     }
 
-    [[nodiscard]] Status Draw(const Image &image,
-                              const Placement &placement) noexcept
+    [[nodiscard]] Status Draw(const Image &image, const Placement &placement) noexcept
     {
         const termage_placement cPlacement = placement.ToC();
         return Draw(image, &cPlacement);
@@ -497,7 +534,7 @@ public:
         return m_context;
     }
 
-private:
+  private:
     friend class Animation;
     friend class Surface;
 
@@ -516,8 +553,7 @@ private:
         }
     }
 
-    [[nodiscard]] Status Draw(const Image &image,
-                              const termage_placement *placement) noexcept
+    [[nodiscard]] Status Draw(const Image &image, const termage_placement *placement) noexcept
     {
         if (m_context == nullptr || !image.IsValid())
         {
@@ -527,12 +563,10 @@ private:
         return FromCStatus(termage_draw(m_context, image.Get(), placement));
     }
 
-    using LoadBytesFn = termage_status (*)(termage_context *, const void *,
-                                           size_t, termage_image **);
-    using LoadPathFn = termage_status (*)(termage_context *, const char *,
+    using LoadBytesFn = termage_status (*)(termage_context *, const void *, size_t,
                                            termage_image **);
-    using LoadAnimationFn = termage_status (*)(termage_context *, const void *,
-                                               std::size_t,
+    using LoadPathFn = termage_status (*)(termage_context *, const char *, termage_image **);
+    using LoadAnimationFn = termage_status (*)(termage_context *, const void *, std::size_t,
                                                termage_animation **);
 
     [[nodiscard]] Result<Image> LoadImage(LoadBytesFn loadFn, const void *data,
@@ -559,8 +593,7 @@ private:
         return Result<Image>(Image(handle));
     }
 
-    [[nodiscard]] Result<Image> LoadImagePath(LoadPathFn loadFn,
-                                              const char *path) noexcept
+    [[nodiscard]] Result<Image> LoadImagePath(LoadPathFn loadFn, const char *path) noexcept
     {
         if (m_context == nullptr || loadFn == nullptr || path == nullptr)
         {
@@ -583,9 +616,8 @@ private:
         return Result<Image>(Image(handle));
     }
 
-    [[nodiscard]] Result<Animation> LoadAnimation(LoadAnimationFn loadFn,
-                                                   const void *data,
-                                                   std::size_t size) noexcept
+    [[nodiscard]] Result<Animation> LoadAnimation(LoadAnimationFn loadFn, const void *data,
+                                                  std::size_t size) noexcept
     {
         if (m_context == nullptr || loadFn == nullptr)
         {
@@ -619,7 +651,8 @@ private:
 
     void DestroyBoundSurfaces() noexcept
     {
-        while (m_surfaces != nullptr) (void)m_surfaces->Reset();
+        while (m_surfaces != nullptr)
+            (void)m_surfaces->Reset();
     }
 
     termage_context *m_context = nullptr;
@@ -631,8 +664,10 @@ inline Surface::Surface(Surface &&other) noexcept
     : m_surface(other.m_surface), m_parent(other.m_parent), m_link(other.m_link),
       m_next(other.m_next)
 {
-    if (m_link != nullptr) *m_link = this;
-    if (m_next != nullptr) m_next->m_link = &m_next;
+    if (m_link != nullptr)
+        *m_link = this;
+    if (m_next != nullptr)
+        m_next->m_link = &m_next;
     other.m_surface = nullptr;
     other.m_parent = nullptr;
     other.m_link = nullptr;
@@ -648,8 +683,10 @@ inline Surface &Surface::operator=(Surface &&other) noexcept
         m_parent = other.m_parent;
         m_link = other.m_link;
         m_next = other.m_next;
-        if (m_link != nullptr) *m_link = this;
-        if (m_next != nullptr) m_next->m_link = &m_next;
+        if (m_link != nullptr)
+            *m_link = this;
+        if (m_next != nullptr)
+            m_next->m_link = &m_next;
         other.m_surface = nullptr;
         other.m_parent = nullptr;
         other.m_link = nullptr;
@@ -675,14 +712,17 @@ inline void Surface::Attach(Context *parent) noexcept
     m_parent = parent;
     m_link = &parent->m_surfaces;
     m_next = parent->m_surfaces;
-    if (m_next != nullptr) m_next->m_link = &m_next;
+    if (m_next != nullptr)
+        m_next->m_link = &m_next;
     parent->m_surfaces = this;
 }
 
 inline void Surface::Detach() noexcept
 {
-    if (m_link != nullptr) *m_link = m_next;
-    if (m_next != nullptr) m_next->m_link = m_link;
+    if (m_link != nullptr)
+        *m_link = m_next;
+    if (m_next != nullptr)
+        m_next->m_link = m_link;
     m_parent = nullptr;
     m_link = nullptr;
     m_next = nullptr;

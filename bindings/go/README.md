@@ -74,7 +74,8 @@ func openVideo(ctx *termage.Context) (*termage.Surface, error) {
     return ctx.NewSurface(termage.SurfaceOptions{
         Origin: termage.Origin{Col: 4, Row: 2, PreserveCursor: true},
         Placement: termage.Placement{
-            Cols: 60, Rows: 16, PreserveAspect: true, ZIndex: -1,
+            Cols: 60, Rows: 16, PreserveAspect: true,
+            Layer: termage.BehindBackground(0),
         },
     })
 }
@@ -93,9 +94,13 @@ func openVideo(ctx *termage.Context) (*termage.Surface, error) {
 - Call `video.Configure(options)` to clear and reposition, `video.Clear()`
   to hide, and `video.Close()` to release. Check errors on each call.
   `video.Stats()` reports submissions and writer activity.
-- Use `video.Protect(col, row, cols, rows)` on cell backends for a popup.
-  Release it with `video.Protect(0, 0, 0, 0)` and present another frame.
-  Native graphics protocols return an error matching `ErrUnsupported`.
+- Use `video.SetOcclusions(rects...)` on cell backends for menus and toasts.
+  Clear it with `video.ClearOcclusions()` and present another frame. On Kitty,
+  a non-empty set is accepted only while the layer is `BehindBackground`;
+  other native graphics protocols return an error matching `ErrUnsupported`.
+  `ctx.LayerCapabilities()` reports the supported strategy so callers do not
+  branch on protocol names. `video.SetLayer(...)` changes the layer without
+  clearing the surface.
 
 If your compositor brackets output itself, leave `PreserveCursor` and
 `SynchronizedOutput` off. See [placement and compositor rules](../../docs/embedding.md#placement-and-compositor-rules)

@@ -559,16 +559,19 @@ static bool KittyGraphics_BuildTransmitControl(Buffer *ctrl, uint32_t format, ui
             }
         }
 
-        if (placement->z_index != 0)
         {
-            if (!Buffer_AppendCString(ctrl, ",z="))
+            int32_t z = Termage_LayerToKittyZ(placement->layer);
+            if (z != 0)
             {
-                return false;
-            }
+                if (!Buffer_AppendCString(ctrl, ",z="))
+                {
+                    return false;
+                }
 
-            if (!KittyGraphics_AppendI32(ctrl, placement->z_index))
-            {
-                return false;
+                if (!KittyGraphics_AppendI32(ctrl, z))
+                {
+                    return false;
+                }
             }
         }
 
@@ -658,12 +661,14 @@ static bool KittyGraphics_BuildContinueControl(Buffer *ctrl, uint32_t imageId, b
             }
         }
 
-        if (placement->z_index != 0)
         {
-            if (!Buffer_AppendCString(ctrl, ",z=")
-                || !KittyGraphics_AppendI32(ctrl, placement->z_index))
+            int32_t z = Termage_LayerToKittyZ(placement->layer);
+            if (z != 0)
             {
-                return false;
+                if (!Buffer_AppendCString(ctrl, ",z=") || !KittyGraphics_AppendI32(ctrl, z))
+                {
+                    return false;
+                }
             }
         }
 
@@ -738,11 +743,12 @@ static bool KittyGraphics_BuildFileControl(Buffer *ctrl, uint32_t imageId, bool 
             return false;
         }
 
-        if (placement->z_index != 0
-            && (!Buffer_AppendCString(ctrl, ",z=")
-                || !KittyGraphics_AppendI32(ctrl, placement->z_index)))
         {
-            return false;
+            int32_t z = Termage_LayerToKittyZ(placement->layer);
+            if (z != 0 && (!Buffer_AppendCString(ctrl, ",z=") || !KittyGraphics_AppendI32(ctrl, z)))
+            {
+                return false;
+            }
         }
 
         if (unicodePlaceholders
@@ -1196,7 +1202,7 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     }
     else
     {
-        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
+        status = Place_ComputeDraw(placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)

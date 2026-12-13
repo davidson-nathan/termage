@@ -480,6 +480,10 @@ void Context_Deinit(Context *context)
     Buffer_Destroy(&context->embeddedPacket);
     Buffer_Destroy(&context->writerWrappedPending);
     Buffer_Destroy(&context->probePassthrough);
+    free(context->occlusions.heapRects);
+    context->occlusions.heapRects = NULL;
+    context->occlusions.count = 0U;
+    context->occlusions.capacity = 0U;
     context->backend = NULL;
 }
 

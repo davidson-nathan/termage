@@ -403,7 +403,7 @@ func (anim *Animation) Play(placement *Placement, nowMs uint64) (uint64, error) 
 		}
 		cPlace.halign = C.int32_t(placement.HAlign)
 		cPlace.valign = C.int32_t(placement.VAlign)
-		cPlace.z_index = C.int32_t(placement.ZIndex)
+		cPlace.layer = placement.Layer.native()
 		cPlace.offset_x_px = C.uint32_t(placement.OffsetXPx)
 		cPlace.offset_y_px = C.uint32_t(placement.OffsetYPx)
 		cPlace.padding = placement.Padding.native()

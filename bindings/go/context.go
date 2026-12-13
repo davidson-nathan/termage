@@ -183,6 +183,25 @@ func (ctx *Context) CellMetrics() (CellMetrics, error) {
 	return out, nil
 }
 
+// LayerCapabilities reports layering support for the resolved backend.
+func (ctx *Context) LayerCapabilities() (LayerCapabilities, error) {
+	var out LayerCapabilities
+	if err := ctx.live(); err != nil {
+		return out, err
+	}
+	var caps C.uint32_t
+	if err := statusError(C.termage_context_get_layer_caps(ctx.ptr, &caps)); err != nil {
+		return out, err
+	}
+	out = LayerCapabilities{
+		BehindText:       caps&C.TERMAGE_LAYER_CAP_BEHIND_TEXT != 0,
+		BehindBackground: caps&C.TERMAGE_LAYER_CAP_BEHIND_BACKGROUND != 0,
+		ImageStacking:    caps&C.TERMAGE_LAYER_CAP_IMAGE_STACKING != 0,
+		CellOcclusion:    caps&C.TERMAGE_LAYER_CAP_CELL_OCCLUSION != 0,
+	}
+	return out, nil
+}
+
 // ProbeBegin starts host-driven capability probing.
 func (ctx *Context) ProbeBegin() error {
 	if err := ctx.live(); err != nil {
@@ -380,7 +399,7 @@ func (ctx *Context) Draw(img *Image, placement *Placement) error {
 		}
 		cPlace.halign = C.int32_t(placement.HAlign)
 		cPlace.valign = C.int32_t(placement.VAlign)
-		cPlace.z_index = C.int32_t(placement.ZIndex)
+		cPlace.layer = placement.Layer.native()
 		cPlace.offset_x_px = C.uint32_t(placement.OffsetXPx)
 		cPlace.offset_y_px = C.uint32_t(placement.OffsetYPx)
 		cPlace.padding = placement.Padding.native()

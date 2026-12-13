@@ -148,10 +148,26 @@ extern "C"
     } termage_cell_metrics;
 
     /* Interior spacing in terminal cells, in CSS order. */
-    typedef struct termage_insets
+    typedef struct termage_cell_padding
     {
         uint32_t top, right, bottom, left;
-    } termage_insets;
+    } termage_cell_padding;
+
+    /* Stacking plane relative to terminal text and cell backgrounds. */
+    typedef enum termage_layer_plane
+    {
+        TERMAGE_LAYER_ABOVE_TEXT = 0,
+        TERMAGE_LAYER_BEHIND_TEXT = 1,
+        TERMAGE_LAYER_BEHIND_BACKGROUND = 2
+    } termage_layer_plane;
+
+    /* Stacking intent. Order breaks ties within a plane; higher values sit
+     * closer to the viewer. It is the only image-to-image ordering knob. */
+    typedef struct termage_layer
+    {
+        termage_layer_plane plane;
+        uint32_t order;
+    } termage_layer;
 
     typedef struct termage_placement
     {
@@ -160,11 +176,28 @@ extern "C"
         int preserve_aspect;  /* nonzero default; 0 = stretch */
         int32_t halign;       /* -1 left, 0 center, 1 right */
         int32_t valign;       /* -1 top, 0 middle, 1 bottom */
-        int32_t z_index;      /* Kitty graphics protocol only; 0 = text layer */
+        termage_layer layer;  /* Kitty graphics protocol; see termage_layer_plane */
         uint32_t offset_x_px; /* Kitty graphics protocol precise placement */
         uint32_t offset_y_px;
-        termage_insets padding; /* Nonzero sides require a positive remaining size on that axis. */
+        termage_cell_padding
+            padding; /* Nonzero sides require a positive remaining size on that axis. */
     } termage_placement;
+
+    /* Zero-based terminal cell rectangle. */
+    typedef struct termage_rect
+    {
+        uint32_t col, row, cols, rows;
+    } termage_rect;
+
+    /* Layering capability bits for the resolved backend. */
+    typedef enum termage_layer_cap
+    {
+        TERMAGE_LAYER_CAP_NONE = 0,
+        TERMAGE_LAYER_CAP_BEHIND_TEXT = 1u << 0,       /* Kitty direct */
+        TERMAGE_LAYER_CAP_BEHIND_BACKGROUND = 1u << 1, /* Kitty direct */
+        TERMAGE_LAYER_CAP_IMAGE_STACKING = 1u << 2,    /* Kitty direct */
+        TERMAGE_LAYER_CAP_CELL_OCCLUSION = 1u << 3     /* Blockfit, Halfblock, Dot Cell */
+    } termage_layer_cap;
 
     typedef struct termage_context termage_context;
     typedef struct termage_image termage_image;
@@ -306,6 +339,9 @@ extern "C"
                                                 termage_protocol *protocol);
     termage_status termage_context_get_cell_metrics(const termage_context *context,
                                                     termage_cell_metrics *metrics);
+    /* Reports layering support for the resolved backend as a termage_layer_cap
+     * bitmask. Returns 0 before the protocol is resolved. */
+    termage_status termage_context_get_layer_caps(const termage_context *context, uint32_t *caps);
 
     /* Detection. termage_detect probes the given tty fd directly (saves/restores
      * terminal state). Alternatively a host event loop that owns the tty can use
@@ -356,7 +392,7 @@ extern "C"
     {
         uint32_t col;
         uint32_t row;
-        int preserve_cursor; /* save/restore within one packet only */
+        int preserve_cursor;     /* save/restore within one packet only */
         int synchronized_output; /* caller has verified DEC mode 2026 */
     } termage_origin;
 
@@ -375,19 +411,27 @@ extern "C"
     } termage_surface_stats;
 
     termage_status termage_surface_create(termage_context *parent, const termage_origin *origin,
-                                          const termage_placement *placement, termage_surface **out);
+                                          const termage_placement *placement,
+                                          termage_surface **out);
     /* Synchronous presentation borrows pixels only during the call. The host
      * chooses presentation times. Frame PTS and duration are ignored. */
-    termage_status termage_surface_present(termage_surface *surface, const termage_frame_view *view);
+    termage_status termage_surface_present(termage_surface *surface,
+                                           const termage_frame_view *view);
     termage_status termage_surface_draw(termage_surface *surface, const termage_image *image);
     termage_status termage_surface_configure(termage_surface *surface, const termage_origin *origin,
                                              const termage_placement *placement);
-    /* Protect one absolute, zero-based popup on cell protocols. A zero size
-     * releases it. The next submission repaints exposed cells. */
-    termage_status termage_surface_protect(termage_surface *surface, uint32_t col, uint32_t row,
-                                           uint32_t cols, uint32_t rows);
+    /* Replace the zero-based absolute screen rectangles that sit in front of
+     * this surface. count == 0 clears all occlusions and rects may be NULL.
+     * Cell backends skip these cells on the next submission. Non-empty sets
+     * return UNSUPPORTED on backends without occlusion support; Kitty accepts
+     * them as a no-op when the surface sits behind colored backgrounds. */
+    termage_status termage_surface_set_occlusions(termage_surface *surface,
+                                                  const termage_rect *rects, size_t count);
+    /* Change only the stacking layer; geometry and renderer state are kept. */
+    termage_status termage_surface_set_layer(termage_surface *surface, termage_layer layer);
     termage_status termage_surface_clear(termage_surface *surface);
-    termage_status termage_surface_get_stats(const termage_surface *surface, termage_surface_stats *out);
+    termage_status termage_surface_get_stats(const termage_surface *surface,
+                                             termage_surface_stats *out);
     /* Clears the owned output and releases resources even on output failure. */
     termage_status termage_surface_destroy(termage_surface *surface);
 

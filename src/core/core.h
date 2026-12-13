@@ -170,6 +170,69 @@ extern "C"
         void (*StopSession)(struct Context *context);
     } BackendVTable;
 
+    /* ------------------------------ layering ------------------------------- */
+
+    static inline bool Termage_LayerValid(termage_layer layer)
+    {
+        return layer.plane == TERMAGE_LAYER_ABOVE_TEXT || layer.plane == TERMAGE_LAYER_BEHIND_TEXT
+               || layer.plane == TERMAGE_LAYER_BEHIND_BACKGROUND;
+    }
+
+    /* Map a semantic layer onto Kitty's z-index bands. Kitty draws z >= 0 in
+     * front of text, -2^30 <= z < 0 behind text only, and z < -2^30 behind
+     * text and colored cell backgrounds. Values stay off the exact -2^30
+     * boundary and off INT32_MIN to avoid emulator edge cases. */
+    static inline int32_t Termage_LayerToKittyZ(termage_layer layer)
+    {
+        const uint32_t maxOffset = 1073741822U;
+        uint32_t order = layer.order > maxOffset ? maxOffset : layer.order;
+
+        if (layer.plane == TERMAGE_LAYER_BEHIND_TEXT)
+        {
+            return -1073741823 + (int32_t)order;
+        }
+
+        if (layer.plane == TERMAGE_LAYER_BEHIND_BACKGROUND)
+        {
+            return -2147483647 + (int32_t)order;
+        }
+
+        return layer.order > (uint32_t)INT32_MAX ? INT32_MAX : (int32_t)layer.order;
+    }
+
+    /* ----------------------------- occlusion ------------------------------- */
+
+#define TERMAGE_INLINE_OCCLUSIONS 8U
+#define TERMAGE_MAX_OCCLUSIONS 256U
+
+    typedef struct OcclusionList
+    {
+        termage_rect inlineRects[TERMAGE_INLINE_OCCLUSIONS];
+        termage_rect *heapRects; /* NULL while count <= TERMAGE_INLINE_OCCLUSIONS */
+        size_t count;
+        size_t capacity; /* heap allocation capacity in rects */
+    } OcclusionList;
+
+    static inline bool OcclusionList_Contains(const OcclusionList *list, uint32_t col, uint32_t row)
+    {
+        const termage_rect *rects =
+            list->count <= TERMAGE_INLINE_OCCLUSIONS ? list->inlineRects : list->heapRects;
+        size_t index;
+
+        for (index = 0U; index < list->count; ++index)
+        {
+            const termage_rect *rect = &rects[index];
+
+            if (col > rect->col && col - rect->col <= rect->cols && row > rect->row
+                && row - rect->row <= rect->rows)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
 #define TERMAGE_WRITER_MAX_PACKET_BYTES (8U * 1024U * 1024U)
 #define TERMAGE_WRITER_PENDING_PACKET_BYTES 0U
 #define TERMAGE_MAX_SOURCE_BYTES (512U * 1024U * 1024U)
@@ -272,7 +335,7 @@ extern "C"
         /* Session-only cursor state. One-shot drawing never consults these
          * fields, which keeps its byte stream and conservative cursor policy
          * unchanged. */
-        uint32_t popupCol, popupRow, popupCols, popupRows;
+        OcclusionList occlusions;
         bool embedded;
         termage_origin origin;
         bool rendererSessionActive;
@@ -370,10 +433,9 @@ extern "C"
     } Context;
 
     /* Encoder coordinates are one-based. */
-    static inline bool Context_Protected(const Context *ctx, uint32_t col, uint32_t row)
+    static inline bool Context_Occluded(const Context *ctx, uint32_t col, uint32_t row)
     {
-        return col > ctx->popupCol && col - ctx->popupCol <= ctx->popupCols &&
-               row > ctx->popupRow && row - ctx->popupRow <= ctx->popupRows;
+        return ctx->occlusions.count != 0U && OcclusionList_Contains(&ctx->occlusions, col, row);
     }
 
     struct KittyGraphicsLiveId

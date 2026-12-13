@@ -68,7 +68,7 @@ type SurfaceOptions struct {
 }
 
 func (o SurfaceOptions) native() (C.termage_origin, C.termage_placement) {
-	p := C.termage_placement{cols: C.uint32_t(o.Cols), rows: C.uint32_t(o.Rows), halign: C.int32_t(o.HAlign), valign: C.int32_t(o.VAlign), z_index: C.int32_t(o.ZIndex), offset_x_px: C.uint32_t(o.OffsetXPx), offset_y_px: C.uint32_t(o.OffsetYPx), padding: o.Padding.native()}
+	p := C.termage_placement{cols: C.uint32_t(o.Cols), rows: C.uint32_t(o.Rows), halign: C.int32_t(o.HAlign), valign: C.int32_t(o.VAlign), layer: o.Layer.native(), offset_x_px: C.uint32_t(o.OffsetXPx), offset_y_px: C.uint32_t(o.OffsetYPx), padding: o.Padding.native()}
 	if o.PreserveAspect {
 		p.preserve_aspect = 1
 	}
@@ -175,15 +175,48 @@ func (s *Surface) Close() error {
 	return err
 }
 
-// Protect excludes one zero-based absolute menu rectangle from subsequent
-// cell draws and cleanup. Pass zero dimensions to repaint it next frame.
-// Native graphics protocols return ErrUnsupported.
-func (s *Surface) Protect(col, row, cols, rows uint32) error {
+// SetOcclusions replaces the zero-based absolute screen rectangles that sit in
+// front of this surface, such as menus and toasts. Cell backends skip these
+// cells on the next submission. Kitty accepts a non-empty set as a no-op only
+// while the surface layer is BehindBackground; otherwise it returns
+// ErrUnsupported, as do Sixel and iTerm2.
+func (s *Surface) SetOcclusions(rects ...Rect) error {
 	if s == nil || s.ptr == nil {
 		return ErrClosed
 	}
 	defer runtime.KeepAlive(s)
-	return statusError(C.termage_surface_protect(s.ptr, C.uint32_t(col), C.uint32_t(row), C.uint32_t(cols), C.uint32_t(rows)))
+	var ptr *C.termage_rect
+	var count C.size_t
+	if len(rects) > 0 {
+		converted := make([]C.termage_rect, len(rects))
+		for i, r := range rects {
+			converted[i] = r.native()
+		}
+		ptr = &converted[0]
+		count = C.size_t(len(converted))
+		defer runtime.KeepAlive(converted)
+	}
+	return statusError(C.termage_surface_set_occlusions(s.ptr, ptr, count))
+}
+
+// ClearOcclusions releases every active occlusion rectangle. The next
+// submission repaints the exposed cells.
+func (s *Surface) ClearOcclusions() error {
+	if s == nil || s.ptr == nil {
+		return ErrClosed
+	}
+	defer runtime.KeepAlive(s)
+	return statusError(C.termage_surface_set_occlusions(s.ptr, nil, 0))
+}
+
+// SetLayer changes the stacking layer for subsequent submissions without
+// clearing or reconfiguring the surface.
+func (s *Surface) SetLayer(layer Layer) error {
+	if s == nil || s.ptr == nil {
+		return ErrClosed
+	}
+	defer runtime.KeepAlive(s)
+	return statusError(C.termage_surface_set_layer(s.ptr, layer.native()))
 }
 
 // PlaybackOptions controls finite animations. Zero values play once at source
