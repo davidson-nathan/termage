@@ -234,6 +234,14 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     input.windowPixelHeight = renderer->context->windowPixelHeight;
     input.windowGridCols = renderer->context->windowGridCols;
     input.windowGridRows = renderer->context->windowGridRows;
+    /* Embedded SIXEL and its erase operation must use the same cell size.
+     * Window pixels may include margins outside the text grid. */
+    if (renderer->context->embedded && renderer->context->metricsExact &&
+        renderer->context->protocol == TERMAGE_PROTOCOL_SIXEL)
+    {
+        input.windowPixelWidth = 0U;
+        input.windowPixelHeight = 0U;
+    }
 
     status = Place_Compute(&input, &result);
 

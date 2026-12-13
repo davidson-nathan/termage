@@ -1,8 +1,9 @@
-# Convenience wrapper for building and running the showpng samples.
-# Not a build system — the C library itself is built by CMake (build/).
+# Convenience targets for building, testing, and running Termage samples.
 #
 # Usage:
 #   make c-sample-run     # build + run the C sample (default IMG/COLS)
+#   make build           # refresh Go binding amalgamation + build C library
+#   make test            # refresh Go binding amalgamation + run C tests
 #   make help             # list all targets
 #
 # Overridable variables:
@@ -14,23 +15,32 @@ IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
 GO   ?= go
 
-.PHONY: lib ci c-sample-build c-sample-run c-gallery-build c-gallery-run c-gallery-matrix cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-version go-sample-build go-sample-run bundle release help
+.PHONY: build test lib ci c-sample-build c-sample-run c-gallery-build c-gallery-run c-gallery-matrix cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync check-go-amalgamation go-version go-sample-build go-sample-run bundle release help
 
-# Refresh version metadata and build libtermage.a via CMake.
-lib:
+# Build the native library and refresh the checked-in Go binding snapshot.
+build: go-amalgamation-sync
 	cmake -B build
 	cmake --build build -j
 
+# Build and run the C unit suite from the current source and Go binding snapshot.
+test: go-amalgamation-sync
+	cmake -B build -DTERMAGE_BUILD_TESTS=ON
+	cmake --build build -j
+	ctest --test-dir build --output-on-failure
+
+# Keep the existing library target as an alias for sample workflows.
+lib: build
+
 # Run the main Linux CI gate locally before committing.
 ci:
+	$(MAKE) check-go-amalgamation
+	$(MAKE) go-amalgamation-sync
 	cmake -B build/ci -DTERMAGE_WARNINGS_AS_ERRORS=ON
 	cmake --build build/ci -j
 	ctest --test-dir build/ci --output-on-failure
 	scripts/abi-check.sh build/ci/libtermage.so
 	python3 tools/check_docs.py
 	python3 tools/check_snippets.py
-	$(MAKE) go-amalgamation-sync
-	bash scripts/check-go-amalgamation.sh
 	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include samples/cpp/showpng.cpp build/ci/libtermage.a -lm -o build/ci/showpng_cpp
 	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include bindings/cpp/tests/api.cpp build/ci/libtermage.a -lm -o build/ci/termage_cpp_api
 	build/ci/termage_cpp_api
@@ -112,7 +122,7 @@ cpp-test-run: cpp-test-build
 	build/termage_cpp_api
 
 # Build the Rust showpng example (workdir bindings/rust)
-rust-sample-build:
+rust-sample-build: go-amalgamation-sync
 	sh scripts/version.sh generate rust-module bindings/rust/termage-sys/src/version_generated.rs
 	sh scripts/version.sh generate c-header include/termage_version_generated.h
 	cd bindings/rust && cargo build -q -p termage --example showpng
@@ -125,6 +135,10 @@ rust-sample-run: rust-sample-build
 go-amalgamation-sync:
 	bash scripts/sync-go-amalgamation.sh
 
+# CI freshness check: run before any automatic snapshot regeneration.
+check-go-amalgamation:
+	bash scripts/check-go-amalgamation.sh
+
 go-version:
 	sh scripts/version.sh generate go-module bindings/go/version_generated.go
 	sh scripts/version.sh generate c-header bindings/go/internal/native/termage_version_generated.h
@@ -132,7 +146,7 @@ go-version:
 # Build the Go showpng sample -> build/showpng_go (workdir samples/go/showpng)
 # The Go binding compiles its committed amalgamation, so no CMake install or
 # system library discovery is needed.
-go-sample-build:
+go-sample-build: go-amalgamation-sync
 	$(MAKE) go-version
 	mkdir -p build
 	cd samples/go/showpng && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false $(GO) build -tags termage_version_generated -o ../../../build/showpng_go .
@@ -142,18 +156,21 @@ go-sample-run: go-sample-build
 	env -u LD_LIBRARY_PATH build/showpng_go $(IMG) $(COLS)
 
 # Generate the drop-in C, C++, and Rust bundle under dist/bundle.
-bundle:
+bundle: go-amalgamation-sync
 	python3 tools/make_release_bundle.py
 
 # Build the complete local release archive set under dist/release.
-release:
+release: go-amalgamation-sync
 	TERMAGE_SOURCE_TAR=1 TERMAGE_SIGN=0 bash scripts/make-release.sh
 
 # List all targets
 help:
 	@echo "Targets:"
 	@echo "  ci           - run the main Linux CI build, tests, ABI, docs, and generated-Go checks"
-	@echo "  lib          - refresh version metadata and build libtermage.a via CMake"
+	@echo "  build        - refresh Go bindings and build the C library"
+	@echo "  test         - refresh Go bindings, build, and run C tests"
+	@echo "  check-go-amalgamation - fail if the committed Go snapshot is stale"
+	@echo "  lib          - alias for build"
 	@echo "  c-sample-build - build the C showpng sample -> build/showpng_c"
 	@echo "  c-sample-run   - run the C sample: build/showpng_c \$$(IMG) \$$(COLS)"
 	@echo "  c-gallery-build - build the C 4+2 gallery sample -> build/gallery_c"

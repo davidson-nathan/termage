@@ -47142,30 +47142,79 @@ static termage_status Sixel_EmitCUP(Context *context, uint32_t row, uint32_t col
     return Context_Emit(context, seq, (size_t)length);
 }
 
+static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t row,
+                                        uint32_t cols, uint32_t rows);
+
 static termage_status Sixel_ClearScreen(Context *context)
 {
     termage_status status;
+    uint32_t cols = 0U;
+    uint32_t rows = 0U;
+    struct winsize size;
 
     if (context == NULL)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Sixel_EmitCString(context, "\x1b[2J");
+    memset(&size, 0, sizeof size);
+    if (context->writeFn == NULL && context->writeFd >= 0 && isatty(context->writeFd) != 0
+        && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_col > 0U
+        && size.ws_row > 0U)
+    {
+        cols = (uint32_t)size.ws_col;
+        rows = (uint32_t)size.ws_row;
+    }
+    else if (context->windowGridCols > 0U && context->windowGridRows > 0U)
+    {
+        cols = context->windowGridCols;
+        rows = context->windowGridRows;
+    }
+    else if ((context->probeResolvedMask & PROBE_RESOLVED_GRID) != 0U
+             && context->metrics.grid_cols > 0U && context->metrics.grid_rows > 0U)
+    {
+        cols = context->metrics.grid_cols;
+        rows = context->metrics.grid_rows;
+    }
 
+    if (cols == 0U || rows == 0U)
+    {
+        /* Without viewport dimensions we cannot promise that retained SIXEL
+         * raster data will be covered, so leave the screen untouched. */
+        return TERMAGE_STATUS_UNSUPPORTED;
+    }
+
+    status = Sixel_ClearRegion(context, 1U, 1U, cols, rows);
     if (status != TERMAGE_STATUS_OK)
     {
         return status;
     }
-
+    status = Sixel_EmitCString(context, "\x1b[2J");
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
     return Sixel_EmitCString(context, "\x1b[H");
 }
 
 static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t row, uint32_t cols,
                                         uint32_t rows)
 {
-    uint32_t r;
+    uint32_t cellW;
+    uint32_t cellH;
+    uint32_t width;
+    uint32_t height;
+    uint32_t rasterH;
+    uint64_t alignedHeight;
+    size_t pixelCount;
+    uint8_t *indices = NULL;
+    uint8_t *line = NULL;
+    Buffer payload;
+    QuantizeResult quant;
     termage_status status;
+
+    memset(&payload, 0, sizeof payload);
+    memset(&quant, 0, sizeof quant);
 
     if (context == NULL)
     {
@@ -47176,35 +47225,98 @@ static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t
     {
         return TERMAGE_STATUS_OK;
     }
-
-    for (r = 0U; r < rows; ++r)
+    if (rows - 1U > UINT32_MAX - row)
     {
-        char seq[48];
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    /* SIXEL graphics are raster data, so writing spaces leaves the old image
+     * visible. Paint the requested cell rectangle with the configured opaque
+     * background instead. The six-pixel band alignment is required by the
+     * encoder and covers the complete final band. */
+    cellW = context->metrics.cell_width_px;
+    cellH = context->metrics.cell_height_px;
+    if (!context->metricsExact || cellW == 0U || cellH == 0U)
+    {
+        cellW = 8U;
+        cellH = 16U;
+    }
+    if ((uint64_t)cols * cellW > TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)rows * cellH > TERMAGE_MAX_IMAGE_DIMENSION)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+    width = cols * cellW;
+    height = rows * cellH;
+    alignedHeight = ((uint64_t)height + k_sixelBandRows - 1U) / k_sixelBandRows
+                    * k_sixelBandRows;
+    if (alignedHeight > UINT32_MAX)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+    rasterH = (uint32_t)alignedHeight;
+    if (rasterH > TERMAGE_MAX_IMAGE_DIMENSION
+        || !Termage_SizeMul((size_t)width, (size_t)rasterH, &pixelCount)
+        || pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    indices = malloc(pixelCount);
+    line = malloc((size_t)width);
+    if (indices == NULL || line == NULL
+        || !Buffer_InitLimited(&payload, 128U, TERMAGE_WRITER_MAX_PACKET_BYTES))
+    {
+        free(indices);
+        free(line);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    /* Mark the padded rows outside the requested cell rectangle with an
+     * invalid palette index. The encoder emits zero bits for them, so the
+     * final sixel band covers the full rectangle without painting below it. */
+    memset(indices, 0xFF, pixelCount);
+    memset(indices, 0, (size_t)width * height);
+    quant.indices = indices;
+    quant.paletteCount = 1;
+    quant.palette[0][0] = (uint8_t)((context->backgroundRgba >> 16U) & 0xFFU);
+    quant.palette[0][1] = (uint8_t)((context->backgroundRgba >> 8U) & 0xFFU);
+    quant.palette[0][2] = (uint8_t)(context->backgroundRgba & 0xFFU);
+
+    status = Sixel_EmitCUP(context, row, col);
+    if (status == TERMAGE_STATUS_OK)
+    {
+        status = Sixel_EncodeGraphics(&payload, &quant, width, rasterH, line);
+    }
+    if (status == TERMAGE_STATUS_OK)
+    {
+        status = Context_Emit(context, payload.data, payload.count);
+    }
+
+    /* Preserve the text-cell semantics of ClearRegion as well as covering
+     * SIXEL pixels. The raster repaint alone leaves the underlying glyphs. */
+    for (uint32_t r = 0U; status == TERMAGE_STATUS_OK && r < rows; ++r)
+    {
+        char sequence[48];
         int length;
 
         status = Sixel_EmitCUP(context, row + r, col);
-
         if (status != TERMAGE_STATUS_OK)
         {
-            return status;
+            break;
         }
-
-        length = snprintf(seq, sizeof seq, "\x1b[%uX", cols);
-
-        if (length < 0 || (size_t)length >= sizeof seq)
+        length = snprintf(sequence, sizeof sequence, "\x1b[%uX", cols);
+        if (length < 0 || (size_t)length >= sizeof sequence)
         {
-            return TERMAGE_STATUS_ENCODE;
+            status = TERMAGE_STATUS_ENCODE;
+            break;
         }
-
-        status = Context_Emit(context, seq, (size_t)length);
-
-        if (status != TERMAGE_STATUS_OK)
-        {
-            return status;
-        }
+        status = Context_Emit(context, sequence, (size_t)length);
     }
 
-    return TERMAGE_STATUS_OK;
+    Buffer_Destroy(&payload);
+    free(indices);
+    free(line);
+    return status;
 }
 
 static termage_status Sixel_DeleteAll(Context *context)
@@ -57916,6 +58028,14 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     input.windowPixelHeight = renderer->context->windowPixelHeight;
     input.windowGridCols = renderer->context->windowGridCols;
     input.windowGridRows = renderer->context->windowGridRows;
+    /* Embedded SIXEL and its erase operation must use the same cell size.
+     * Window pixels may include margins outside the text grid. */
+    if (renderer->context->embedded && renderer->context->metricsExact &&
+        renderer->context->protocol == TERMAGE_PROTOCOL_SIXEL)
+    {
+        input.windowPixelWidth = 0U;
+        input.windowPixelHeight = 0U;
+    }
 
     status = Place_Compute(&input, &result);
 
@@ -61405,6 +61525,19 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGra
 
     protocol = Detect_SelectProtocol(ctx, env, kittyGraphicsProbed, sixelProbed);
 
+    /* Hosts with callback output cannot use the tty ioctl fallback. */
+    if (ctx != NULL && protocol == TERMAGE_PROTOCOL_SIXEL && !ctx->metricsExact
+        && (ctx->probeResolvedMask & (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
+               == (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW)
+        && ctx->windowGridCols && ctx->windowGridRows
+        && ctx->windowPixelWidth >= ctx->windowGridCols
+        && ctx->windowPixelHeight >= ctx->windowGridRows)
+    {
+        ctx->metrics.cell_width_px = ctx->windowPixelWidth / ctx->windowGridCols;
+        ctx->metrics.cell_height_px = ctx->windowPixelHeight / ctx->windowGridRows;
+        ctx->metricsExact = true;
+    }
+
     if (ctx != NULL)
     {
         ctx->protocol = protocol;
@@ -61671,6 +61804,14 @@ termage_status termage_probe_begin(termage_context *context)
     }
 
     ctx->tmuxWrap = env.tmux != 0;
+    if (ctx->protocolOverride == TERMAGE_PROTOCOL_SIXEL)
+    {
+        int savedMask = ctx->probeQueryMask;
+        ctx->probeQueryMask = PROBE_QUERY_CELL | PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
+        status = Probe_Begin(ctx);
+        ctx->probeQueryMask = savedMask;
+        return status;
+    }
     return Probe_Begin(ctx);
 }
 

@@ -1360,10 +1360,20 @@ static int TestClearRegion(void)
     CaptureClear(&capture);
     Buffer_Clear(&ctx->emitBuffer);
     status = vtable->ClearScreen(ctx);
+    CHECK(status == TERMAGE_STATUS_UNSUPPORTED);
+    CHECK(capture.count == 0U);
+    CHECK(ctx->emitBuffer.count == 0U);
+
+    ctx->windowGridCols = 80U;
+    ctx->windowGridRows = 24U;
+    ctx->metrics.grid_cols = 80U;
+    ctx->metrics.grid_rows = 24U;
+    status = vtable->ClearScreen(ctx);
     CHECK(status == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
     CHECK(CaptureContainsCString(&capture, "\x1b[2J"));
     CHECK(CaptureContainsCString(&capture, "\x1b[H"));
+    CHECK(CaptureContainsCString(&capture, "\x1bP0;1q"));
 
     status = vtable->DeleteAll(ctx);
     CHECK(status == TERMAGE_STATUS_OK);
@@ -1433,6 +1443,69 @@ static int TestRendererCompensationOnlyOnce(void)
     CHECK(CaptureCountCString(&capture, "\x1b[5A") == 1U);
 
     termage_image_destroy(image);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int TestSurfacePortraitFramePlacement(void)
+{
+    termage_config config;
+    termage_context *context = NULL;
+    termage_surface *surface = NULL;
+    termage_origin origin;
+    termage_placement placement;
+    termage_frame_view frame = TERMAGE_FRAME_VIEW_INIT;
+    Capture capture;
+    Context *ctx;
+    uint8_t pixels[9U * 16U * 4U];
+    size_t index;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_SIXEL;
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    ctx = (Context *)context;
+    ctx->metricsExact = true;
+    ctx->metrics.cell_width_px = 8U;
+    ctx->metrics.cell_height_px = 16U;
+    ctx->metrics.grid_cols = 80U;
+    ctx->metrics.grid_rows = 24U;
+
+    for (index = 0U; index < sizeof pixels; index += 4U)
+    {
+        pixels[index + 0U] = 255U;
+        pixels[index + 1U] = 0U;
+        pixels[index + 2U] = 0U;
+        pixels[index + 3U] = 255U;
+    }
+
+    memset(&origin, 0, sizeof origin);
+    origin.col = 4U;
+    origin.row = 2U;
+    origin.preserve_cursor = 1;
+    origin.synchronized_output = 1;
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 20U;
+    placement.rows = 10U;
+    placement.preserve_aspect = 1;
+    CHECK(termage_surface_create(context, &origin, &placement, &surface) == TERMAGE_STATUS_OK);
+
+    frame.planes[0] = pixels;
+    frame.strides[0] = 9 * 4;
+    frame.width = 9U;
+    frame.height = 16U;
+    frame.plane_count = 1U;
+    frame.format = TERMAGE_PIXFMT_RGBA32;
+    CHECK(termage_surface_present(surface, &frame) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "\x1b[?2026h\x1b" "7\x1b[3;9H"));
+    CHECK(CaptureContainsCString(&capture, "\" 1 ; 1 ; 88 ; 156"));
+
+    CHECK(termage_surface_destroy(surface) == TERMAGE_STATUS_OK);
     termage_context_destroy(context);
     CaptureFree(&capture);
     return 0;
@@ -1717,6 +1790,11 @@ int main(void)
     }
 
     if (TestClearRegion() != 0)
+    {
+        return 1;
+    }
+
+    if (TestSurfacePortraitFramePlacement() != 0)
     {
         return 1;
     }

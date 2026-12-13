@@ -634,6 +634,19 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGra
 
     protocol = Detect_SelectProtocol(ctx, env, kittyGraphicsProbed, sixelProbed);
 
+    /* Hosts with callback output cannot use the tty ioctl fallback. */
+    if (ctx != NULL && protocol == TERMAGE_PROTOCOL_SIXEL && !ctx->metricsExact
+        && (ctx->probeResolvedMask & (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
+               == (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW)
+        && ctx->windowGridCols && ctx->windowGridRows
+        && ctx->windowPixelWidth >= ctx->windowGridCols
+        && ctx->windowPixelHeight >= ctx->windowGridRows)
+    {
+        ctx->metrics.cell_width_px = ctx->windowPixelWidth / ctx->windowGridCols;
+        ctx->metrics.cell_height_px = ctx->windowPixelHeight / ctx->windowGridRows;
+        ctx->metricsExact = true;
+    }
+
     if (ctx != NULL)
     {
         ctx->protocol = protocol;
@@ -900,6 +913,14 @@ termage_status termage_probe_begin(termage_context *context)
     }
 
     ctx->tmuxWrap = env.tmux != 0;
+    if (ctx->protocolOverride == TERMAGE_PROTOCOL_SIXEL)
+    {
+        int savedMask = ctx->probeQueryMask;
+        ctx->probeQueryMask = PROBE_QUERY_CELL | PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
+        status = Probe_Begin(ctx);
+        ctx->probeQueryMask = savedMask;
+        return status;
+    }
     return Probe_Begin(ctx);
 }
 
