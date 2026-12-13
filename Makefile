@@ -23,7 +23,7 @@ lib:
 
 # Run the main Linux CI gate locally before committing.
 ci:
-	cmake -B build/ci -G Ninja -DCMAKE_C_COMPILER=clang -DTERMAGE_WARNINGS_AS_ERRORS=ON
+	cmake -B build/ci -DTERMAGE_WARNINGS_AS_ERRORS=ON
 	cmake --build build/ci -j
 	ctest --test-dir build/ci --output-on-failure
 	scripts/abi-check.sh build/ci/libtermage.so

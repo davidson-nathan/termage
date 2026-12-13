@@ -39,6 +39,7 @@ RUST_SAFE_SOURCES = tuple(
             "bindings/rust/termage/src/lib.rs",
             "bindings/rust/termage/src/placement.rs",
             "bindings/rust/termage/src/protocol.rs",
+            "bindings/rust/termage/src/surface.rs",
         )
     )
 )

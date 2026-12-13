@@ -246,7 +246,7 @@ extern "C"
      (termage_pixel_format)0,                                                                      \
      0U,                                                                                           \
      0U,                                                                                           \
-     {0}}
+     {0U, 0U, 0U, 0U, 0U, 0U}}
 #define TERMAGE_FRAME_REF_INIT                                                                     \
     {(uint32_t)sizeof(termage_frame_ref), TERMAGE_FRAME_REF_VERSION, {0}, NULL, NULL}
 #define TERMAGE_FRAME_SOURCE_OPS_INIT                                                              \
@@ -262,6 +262,9 @@ extern "C"
      0}
 
     /* Version and status introspection. Returned strings are static. */
+#ifdef TERMAGE_EXPORT_PUBLIC
+#pragma GCC visibility push(default)
+#endif
     const char *termage_version(void);
     const char *termage_status_string(termage_status status);
 
@@ -442,6 +445,9 @@ extern "C"
     termage_status termage_animation_tick(termage_animation *animation, uint64_t now_ms,
                                           uint64_t *next_due_ms);
     termage_status termage_animation_stop(termage_animation *animation);
+#ifdef TERMAGE_EXPORT_PUBLIC
+#pragma GCC visibility pop
+#endif
 
 #ifdef __cplusplus
 }

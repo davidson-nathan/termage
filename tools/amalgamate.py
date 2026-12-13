@@ -705,7 +705,7 @@ def build_amalgamation(
     # miniz: header then implementation (miniz.c includes miniz.h — stripped)
     parts.append("/* miniz — define feature knobs before the header. */\n")
     parts.append("#ifndef MINIZ_NO_STDIO\n")
-    parts.append("/* Keep stdio; amalgamation hosts may use archive helpers. */\n")
+    parts.append("#define MINIZ_NO_STDIO 1\n")
     parts.append("#endif\n")
     miniz_h_body = strip_includes(strip_vendor_noise(read_text(miniz_h)))
     miniz_c_body = strip_includes(strip_vendor_noise(read_text(miniz_c)))

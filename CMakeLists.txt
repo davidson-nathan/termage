@@ -319,8 +319,26 @@ set(TERMAGE_PRIVATE_INCLUDE_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/vendor/jpeg"
     "${CMAKE_CURRENT_SOURCE_DIR}/vendor/webp")
 
-set(TERMAGE_BASE_WARNINGS -Wall -Wextra -Wpedantic)
-set(TERMAGE_STRICT_WARNINGS -Werror -Wconversion -Wshadow)
+include(CheckCCompilerFlag)
+function(termage_supported_flags output)
+    set(flags)
+    foreach(flag IN LISTS ARGN)
+        # GCC silently accepts unknown -Wno-* flags. Probe the positive form.
+        string(REPLACE "-Wno-" "-W" probe "${flag}")
+        string(MAKE_C_IDENTIFIER "TERMAGE_HAS_${probe}" result)
+        check_c_compiler_flag("${probe}" ${result})
+        if(${result})
+            list(APPEND flags "${flag}")
+        endif()
+    endforeach()
+    set(${output} "${flags}" PARENT_SCOPE)
+endfunction()
+
+termage_supported_flags(TERMAGE_BASE_WARNINGS -Wall -Wextra -Wpedantic)
+termage_supported_flags(TERMAGE_STRICT_WARNINGS -Werror -Wconversion -Wshadow)
+termage_supported_flags(TERMAGE_VENDOR_FLAGS -Wno-error -Wno-conversion -Wno-shadow)
+termage_supported_flags(TERMAGE_WEBP_FLAGS -Wno-pedantic)
+termage_supported_flags(TERMAGE_JPEG_FLAGS -Wno-unused-parameter)
 
 function(termage_apply_warnings target_name)
     target_compile_options(${target_name} PRIVATE ${TERMAGE_BASE_WARNINGS})
@@ -356,6 +374,8 @@ function(termage_configure_lib target_name)
     # the library targets themselves so shared consumers do not need to add a
     # dependency that is intentionally private in termage.pc.
     target_link_libraries(${target_name} PRIVATE m)
+    # Termage reads files itself and only uses miniz on memory buffers.
+    target_compile_definitions(${target_name} PRIVATE MINIZ_NO_STDIO)
     termage_apply_warnings(${target_name})
     set_target_properties(${target_name} PROPERTIES
         OUTPUT_NAME termage
@@ -377,8 +397,22 @@ set_target_properties(termage_shared PROPERTIES
 # The static library intentionally remains unversion-scripted so amalgamation
 # and static consumers retain their normal link semantics.
 if(UNIX AND NOT APPLE)
-    target_link_options(termage_shared PRIVATE
-        "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cmake/termage.map")
+    include(CheckLinkerFlag)
+    set(termage_map "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cmake/termage.map")
+    check_linker_flag(C "${termage_map}" TERMAGE_HAS_VERSION_SCRIPT)
+    if(TERMAGE_HAS_VERSION_SCRIPT)
+        target_link_options(termage_shared PRIVATE "${termage_map}")
+    else()
+        # Only use the public header's GCC visibility pragmas on compilers
+        # known to implement them. Never silently export the private codecs.
+        check_c_compiler_flag("-fvisibility=hidden" TERMAGE_HAS_HIDDEN_VISIBILITY)
+        if(NOT TERMAGE_HAS_HIDDEN_VISIBILITY OR
+           NOT CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|IntelLLVM)$")
+            message(FATAL_ERROR "Shared library requires a version script or symbol visibility support")
+        endif()
+        target_compile_options(termage_shared PRIVATE -fvisibility=hidden)
+        target_compile_definitions(termage_shared PRIVATE TERMAGE_EXPORT_PUBLIC)
+    endif()
 elseif(APPLE)
     target_link_options(termage_shared PRIVATE
         "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/cmake/termage.exports")
@@ -386,7 +420,7 @@ endif()
 
 if(TERMAGE_VENDOR_SOURCES)
     set_source_files_properties(${TERMAGE_VENDOR_SOURCES}
-        PROPERTIES COMPILE_OPTIONS "-Wno-error;-Wno-conversion;-Wno-shadow")
+        PROPERTIES COMPILE_OPTIONS "${TERMAGE_VENDOR_FLAGS}")
 endif()
 
 # Compile libwebp with HAVE_CONFIG_H so cpu.h picks up the vendored
@@ -395,6 +429,18 @@ endif()
 if(TERMAGE_WEBP_BACKEND STREQUAL "vendor")
     set_source_files_properties(${TERMAGE_WEBP_SOURCES}
         PROPERTIES COMPILE_DEFINITIONS "HAVE_CONFIG_H")
+    # Vendored libwebp uses an object-pointer sentinel for its CPU-info
+    # callback, which GCC diagnoses under -Wpedantic.
+    set_property(SOURCE ${TERMAGE_WEBP_SOURCES} APPEND PROPERTY COMPILE_OPTIONS
+        "${TERMAGE_WEBP_FLAGS}")
+endif()
+
+if(TERMAGE_JPEG_BACKEND STREQUAL "vendor")
+    # stb_image leaves this parameter unused when the enabled format checks
+    # are compiled out.
+    set_property(SOURCE
+        "${CMAKE_CURRENT_SOURCE_DIR}/vendor/jpeg/stb_image_impl.c"
+        APPEND PROPERTY COMPILE_OPTIONS "${TERMAGE_JPEG_FLAGS}")
 endif()
 
 include(GNUInstallDirs)

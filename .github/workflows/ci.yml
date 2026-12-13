@@ -13,7 +13,7 @@ jobs:
       - name: Install native dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build python3 g++
+          sudo apt-get install -y cmake python3 g++
       - name: Install Rust components
         run: rustup component add clippy rustfmt
       - uses: actions/setup-go@v5

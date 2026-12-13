@@ -118,6 +118,7 @@ fn main() {
     let vendor_webp = root.join("vendor/webp");
     let mut core = cc::Build::new();
     core.std("c17")
+        .define("MINIZ_NO_STDIO", None)
         .include(&include)
         .include(&src)
         .include(src.join("core"))
@@ -149,6 +150,7 @@ fn main() {
     let mut vendor_misc = cc::Build::new();
     vendor_misc
         .std("c17")
+        .define("MINIZ_NO_STDIO", None)
         .include(&include)
         .include(&src)
         .include(src.join("core"))
