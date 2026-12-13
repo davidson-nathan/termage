@@ -224,6 +224,7 @@ extern "C"
 
         /* emit scratch; flushed by termage_flush / draw */
         Buffer emitBuffer;
+        Buffer embeddedPacket;
 
         /* Bytes read while probing that were not recognized as probe replies.
          * Keeping this separate from emitBuffer lets host-driven probing consume
@@ -234,6 +235,7 @@ extern "C"
          * teardown deletes only these ids, never the terminal's global image set.
          * nextKittyGraphicsId is the next value to hand out; ids are monotonically
          * increasing from 1 and never reused within this context. */
+        struct Context *idOwner;
         uint32_t nextKittyGraphicsId;
         KittyGraphicsLiveId *kittyGraphicsLiveIds;
         size_t kittyGraphicsLiveCount;
@@ -270,6 +272,9 @@ extern "C"
         /* Session-only cursor state. One-shot drawing never consults these
          * fields, which keeps its byte stream and conservative cursor policy
          * unchanged. */
+        uint32_t popupCol, popupRow, popupCols, popupRows;
+        bool embedded;
+        termage_origin origin;
         bool rendererSessionActive;
         bool rendererSubmitting;
         bool rendererTargetValid;
@@ -363,6 +368,13 @@ extern "C"
         Buffer writerWrappedPending;
         bool writerSynchronizedOpen;
     } Context;
+
+    /* Encoder coordinates are one-based. */
+    static inline bool Context_Protected(const Context *ctx, uint32_t col, uint32_t row)
+    {
+        return col > ctx->popupCol && col - ctx->popupCol <= ctx->popupCols &&
+               row > ctx->popupRow && row - ctx->popupRow <= ctx->popupRows;
+    }
 
     struct KittyGraphicsLiveId
     {
@@ -578,6 +590,7 @@ extern "C"
                                                 uint32_t sourceH, uint8_t disposal, uint8_t blend);
     termage_status Animation_PushFrameCopy(Animation *animation, const termage_frame_view *view,
                                            uint64_t ptsNs, uint64_t durationNs);
+    termage_status Animation_ValidateView(const termage_frame_view *view, size_t *spanBytes);
     termage_status Animation_PushFrameRef(Animation *animation, termage_frame_ref *ownedRef);
     termage_status Animation_SetSource(Animation *animation, const termage_frame_source_ops *ops,
                                        void *userData);

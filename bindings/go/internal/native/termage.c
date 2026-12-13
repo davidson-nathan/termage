@@ -359,6 +359,48 @@ extern "C"
                                           uint32_t *height);
     void termage_image_destroy(termage_image *image);
 
+    /* Embedded output uses zero-based cell coordinates. Each flush starts at
+     * this origin. Pass NULL to resume cursor-relative output. Change only
+     * between sessions with all output flushed. Serialize access to a context. */
+    typedef struct termage_origin
+    {
+        uint32_t col;
+        uint32_t row;
+        int preserve_cursor; /* save/restore within one packet only */
+        int synchronized_output; /* caller has verified DEC mode 2026 */
+    } termage_origin;
+
+    termage_status termage_set_origin(termage_context *context, const termage_origin *origin);
+
+    /* Surface coordinates are zero-based. The parent and its output callback
+     * must outlive all surfaces. Serialize calls sharing a parent. Each surface
+     * owns a non-overlapping rectangle and an independent renderer. */
+    typedef struct termage_surface termage_surface;
+    typedef struct termage_surface_stats
+    {
+        uint64_t frames;
+        uint64_t bytes_written;
+        uint64_t write_ns;
+        uint64_t packets;
+    } termage_surface_stats;
+
+    termage_status termage_surface_create(termage_context *parent, const termage_origin *origin,
+                                          const termage_placement *placement, termage_surface **out);
+    /* Synchronous presentation borrows pixels only during the call. The host
+     * chooses presentation times. Frame PTS and duration are ignored. */
+    termage_status termage_surface_present(termage_surface *surface, const termage_frame_view *view);
+    termage_status termage_surface_draw(termage_surface *surface, const termage_image *image);
+    termage_status termage_surface_configure(termage_surface *surface, const termage_origin *origin,
+                                             const termage_placement *placement);
+    /* Protect one absolute, zero-based popup on cell protocols. A zero size
+     * releases it. The next submission repaints exposed cells. */
+    termage_status termage_surface_protect(termage_surface *surface, uint32_t col, uint32_t row,
+                                           uint32_t cols, uint32_t rows);
+    termage_status termage_surface_clear(termage_surface *surface);
+    termage_status termage_surface_get_stats(const termage_surface *surface, termage_surface_stats *out);
+    /* Clears the owned output and releases resources even on output failure. */
+    termage_status termage_surface_destroy(termage_surface *surface);
+
     /* Drawing. placement may be NULL for defaults (natural size, aspect
      * preserved, centered). The terminal must be detected; otherwise
      * TERMAGE_STATUS_UNSUPPORTED. termage_flush pushes buffered output to the
@@ -691,6 +733,7 @@ extern "C"
 
         /* emit scratch; flushed by termage_flush / draw */
         Buffer emitBuffer;
+        Buffer embeddedPacket;
 
         /* Bytes read while probing that were not recognized as probe replies.
          * Keeping this separate from emitBuffer lets host-driven probing consume
@@ -701,6 +744,7 @@ extern "C"
          * teardown deletes only these ids, never the terminal's global image set.
          * nextKittyGraphicsId is the next value to hand out; ids are monotonically
          * increasing from 1 and never reused within this context. */
+        struct Context *idOwner;
         uint32_t nextKittyGraphicsId;
         KittyGraphicsLiveId *kittyGraphicsLiveIds;
         size_t kittyGraphicsLiveCount;
@@ -737,6 +781,9 @@ extern "C"
         /* Session-only cursor state. One-shot drawing never consults these
          * fields, which keeps its byte stream and conservative cursor policy
          * unchanged. */
+        uint32_t popupCol, popupRow, popupCols, popupRows;
+        bool embedded;
+        termage_origin origin;
         bool rendererSessionActive;
         bool rendererSubmitting;
         bool rendererTargetValid;
@@ -830,6 +877,13 @@ extern "C"
         Buffer writerWrappedPending;
         bool writerSynchronizedOpen;
     } Context;
+
+    /* Encoder coordinates are one-based. */
+    static inline bool Context_Protected(const Context *ctx, uint32_t col, uint32_t row)
+    {
+        return col > ctx->popupCol && col - ctx->popupCol <= ctx->popupCols &&
+               row > ctx->popupRow && row - ctx->popupRow <= ctx->popupRows;
+    }
 
     struct KittyGraphicsLiveId
     {
@@ -1045,6 +1099,7 @@ extern "C"
                                                 uint32_t sourceH, uint8_t disposal, uint8_t blend);
     termage_status Animation_PushFrameCopy(Animation *animation, const termage_frame_view *view,
                                            uint64_t ptsNs, uint64_t durationNs);
+    termage_status Animation_ValidateView(const termage_frame_view *view, size_t *spanBytes);
     termage_status Animation_PushFrameRef(Animation *animation, termage_frame_ref *ownedRef);
     termage_status Animation_SetSource(Animation *animation, const termage_frame_source_ops *ops,
                                        void *userData);
@@ -39467,6 +39522,7 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     size_t cellCount;
     termage_cell *current = session ? context->blockfitCurrentCells : NULL;
     size_t index;
+    size_t nextCell = SIZE_MAX;
     bool haveSgr = false;
     CellColorSpec lastFg = {0};
     CellColorSpec lastBg = {0};
@@ -39514,10 +39570,15 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
                             (uint8_t)(cell->bg >> 8U), (uint8_t)cell->bg, 0U};
         const BlockfitGlyph *candidates;
         (void)Blockfit_GetCandidates(context->blockfitGlyphs, &candidates);
+        if (Context_Protected(context, originCol + (uint32_t)(index % cols),
+                              originRow + (uint32_t)(index / cols)))
+            continue;
         if (session && context->blockfitPreviousValid
             && CellCommon_CellEqual(cell, &context->blockfitPreviousCells[index]))
             continue;
-        if (session)
+        /* Adjacent changed cells form one run. Restart after any gap or wrap. */
+        if ((session || context->embedded) &&
+            (!context->embedded || index != nextCell || index % cols == 0U))
         {
             char move[48];
             int length =
@@ -39550,12 +39611,13 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
             lastBg = bg;
             haveSgr = true;
         }
+        nextCell = index + 1U;
         if (!Blockfit_AppendUtf8(&context->blockfitFrame, candidates[glyphIndex].codepoint))
         {
             status = TERMAGE_STATUS_OUT_OF_MEMORY;
             goto done;
         }
-        if (!session && index + 1U < cellCount && (index + 1U) % cols == 0U)
+        if (!session && !context->embedded && index + 1U < cellCount && (index + 1U) % cols == 0U)
         {
             status = CellCommon_AppendNextRow(&context->blockfitFrame, cols);
             if (status != TERMAGE_STATUS_OK)
@@ -39567,7 +39629,7 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     }
     if (!session)
     {
-        if (!Buffer_AppendCString(&context->blockfitFrame, "\x1b[0m\n"))
+        if (!Buffer_AppendCString(&context->blockfitFrame, context->embedded ? "\x1b[0m" : "\x1b[0m\n"))
         {
             status = TERMAGE_STATUS_OUT_OF_MEMORY;
             goto done;
@@ -39734,7 +39796,9 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
     }
-    status = Blockfit_Encode(context, image, result.cellCols, result.cellRows, 1U, 1U, false);
+    status = Blockfit_Encode(context, image, result.cellCols, result.cellRows,
+                             context->embedded ? context->origin.col + result.cellCol : 1U,
+                             context->embedded ? context->origin.row + result.cellRow : 1U, false);
     if (status == TERMAGE_STATUS_OK && preserveSessionBuffers)
         status = Context_Flush(context);
     if (preserveSessionBuffers)
@@ -40316,6 +40380,8 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
     Composite_OverBg(&scaled, context->backgroundRgba);
     if (context->cellDither == TERMAGE_CELL_DITHER_FS)
         CellCommon_Dither(&scaled, (int)DotCell_Depth(context));
+    uint32_t left = context->rendererSubmitting ? context->rendererTargetCellCol - 1U : context->origin.col;
+    uint32_t top = context->rendererSubmitting ? context->rendererTargetCellRow - 1U : context->origin.row;
     for (uint32_t row = 0U; row < result.cellRows; ++row)
     {
         bool haveSgr = false;
@@ -40328,6 +40394,21 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
             CellColorSpec fg;
             CellColorSpec bg;
             uint32_t codepoint;
+            if (Context_Protected(context, left + col + 1U,
+                                  top + row + 1U))
+            {
+                if (col + 1U < result.cellCols &&
+                    !Context_Protected(context, left + col + 2U,
+                                       top + row + 1U) &&
+                    (!Buffer_AppendCString(&frame, "\x1b[") ||
+                     !Buffer_AppendU32(&frame, left + col + 2U) ||
+                     !Buffer_AppendByte(&frame, 'G')))
+                {
+                    status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                    goto done;
+                }
+                continue;
+            }
             DotCell_EncodeCell(&scaled, col * grid, row * grid, grid,
                                context->cellResolution == TERMAGE_CELL_RESOLUTION_LOW, background,
                                foreground, &codepoint);
@@ -40353,12 +40434,25 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
         }
         if (row + 1U < result.cellRows)
         {
-            status = CellCommon_AppendNextRow(&frame, result.cellCols);
+            if (context->embedded)
+            {
+                if (!Buffer_AppendCString(&frame, "\x1b[") ||
+                    !Buffer_AppendU32(&frame, top + row + 2U) ||
+                    !Buffer_AppendByte(&frame, ';') ||
+                    !Buffer_AppendU32(&frame, left + 1U) ||
+                    !Buffer_AppendByte(&frame, 'H'))
+                {
+                    status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                    goto done;
+                }
+            }
+            else
+                status = CellCommon_AppendNextRow(&frame, result.cellCols);
             if (status != TERMAGE_STATUS_OK)
                 goto done;
         }
     }
-    if (!Buffer_AppendCString(&frame, "\x1b[0m\n"))
+    if (!Buffer_AppendCString(&frame, context->embedded ? "\x1b[0m" : "\x1b[0m\n"))
     {
         status = TERMAGE_STATUS_OUT_OF_MEMORY;
         goto done;
@@ -40839,6 +40933,12 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
             uint32_t start = col;
             size_t index;
 
+            if (Context_Protected(context, context->rendererTargetCellCol + col,
+                                  context->rendererTargetCellRow + row))
+            {
+                col++;
+                continue;
+            }
             if (!dense
                 && CellCommon_CellEqual(
                     &context->halfblockCurrentCells[(size_t)row * context->rendererTargetCellCols
@@ -40854,6 +40954,8 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
             {
                 while (
                     col < context->rendererTargetCellCols
+                    && !Context_Protected(context, context->rendererTargetCellCol + col,
+                                          context->rendererTargetCellRow + row)
                     && !CellCommon_CellEqual(
                         &context
                              ->halfblockCurrentCells[(size_t)row * context->rendererTargetCellCols
@@ -40867,12 +40969,28 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
             }
             else
             {
-                col = context->rendererTargetCellCols;
+                while (col < context->rendererTargetCellCols &&
+                       !Context_Protected(context, context->rendererTargetCellCol + col,
+                                          context->rendererTargetCellRow + row))
+                    col++;
             }
 
-            status = CellCommon_AppendMove(&context->halfblockFrame,
-                                           context->rendererTargetCellRow + row,
-                                           context->rendererTargetCellCol + start);
+            if (context->embedded)
+            {
+                Buffer *frame = &context->halfblockFrame;
+                if (!Buffer_AppendCString(frame, "\x1b[") ||
+                    !Buffer_AppendU32(frame, context->rendererTargetCellRow + row) ||
+                    !Buffer_AppendByte(frame, ';') ||
+                    !Buffer_AppendU32(frame, context->rendererTargetCellCol + start) ||
+                    !Buffer_AppendByte(frame, 'H'))
+                    return TERMAGE_STATUS_OUT_OF_MEMORY;
+            }
+            else
+            {
+                status = CellCommon_AppendMove(&context->halfblockFrame,
+                                               context->rendererTargetCellRow + row,
+                                               context->rendererTargetCellCol + start);
+            }
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -41108,7 +41226,20 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
 
         haveLast = false;
 
-        if (row + 1U < placeOut.cellRows)
+        if (context->embedded)
+        {
+            if (row + 1U < placeOut.cellRows)
+            {
+                status = Halfblock_EmitCUP(context, context->origin.row + row + 2U,
+                                          context->origin.col + 1U);
+                if (status != TERMAGE_STATUS_OK)
+                {
+                    Image_Destroy(sample);
+                    return status;
+                }
+            }
+        }
+        else if (row + 1U < placeOut.cellRows)
         {
             char movement[64];
             int length = snprintf(movement, sizeof movement,
@@ -44377,7 +44508,7 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
             }
 
             if (action == 'T' && withPlace && place != NULL && placement != NULL &&
-                !more)
+                (!more || renderer->context->embedded))
             {
                 char placeKeys[112];
                 int placeLen;
@@ -44403,6 +44534,16 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
                 memcpy(ctrl + ctrlLen, placeKeys, (size_t)placeLen);
                 ctrlLen += (size_t)placeLen;
 
+                if (renderer->context->embedded)
+                {
+                    char offsets[64];
+                    int n = snprintf(offsets, sizeof offsets, ",C=1,X=%u,Y=%u",
+                                     placement->offset_x_px, placement->offset_y_px);
+                    if (n < 0 || (size_t)n >= sizeof offsets || ctrlLen + (size_t)n >= sizeof ctrl)
+                        return TERMAGE_STATUS_ENCODE;
+                    memcpy(ctrl + ctrlLen, offsets, (size_t)n);
+                    ctrlLen += (size_t)n;
+                }
                 if (placement->z_index != 0)
                 {
                     char zKey[32];
@@ -44421,6 +44562,12 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
             }
 
             first = false;
+        }
+        else if (renderer->context->embedded)
+        {
+            /* Continuations carry only the chunk flag and quiet mode. */
+            memcpy(ctrl, more ? "m=1" : "m=0", 3U);
+            ctrlLen = 3U;
         }
         else
         {
@@ -44463,7 +44610,7 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
             }
         }
 
-        if (more)
+        if (more && (!renderer->context->embedded || offset == 0U))
         {
             if (ctrlLen + 4U >= sizeof ctrl)
             {
@@ -44932,7 +45079,7 @@ termage_status KittyGraphicsAnim_DeleteImage(Context *context, uint32_t imageId)
     }
 
     quiet = KittyGraphicsAnim_QuietMode();
-    length = snprintf(control, sizeof control, "a=d,d=i,i=%u,q=%d", imageId,
+    length = snprintf(control, sizeof control, context->embedded ? "a=d,d=I,i=%u,q=%d" : "a=d,d=i,i=%u,q=%d", imageId,
                       quiet);
 
     if (length < 0 || (size_t)length >= sizeof control)
@@ -46376,7 +46523,7 @@ static termage_status Sixel_InitWorkspace(Context *context)
     contentHeight = targetHeight;
     targetWidth = Sixel_BandAlignWidth(context->rendererTargetPixelWidth,
                                        context->rendererTargetPixelHeight, targetHeight);
-    if (context->rendererTargetExactStretch)
+    if (!context->embedded && context->rendererTargetExactStretch)
     {
         uint64_t roundedHeight =
             ((uint64_t)context->rendererTargetPixelHeight + k_sixelBandRows - 1U) / k_sixelBandRows
@@ -46452,7 +46599,7 @@ termage_status Sixel_PrepareSession(Context *context)
     context->sixelCursorValid = false;
     context->sixelCursorRow = 0u;
     context->sixelCursorCol = 0u;
-    context->sixelGridRows = Sixel_QueryGridRows(context);
+    context->sixelGridRows = context->embedded ? 0U : Sixel_QueryGridRows(context);
     context->sixelCompensationApplied = false;
 
     /* The query is deliberately performed once, before the session's cursor
@@ -46792,7 +46939,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     rasterW = Sixel_BandAlignWidth(placeOut.outWpx, placeOut.outHpx, rasterH);
     contentH = rasterH;
 
-    if (placement->cols != 0U && placement->rows != 0U && placement->preserve_aspect == 0)
+    if (!context->embedded && placement->cols != 0U && placement->rows != 0U && placement->preserve_aspect == 0)
     {
         uint64_t roundedH =
             ((uint64_t)placeOut.outHpx + k_sixelBandRows - 1U) / k_sixelBandRows * k_sixelBandRows;
@@ -46898,7 +47045,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
                 haveCursor = context->sixelCursorValid;
             }
         }
-        else if (Sixel_IsScroller())
+        else if (!context->embedded && Sixel_IsScroller())
         {
             gridRows = Sixel_QueryGridRows(context);
             haveCursor = gridRows > 0u && Sixel_QueryCursor(context, &cursorRow, &cursorCol);
@@ -54629,6 +54776,10 @@ uint32_t Context_KittyGraphics_AllocateId(Context *context)
         return 0U;
     }
 
+    if (context->idOwner != NULL)
+    {
+        context = context->idOwner;
+    }
     if (context->nextKittyGraphicsId == 0U)
     {
         context->nextKittyGraphicsId = 1U;
@@ -55015,6 +55166,7 @@ void Context_Deinit(Context *context)
     context->svgRuntime = NULL;
 
     Buffer_Destroy(&context->emitBuffer);
+    Buffer_Destroy(&context->embeddedPacket);
     Buffer_Destroy(&context->writerWrappedPending);
     Buffer_Destroy(&context->probePassthrough);
     context->backend = NULL;
@@ -55054,6 +55206,12 @@ void Context_ApplyBackendCapabilities(Context *context)
     }
 
     context->capabilities = context->backend->capabilities;
+    if (context->idOwner != NULL)
+    {
+        context->capabilities = context->idOwner->capabilities;
+        context->capabilities.kittyGraphicsAnimation = false;
+        return;
+    }
 
     /* Terminal pacing needs a verified animation probe. A Kitty env name or a
      * successful still-image (a=q) reply is not enough. When no Kitty probe
@@ -57768,8 +57926,8 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     renderer->targetCellRows = result.cellRows;
     renderer->context->rendererTargetPixelWidth = result.outWpx;
     renderer->context->rendererTargetPixelHeight = result.outHpx;
-    renderer->context->rendererTargetCellCol = result.cellCol;
-    renderer->context->rendererTargetCellRow = result.cellRow;
+    renderer->context->rendererTargetCellCol = result.cellCol + renderer->context->origin.col;
+    renderer->context->rendererTargetCellRow = result.cellRow + renderer->context->origin.row;
     renderer->context->rendererTargetCellCols = result.cellCols;
     renderer->context->rendererTargetCellRows = result.cellRows;
     renderer->context->rendererTargetValid = true;
@@ -57790,6 +57948,11 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
+    if (animation->context->rendererSessionActive &&
+        (animation->renderer == NULL || !animation->renderer->prepared))
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
     if (animation->renderer != NULL)
     {
         AnimationRenderer_Destroy(animation);
@@ -57890,9 +58053,8 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
         return status;
     }
 
-    /* DEC save/restore is the session's origin identity. It captures the
-     * caller's current cursor without an input query and never addresses
-     * outside the session-owned region. */
+    /* Standalone sessions remember the initial cursor. Embedded sessions
+     * anchor each writer packet independently, including Kitty fast paths. */
     status = Writer_EmitCursorSave(renderer->context);
 
     if (status == TERMAGE_STATUS_OK)
@@ -58221,7 +58383,7 @@ static termage_status Stream_ValidateColor(const termage_color_info *color)
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Stream_ValidateView(const termage_frame_view *view,
+termage_status Animation_ValidateView(const termage_frame_view *view,
                                            size_t *spanBytes)
 {
     uint64_t pixels;
@@ -58389,7 +58551,7 @@ static termage_status Stream_ValidateRef(const termage_frame_ref *ownedRef,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    return Stream_ValidateView(&ownedRef->view, spanBytes);
+    return Animation_ValidateView(&ownedRef->view, spanBytes);
 }
 
 static termage_status Stream_EnsureQueue(Animation *animation)
@@ -58758,7 +58920,7 @@ termage_status Animation_PushFrameCopy(Animation *animation,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Stream_ValidateView(view, &spanBytes);
+    status = Animation_ValidateView(view, &spanBytes);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -59663,6 +59825,20 @@ void termage_image_destroy(termage_image *image)
     Image_Destroy((Image *)image);
 }
 
+termage_status termage_set_origin(termage_context *context, const termage_origin *origin)
+{
+    Context *ctx = (Context *)context;
+    if (ctx == NULL || ctx->rendererSessionActive || ctx->emitBuffer.count != 0U ||
+        ctx->writerWrappedPending.count != 0U ||
+        (origin != NULL && (origin->col > INT32_MAX || origin->row > INT32_MAX)))
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+    ctx->embedded = origin != NULL;
+    ctx->origin = origin != NULL ? *origin : (termage_origin){0};
+    return TERMAGE_STATUS_OK;
+}
+
 termage_status termage_draw(termage_context *context,
                             const termage_image *image,
                             const termage_placement *placement)
@@ -59937,6 +60113,256 @@ termage_status termage_animation_stop(termage_animation *animation)
     return Animation_Stop((Animation *)animation);
 }
 
+/* A surface shares the parent's sink and Kitty ID sequence, never its
+ * encoder scratch, previous cell grid, cursor or animation state. */
+struct termage_surface
+{
+    Context *ctx;
+    termage_placement placement;
+    termage_animation *stream;
+    uint32_t width, height;
+    uint64_t step, frames;
+    bool visible;
+};
+
+termage_status termage_surface_protect(termage_surface *s, uint32_t col, uint32_t row,
+                                        uint32_t cols, uint32_t rows)
+{
+    Context *ctx;
+    if (s == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    ctx = s->ctx;
+    if (ctx->protocol != TERMAGE_PROTOCOL_BLOCKFIT && ctx->protocol != TERMAGE_PROTOCOL_HALFBLOCK &&
+        ctx->protocol != TERMAGE_PROTOCOL_DOT_CELL)
+        return TERMAGE_STATUS_UNSUPPORTED;
+    ctx->popupCol = col;
+    ctx->popupRow = row;
+    ctx->popupCols = cols;
+    ctx->popupRows = rows;
+    ctx->halfblockPreviousValid = false;
+    ctx->blockfitPreviousValid = false;
+    return TERMAGE_STATUS_OK;
+}
+
+static termage_status Surface_Erase(termage_surface *s)
+{
+    Context *ctx = s->ctx;
+    uint32_t first = ctx->origin.col + 1U;
+    uint32_t end = first + s->placement.cols;
+    if (ctx->popupCols == 0U || ctx->popupRows == 0U)
+        return termage_clear_region((termage_context *)ctx, first, ctx->origin.row + 1U,
+                                    s->placement.cols, s->placement.rows);
+    for (uint32_t i = 0U; i < s->placement.rows; ++i)
+    {
+        uint32_t row = ctx->origin.row + i + 1U;
+        uint32_t col = first;
+        while (col < end)
+        {
+            uint32_t start = col;
+            while (col < end && !Context_Protected(ctx, col, row))
+                col++;
+            if (col > start)
+            {
+                termage_status status = termage_clear_region((termage_context *)ctx, start, row,
+                                                             col - start, 1U);
+                if (status != TERMAGE_STATUS_OK)
+                    return status;
+            }
+            while (col < end && Context_Protected(ctx, col, row))
+                col++;
+        }
+    }
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_clear(termage_surface *s)
+{
+    termage_status status = TERMAGE_STATUS_OK;
+    if (s == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (s->stream != NULL)
+    {
+        status = termage_animation_stop(s->stream);
+        termage_animation_destroy(s->stream);
+        s->stream = NULL;
+        s->step = 0U;
+    }
+    /* Kitty stop deletes only this renderer's IDs. Never erase text behind it. */
+    if (s->visible && s->ctx->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+    {
+        termage_status clear = Surface_Erase(s);
+        if (clear == TERMAGE_STATUS_OK)
+            clear = Writer_FlushSession(s->ctx);
+        if (status == TERMAGE_STATUS_OK)
+            status = clear;
+    }
+    if (status == TERMAGE_STATUS_OK)
+        s->visible = false;
+    return status;
+}
+
+termage_status termage_surface_configure(termage_surface *s, const termage_origin *o,
+                                         const termage_placement *p)
+{
+    termage_status status;
+    if (s == NULL || o == NULL || p == NULL || p->cols == 0U || p->rows == 0U
+        || (uint64_t)o->col + p->cols > INT32_MAX || (uint64_t)o->row + p->rows > INT32_MAX
+        || (uint64_t)p->cols * p->rows > TERMAGE_MAX_IMAGE_PIXELS || p->halign < -1 || p->halign > 1
+        || p->valign < -1 || p->valign > 1)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    status = termage_surface_clear(s);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    s->placement = *p;
+    return termage_set_origin((termage_context *)s->ctx, o);
+}
+
+termage_status termage_surface_create(termage_context *parent, const termage_origin *o,
+                                      const termage_placement *p, termage_surface **out)
+{
+    Context *src = (Context *)parent;
+    termage_context *child = NULL;
+    termage_surface *s;
+    Context *ctx;
+    termage_config cfg = {0};
+    termage_status status;
+    if (out == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    *out = NULL;
+    if (src == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    status = Context_ResolveBackend(src);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    cfg.write_fd = src->writeFd;
+    cfg.write_fn = src->writeFn;
+    cfg.write_user_data = src->writeUserData;
+    cfg.protocol_override = (int)src->protocol;
+    cfg.color_depth_hint = src->colorDepthHint;
+    cfg.background_rgba = src->backgroundRgba;
+    cfg.sixel_dither = src->sixelDither;
+    cfg.cell_resolution = src->cellResolution;
+    cfg.cell_dither = src->cellDither;
+    cfg.blockfit_grid = src->blockfitGrid;
+    cfg.blockfit_glyphs = src->blockfitGlyphs;
+    status = termage_context_create(&child, &cfg);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    ctx = (Context *)child;
+    ctx->idOwner = src;
+    ctx->metrics = src->metrics;
+    ctx->metricsExact = src->metricsExact;
+    ctx->windowPixelWidth = src->windowPixelWidth;
+    ctx->windowPixelHeight = src->windowPixelHeight;
+    ctx->windowGridCols = src->windowGridCols;
+    ctx->windowGridRows = src->windowGridRows;
+    ctx->windowGeometryExact = src->windowGeometryExact;
+    ctx->tmuxWrap = src->tmuxWrap;
+    ctx->capabilities = src->capabilities;
+    /* A caller-paced surface replaces complete roots, even on terminals
+     * that can independently play finite animations. */
+    ctx->capabilities.kittyGraphicsAnimation = false;
+    s = calloc(1U, sizeof *s);
+    if (s == NULL)
+    {
+        termage_context_destroy(child);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    s->ctx = ctx;
+    status = termage_surface_configure(s, o, p);
+    if (status != TERMAGE_STATUS_OK)
+    {
+        (void)termage_surface_destroy(s);
+        return status;
+    }
+    *out = s;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_present(termage_surface *s, const termage_frame_view *view)
+{
+    termage_frame_ref ref = TERMAGE_FRAME_REF_INIT;
+    termage_status status;
+    size_t span;
+    if (s == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    /* A malformed size change must not tear down the displayed picture. */
+    status = Animation_ValidateView(view, &span);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    if (s->stream != NULL && (view->width != s->width || view->height != s->height))
+    {
+        status = termage_surface_clear(s);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
+    }
+    if (s->stream == NULL)
+    {
+        status = termage_animation_create((termage_context *)s->ctx, &s->stream);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
+        s->width = view->width;
+        s->height = view->height;
+    }
+    /* One logical millisecond per submission. No wall clock, sleeps, or
+     * pending frame after return. Reuse the prepared streaming backends. */
+    ref.view = *view;
+    ref.view.pts_ns = s->step * 1000000ULL;
+    ref.view.duration_ns = 1000000ULL;
+    status = termage_animation_push_frame_ref(s->stream, &ref);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    s->visible = true;
+    status = s->step == 0U ? termage_animation_play(s->stream, &s->placement, 0U, NULL)
+                           : termage_animation_tick(s->stream, s->step, NULL);
+    if (status != TERMAGE_STATUS_OK || ((Animation *)s->stream)->streamQueueCount != 0U
+        || ((Animation *)s->stream)->streamCurrent != NULL)
+    {
+        (void)termage_surface_clear(s);
+        return status == TERMAGE_STATUS_OK ? TERMAGE_STATUS_IO : status;
+    }
+    s->step++;
+    s->frames++;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_draw(termage_surface *s, const termage_image *image)
+{
+    const Image *img = (const Image *)image;
+    termage_frame_view view = TERMAGE_FRAME_VIEW_INIT;
+    if (img == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    view.planes[0] = img->pixels;
+    view.width = img->width;
+    view.height = img->height;
+    view.strides[0] = (ptrdiff_t)img->stride;
+    view.plane_count = 1U;
+    view.format = TERMAGE_PIXFMT_RGBA32;
+    return termage_surface_present(s, &view);
+}
+
+termage_status termage_surface_get_stats(const termage_surface *s, termage_surface_stats *out)
+{
+    if (s == NULL || out == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    out->frames = s->frames;
+    out->bytes_written = s->ctx->writerBytesWritten;
+    out->write_ns = s->ctx->writerWriteDurationNs;
+    out->packets = s->ctx->writerPacketCount;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_destroy(termage_surface *s)
+{
+    termage_status status;
+    if (s == NULL)
+        return TERMAGE_STATUS_OK;
+    status = termage_surface_clear(s);
+    termage_context_destroy((termage_context *)s->ctx);
+    free(s);
+    return status;
+}
+
 /* ---- src/core/writer.c ---- */
 #if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
     !defined(_DEFAULT_SOURCE)
@@ -60082,31 +60508,41 @@ termage_status Writer_Flush(Context *context)
 
     /* Multiplexer framing is a writer concern, outside every encoder and
      * therefore outside packet boundaries visible to a callback. */
+    if (context->embedded)
+    {
+        /* The original payload remains intact on callback failure. Reuse
+         * the framing buffer across submissions, except on partial fd writes. */
+        const termage_origin *o = &context->origin;
+        uint32_t row = context->rendererTargetValid ? context->rendererTargetCellRow : o->row + 1U;
+        uint32_t col = context->rendererTargetValid ? context->rendererTargetCellCol : o->col + 1U;
+        Buffer *packet = &context->embeddedPacket;
+        Buffer_Clear(packet);
+        if (!Buffer_SetLimit(packet, TERMAGE_WRITER_MAX_PACKET_BYTES) ||
+            (o->synchronized_output && !Buffer_AppendCString(packet, "\x1b[?2026h")) ||
+            (o->preserve_cursor && !Buffer_AppendCString(packet, "\x1b" "7")) ||
+            !Buffer_AppendCString(packet, "\x1b[") ||
+            !Buffer_AppendU32(packet, row) || !Buffer_AppendByte(packet, ';') ||
+            !Buffer_AppendU32(packet, col) || !Buffer_AppendByte(packet, 'H') ||
+            !Buffer_Append(packet, data, remaining) ||
+            (o->preserve_cursor && !Buffer_AppendCString(packet, "\x1b" "8")) ||
+            (o->synchronized_output && !Buffer_AppendCString(packet, "\x1b[?2026l")))
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        data = packet->data;
+        remaining = packet->count;
+    }
     if (context->tmuxWrap)
     {
-        if (!Buffer_InitLimited(&wrappedBuffer, context->emitBuffer.count,
-                                TERMAGE_WRITER_MAX_PACKET_BYTES))
-        {
+        const Buffer *payload = context->embedded ? &context->embeddedPacket : &context->emitBuffer;
+        if (!Buffer_InitLimited(&wrappedBuffer, remaining, TERMAGE_WRITER_MAX_PACKET_BYTES))
             return TERMAGE_STATUS_OUT_OF_MEMORY;
-        }
-
-        status = Tmux_Wrap(&wrappedBuffer, &context->emitBuffer);
-
+        status = Tmux_Wrap(&wrappedBuffer, payload);
         if (status != TERMAGE_STATUS_OK)
         {
             Buffer_Destroy(&wrappedBuffer);
             return status;
         }
-
         data = wrappedBuffer.data;
         remaining = wrappedBuffer.count;
-
-        if (remaining > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
-        {
-            Buffer_Destroy(&wrappedBuffer);
-            return TERMAGE_STATUS_IO;
-        }
-
         hasWrappedBuffer = true;
     }
 
@@ -60160,8 +60596,13 @@ termage_status Writer_Flush(Context *context)
         {
             Buffer_Clear(&context->emitBuffer);
         }
-        else if (hasWrappedBuffer && remaining > 0U)
+        else if ((hasWrappedBuffer || context->embedded) && remaining > 0U)
         {
+            if (!hasWrappedBuffer)
+            {
+                wrappedBuffer = context->embeddedPacket;
+                memset(&context->embeddedPacket, 0, sizeof context->embeddedPacket);
+            }
             memmove(wrappedBuffer.data, wrappedBuffer.data + offset, remaining);
             wrappedBuffer.count = remaining;
             Buffer_Destroy(&context->writerWrappedPending);
@@ -60258,6 +60699,10 @@ termage_status Writer_EmitCursorSave(Context *context)
 {
     static const char sequence[] = "\x1b" "7";
 
+    if (context->embedded)
+    {
+        return TERMAGE_STATUS_OK;
+    }
     return Context_Emit(context, sequence, sizeof sequence - 1U);
 }
 
@@ -60265,6 +60710,10 @@ termage_status Writer_EmitCursorRestore(Context *context)
 {
     static const char sequence[] = "\x1b" "8";
 
+    if (context->embedded)
+    {
+        return TERMAGE_STATUS_OK;
+    }
     return Context_Emit(context, sequence, sizeof sequence - 1U);
 }
 
@@ -60281,7 +60730,7 @@ termage_status Writer_BeginSynchronized(Context *context)
     /* No current backend fixture proves this mode, so the capability record
      * keeps it disabled by default. The wrapper is ready for a fixture-backed
      * capability without changing one-shot output. */
-    if (!context->capabilities.synchronizedOutput)
+    if (context->embedded || !context->capabilities.synchronizedOutput)
     {
         return TERMAGE_STATUS_OK;
     }

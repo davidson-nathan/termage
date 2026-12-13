@@ -32,7 +32,7 @@ var (
 	// or Animation.
 	ErrClosed = errors.New("termage: closed")
 	// ErrAnimationLive is returned when a Context is closed before its bound
-	// animations have been closed. The C ABI requires animations to be
+	// animations and surfaces have been closed. The C ABI requires animations to be
 	// destroyed before their context.
 	ErrAnimationLive = errors.New("termage: animation still live")
 )

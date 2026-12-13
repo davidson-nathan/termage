@@ -791,7 +791,7 @@ static termage_status Sixel_InitWorkspace(Context *context)
     contentHeight = targetHeight;
     targetWidth = Sixel_BandAlignWidth(context->rendererTargetPixelWidth,
                                        context->rendererTargetPixelHeight, targetHeight);
-    if (context->rendererTargetExactStretch)
+    if (!context->embedded && context->rendererTargetExactStretch)
     {
         uint64_t roundedHeight =
             ((uint64_t)context->rendererTargetPixelHeight + k_sixelBandRows - 1U) / k_sixelBandRows
@@ -867,7 +867,7 @@ termage_status Sixel_PrepareSession(Context *context)
     context->sixelCursorValid = false;
     context->sixelCursorRow = 0u;
     context->sixelCursorCol = 0u;
-    context->sixelGridRows = Sixel_QueryGridRows(context);
+    context->sixelGridRows = context->embedded ? 0U : Sixel_QueryGridRows(context);
     context->sixelCompensationApplied = false;
 
     /* The query is deliberately performed once, before the session's cursor
@@ -1207,7 +1207,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     rasterW = Sixel_BandAlignWidth(placeOut.outWpx, placeOut.outHpx, rasterH);
     contentH = rasterH;
 
-    if (placement->cols != 0U && placement->rows != 0U && placement->preserve_aspect == 0)
+    if (!context->embedded && placement->cols != 0U && placement->rows != 0U && placement->preserve_aspect == 0)
     {
         uint64_t roundedH =
             ((uint64_t)placeOut.outHpx + k_sixelBandRows - 1U) / k_sixelBandRows * k_sixelBandRows;
@@ -1313,7 +1313,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
                 haveCursor = context->sixelCursorValid;
             }
         }
-        else if (Sixel_IsScroller())
+        else if (!context->embedded && Sixel_IsScroller())
         {
             gridRows = Sixel_QueryGridRows(context);
             haveCursor = gridRows > 0u && Sixel_QueryCursor(context, &cursorRow, &cursorCol);

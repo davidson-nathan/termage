@@ -250,8 +250,8 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     renderer->targetCellRows = result.cellRows;
     renderer->context->rendererTargetPixelWidth = result.outWpx;
     renderer->context->rendererTargetPixelHeight = result.outHpx;
-    renderer->context->rendererTargetCellCol = result.cellCol;
-    renderer->context->rendererTargetCellRow = result.cellRow;
+    renderer->context->rendererTargetCellCol = result.cellCol + renderer->context->origin.col;
+    renderer->context->rendererTargetCellRow = result.cellRow + renderer->context->origin.row;
     renderer->context->rendererTargetCellCols = result.cellCols;
     renderer->context->rendererTargetCellRows = result.cellRows;
     renderer->context->rendererTargetValid = true;
@@ -272,6 +272,11 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
+    if (animation->context->rendererSessionActive &&
+        (animation->renderer == NULL || !animation->renderer->prepared))
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
     if (animation->renderer != NULL)
     {
         AnimationRenderer_Destroy(animation);
@@ -372,9 +377,8 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
         return status;
     }
 
-    /* DEC save/restore is the session's origin identity. It captures the
-     * caller's current cursor without an input query and never addresses
-     * outside the session-owned region. */
+    /* Standalone sessions remember the initial cursor. Embedded sessions
+     * anchor each writer packet independently, including Kitty fast paths. */
     status = Writer_EmitCursorSave(renderer->context);
 
     if (status == TERMAGE_STATUS_OK)

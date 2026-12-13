@@ -339,6 +339,48 @@ extern "C"
                                           uint32_t *height);
     void termage_image_destroy(termage_image *image);
 
+    /* Embedded output uses zero-based cell coordinates. Each flush starts at
+     * this origin. Pass NULL to resume cursor-relative output. Change only
+     * between sessions with all output flushed. Serialize access to a context. */
+    typedef struct termage_origin
+    {
+        uint32_t col;
+        uint32_t row;
+        int preserve_cursor; /* save/restore within one packet only */
+        int synchronized_output; /* caller has verified DEC mode 2026 */
+    } termage_origin;
+
+    termage_status termage_set_origin(termage_context *context, const termage_origin *origin);
+
+    /* Surface coordinates are zero-based. The parent and its output callback
+     * must outlive all surfaces. Serialize calls sharing a parent. Each surface
+     * owns a non-overlapping rectangle and an independent renderer. */
+    typedef struct termage_surface termage_surface;
+    typedef struct termage_surface_stats
+    {
+        uint64_t frames;
+        uint64_t bytes_written;
+        uint64_t write_ns;
+        uint64_t packets;
+    } termage_surface_stats;
+
+    termage_status termage_surface_create(termage_context *parent, const termage_origin *origin,
+                                          const termage_placement *placement, termage_surface **out);
+    /* Synchronous presentation borrows pixels only during the call. The host
+     * chooses presentation times. Frame PTS and duration are ignored. */
+    termage_status termage_surface_present(termage_surface *surface, const termage_frame_view *view);
+    termage_status termage_surface_draw(termage_surface *surface, const termage_image *image);
+    termage_status termage_surface_configure(termage_surface *surface, const termage_origin *origin,
+                                             const termage_placement *placement);
+    /* Protect one absolute, zero-based popup on cell protocols. A zero size
+     * releases it. The next submission repaints exposed cells. */
+    termage_status termage_surface_protect(termage_surface *surface, uint32_t col, uint32_t row,
+                                           uint32_t cols, uint32_t rows);
+    termage_status termage_surface_clear(termage_surface *surface);
+    termage_status termage_surface_get_stats(const termage_surface *surface, termage_surface_stats *out);
+    /* Clears the owned output and releases resources even on output failure. */
+    termage_status termage_surface_destroy(termage_surface *surface);
+
     /* Drawing. placement may be NULL for defaults (natural size, aspect
      * preserved, centered). The terminal must be detected; otherwise
      * TERMAGE_STATUS_UNSUPPORTED. termage_flush pushes buffered output to the

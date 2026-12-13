@@ -64,7 +64,7 @@ static termage_status Stream_ValidateColor(const termage_color_info *color)
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Stream_ValidateView(const termage_frame_view *view,
+termage_status Animation_ValidateView(const termage_frame_view *view,
                                            size_t *spanBytes)
 {
     uint64_t pixels;
@@ -232,7 +232,7 @@ static termage_status Stream_ValidateRef(const termage_frame_ref *ownedRef,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    return Stream_ValidateView(&ownedRef->view, spanBytes);
+    return Animation_ValidateView(&ownedRef->view, spanBytes);
 }
 
 static termage_status Stream_EnsureQueue(Animation *animation)
@@ -601,7 +601,7 @@ termage_status Animation_PushFrameCopy(Animation *animation,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Stream_ValidateView(view, &spanBytes);
+    status = Animation_ValidateView(view, &spanBytes);
 
     if (status != TERMAGE_STATUS_OK)
     {

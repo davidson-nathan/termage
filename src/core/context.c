@@ -87,6 +87,10 @@ uint32_t Context_KittyGraphics_AllocateId(Context *context)
         return 0U;
     }
 
+    if (context->idOwner != NULL)
+    {
+        context = context->idOwner;
+    }
     if (context->nextKittyGraphicsId == 0U)
     {
         context->nextKittyGraphicsId = 1U;
@@ -473,6 +477,7 @@ void Context_Deinit(Context *context)
     context->svgRuntime = NULL;
 
     Buffer_Destroy(&context->emitBuffer);
+    Buffer_Destroy(&context->embeddedPacket);
     Buffer_Destroy(&context->writerWrappedPending);
     Buffer_Destroy(&context->probePassthrough);
     context->backend = NULL;
@@ -512,6 +517,12 @@ void Context_ApplyBackendCapabilities(Context *context)
     }
 
     context->capabilities = context->backend->capabilities;
+    if (context->idOwner != NULL)
+    {
+        context->capabilities = context->idOwner->capabilities;
+        context->capabilities.kittyGraphicsAnimation = false;
+        return;
+    }
 
     /* Terminal pacing needs a verified animation probe. A Kitty env name or a
      * successful still-image (a=q) reply is not enough. When no Kitty probe

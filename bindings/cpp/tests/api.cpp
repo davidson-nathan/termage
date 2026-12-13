@@ -499,6 +499,40 @@ void TestWriteCallbackCapture()
     CHECK(capture.data.size() > 0);
 }
 
+void TestSurfacePresentation()
+{
+    Capture capture;
+    termage::Config config = MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
+    auto ctxResult = termage::Context::Create(config);
+    CHECK(ctxResult.Ok());
+    termage::Context context = std::move(ctxResult).Value();
+
+    termage::SurfaceOptions options;
+    options.origin.col = 2;
+    options.origin.row = 1;
+    options.origin.preserveCursor = true;
+    options.placement.Cols(2).Rows(1);
+    auto surfaceResult = context.CreateSurface(options);
+    CHECK(surfaceResult.Ok());
+    termage::Surface surface = std::move(surfaceResult).Value();
+
+    const uint8_t pixels[4] = {255, 0, 0, 255};
+    termage_frame_view frame = TERMAGE_FRAME_VIEW_INIT;
+    frame.planes[0] = pixels;
+    frame.strides[0] = 4;
+    frame.width = 1;
+    frame.height = 1;
+    frame.plane_count = 1;
+    frame.format = TERMAGE_PIXFMT_RGBA32;
+    CHECK(surface.Present(frame) == termage::Status::Ok);
+    auto stats = surface.GetStats();
+    CHECK(stats.Ok());
+    CHECK(stats.Value().frames == 1U);
+    CHECK(surface.Clear() == termage::Status::Ok);
+    CHECK(surface.Close() == termage::Status::Ok);
+    CHECK(!capture.data.empty());
+}
+
 } // namespace
 
 int main()
@@ -518,6 +552,7 @@ int main()
     TestAnimation();
     TestClearAndFlush();
     TestWriteCallbackCapture();
+    TestSurfacePresentation();
 
     if (g_failures != 0)
     {

@@ -37,6 +37,14 @@ The bundled Rust crates use a child path for `termage-sys`, set
 compiler is required. Use the Git dependency or a local path to obtain the
 crate.
 
-Animation values borrow their creating `Context` in the safe API, which makes
-the required destroy-before-context ordering explicit. The raw crate mirrors
-every function in `include/termage.h` for advanced FFI use.
+Animation and surface values borrow their creating `Context` in the safe API,
+which makes the required destroy-before-context ordering explicit. The raw
+crate mirrors every function in `include/termage.h` for advanced FFI use.
+
+`Context::new_surface` creates a caller-paced renderer for a reserved terminal
+rectangle. Rust borrows the parent context until the surface is dropped. Use
+`Surface::present_rgba` for decoded frames or `Surface::draw` for
+an existing image; `Origin`, `SurfaceOptions`, and `SurfaceStats` are exported
+from the crate root. Calls sharing a terminal writer should be serialized.
+See the [embedding guide](../../docs/embedding.md#embedded-images-video-and-animations)
+for placement, compositor and cleanup guidance.

@@ -13,6 +13,7 @@ use crate::error::{check, Result};
 use crate::image::Image;
 use crate::placement::Placement;
 use crate::protocol::Protocol;
+use crate::surface::{Origin, Surface, SurfaceOptions};
 
 /// Cell and grid metrics reported by the terminal (after detection).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -174,6 +175,29 @@ impl Context {
         })
     }
 
+    /// Anchor standalone draws and animations at a zero-based cell position.
+    /// Pass `None` to restore cursor-relative output. Flush pending output and
+    /// stop animations before changing the origin.
+    pub fn set_origin(&self, origin: Option<Origin>) -> Result<()> {
+        let raw = origin.map(Origin::to_raw);
+        let origin_ptr = raw.as_ref().map_or(ptr::null(), |v| v as *const _);
+        check(unsafe { sys::termage_set_origin(self.raw, origin_ptr) })
+    }
+
+    /// Create an independent renderer over a reserved terminal rectangle.
+    /// The borrow keeps the parent context alive until the surface is dropped.
+    /// Calls sharing the context should still be serialized.
+    pub fn new_surface(&self, options: SurfaceOptions) -> Result<Surface<'_>> {
+        let origin = options.origin.to_raw();
+        let placement = options.placement.to_raw();
+        let mut raw = ptr::null_mut();
+        check(unsafe { sys::termage_surface_create(self.raw, &origin, &placement, &mut raw) })?;
+        if raw.is_null() {
+            return Err(crate::Error::from_status(crate::Status::OutOfMemory));
+        }
+        Ok(unsafe { Surface::from_raw(raw) })
+    }
+
     /// Sniffing loader: detect format from magic bytes.
     pub fn load(&mut self, data: &[u8]) -> Result<Image> {
         self.load_with(|ctx, out| unsafe {
@@ -276,15 +300,15 @@ impl Context {
 
     /// Create an empty animation bound to this context.
     ///
-    /// The returned lifetime keeps this context alive and exclusively borrowed
-    /// until the animation is dropped, matching the C ABI requirement that an
-    /// animation be destroyed before its context.
-    pub fn create_animation(&mut self) -> Result<Animation<'_>> {
+    /// The returned lifetime keeps this context alive and prevents mutable
+    /// access until the animation is dropped, matching the C ABI requirement
+    /// that an animation be destroyed before its context.
+    pub fn create_animation(&self) -> Result<Animation<'_>> {
         self.load_animation_with(|ctx, out| unsafe { sys::termage_animation_create(ctx, out) })
     }
 
     /// Load a GIF animation bound to this context.
-    pub fn load_gif_animation(&mut self, data: &[u8]) -> Result<Animation<'_>> {
+    pub fn load_gif_animation(&self, data: &[u8]) -> Result<Animation<'_>> {
         self.load_animation_with(|ctx, out| unsafe {
             sys::termage_animation_load_gif(ctx, data.as_ptr().cast::<c_void>(), data.len(), out)
         })
@@ -296,7 +320,7 @@ impl Context {
     }
 
     /// Load an animated WebP bound to this context.
-    pub fn load_webp_animation(&mut self, data: &[u8]) -> Result<Animation<'_>> {
+    pub fn load_webp_animation(&self, data: &[u8]) -> Result<Animation<'_>> {
         self.load_animation_with(|ctx, out| unsafe {
             sys::termage_animation_load_webp(ctx, data.as_ptr().cast::<c_void>(), data.len(), out)
         })
@@ -326,7 +350,7 @@ impl Context {
         Ok(unsafe { Image::from_raw(image) })
     }
 
-    fn load_animation_with<'ctx, F>(&'ctx mut self, f: F) -> Result<Animation<'ctx>>
+    fn load_animation_with<'ctx, F>(&'ctx self, f: F) -> Result<Animation<'ctx>>
     where
         F: FnOnce(
             *mut sys::termage_context,

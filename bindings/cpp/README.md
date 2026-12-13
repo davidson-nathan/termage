@@ -1,8 +1,9 @@
 # termage C++20 binding
 
 The C++ binding is a header-only RAII layer over the frozen C ABI. It uses
-move-only `Context`, `Image`, and `Animation` handles plus status-bearing
-`Result<T>` values; no C++ exception is allowed to cross the C boundary.
+move-only `Context`, `Image`, `Animation`, and `Surface` handles plus
+status-bearing `Result<T>` values; no C++ exception is allowed to cross the C
+boundary.
 
 Public consumers include the umbrella entry point:
 
@@ -45,3 +46,12 @@ animations and destroys them before the C context during normal scope teardown;
 an explicitly released raw handle remains the caller's responsibility and must
 be destroyed before its context. Images are independent caller-owned handles and
 may outlive their context, but drawing requires a live context.
+
+`Context::CreateSurface` creates a caller-paced renderer for a reserved terminal
+rectangle. The context tracks its surfaces and closes them before destroying the
+native context. Use `Surface::Present` for a `termage_frame_view` or
+`Surface::Draw` for an existing image. `SurfaceOptions` combines an `Origin`
+with a `Placement`; `SurfaceStats` reports submission and writer totals. Calls
+sharing a terminal writer should be serialized.
+See the [embedding guide](../../docs/embedding.md#embedded-images-video-and-animations)
+for placement, compositor and cleanup guidance.

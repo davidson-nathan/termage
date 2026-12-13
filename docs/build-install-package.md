@@ -14,7 +14,7 @@ compiler. The commands below install under `~/.local` with the bundled JPEG
 and WebP codecs.
 
 ```sh
-version=0.1.0
+version=0.2.0
 archive="termage-$version-source.tar.gz"
 release="https://github.com/nathansandev/termage/releases/download/v$version"
 curl -fLO "$release/$archive" &&
@@ -123,9 +123,9 @@ top-level directory.
 
 ## Publish a GitHub release
 
-Push a release tag such as `v0.1.0` to start the **release** workflow.
+Push a release tag such as `v0.2.0` to start the **release** workflow.
 It builds and verifies the archives, runs the bundle consumer tests, and
 publishes the GitHub release with all three archives and their SHA-256 sidecars.
 
 For a Go module release, also push the matching subdirectory tag, such as
-`bindings/go/v0.1.0`, on the same commit.
+`bindings/go/v0.2.0`, on the same commit.

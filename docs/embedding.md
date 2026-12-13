@@ -7,6 +7,162 @@ terminal I/O, the event loop, and terminal state. Use
 reads terminal input. See the [animation host loop](#animation-host-loop) for
 scheduling frames.
 
+## Embedded images, video and animations
+
+Use a **surface** when your application reserves a rectangular area of the
+terminal. Termage uses a separate encoder and image IDs for each surface.
+Other UI writes may move the cursor between frames. Each output packet
+positions itself again. Keep the host's text renderer out of the reserved
+cells and serialize all calls that share a context or output sink.
+
+Choose the playback interface by who owns the clock.
+
+| Use case | C | C++ | Rust | Go |
+| --- | --- | --- | --- | --- |
+| Album art or preview | `termage_surface_draw` | `Surface::Draw` | `Surface::draw` | `surface.Draw(img)` |
+| Frames paced by an audio or video player | `termage_surface_present` | `Surface::Present` | `Surface::present` | `Surface.Present` |
+| Decoded finite animation with a surface helper | — | Pace `Surface::Present` yourself | Pace `Surface::present` yourself | `surface.Play` |
+| Existing event-loop animation | Set origin, then use `termage_animation_play` | `SetOrigin`, then `Animation::Play` | `set_origin`, then `Animation::play` | `SetOrigin`, then `Animation.Play` |
+
+### C example
+
+This helper creates a surface on a detected or protocol-pinned context.
+Keep the surface between calls to your decoder.
+
+```c
+#include <termage.h>
+
+termage_status open_video(termage_context *ctx, termage_surface **out)
+{
+    termage_origin origin = {.col = 4, .row = 2, .preserve_cursor = 1};
+    termage_placement box = {.cols = 60, .rows = 16, .preserve_aspect = 1,
+                             .z_index = -1};
+    return termage_surface_create(ctx, &origin, &box, out);
+}
+
+termage_status display_frame(termage_surface *video, const uint8_t *rgba,
+                             uint32_t width, uint32_t height, ptrdiff_t stride)
+{
+    termage_frame_view frame = TERMAGE_FRAME_VIEW_INIT;
+    frame.planes[0] = rgba;
+    frame.plane_count = 1;
+    frame.strides[0] = stride;
+    frame.width = width;
+    frame.height = height;
+    frame.format = TERMAGE_PIXFMT_RGBA32;
+    return termage_surface_present(video, &frame);
+}
+```
+
+Provide valid storage for every row. Termage borrows the pixels only until
+the call returns. It also accepts RGB24 and BGRA32. The caller controls when
+to submit each frame. No push, tick or separate flush is required. Each
+submission is synchronous and can block on terminal output.
+
+Call `termage_surface_configure` to move or resize. It clears the old
+rectangle and applies the new options to the next frame. Changing the input
+dimensions also restarts the prepared renderer. Use
+`termage_surface_clear` to hide the surface and `termage_surface_destroy`
+to release it before destroying its parent. Check return values, including
+cleanup errors. The surface inherits the parent's geometry, protocol,
+background, color depth, dither and glyph settings at creation. Recreate it
+after changing the parent terminal or its measured cell geometry.
+
+### Placement and compositor rules
+
+- Origins are zero-based cells. Surface width and height must be positive.
+  Choose a rectangle that fits the current terminal, including any Kitty
+  pixel offsets. The library cannot determine the host's scroll margins.
+  Use distinct, non-overlapping rectangles. The older low-level
+  `termage_clear_region` takes one-based terminal coordinates.
+- Set `preserve_cursor` to save and restore the cursor inside each packet.
+  Leave it off if the host already saves the cursor. DEC save slots are
+  shared. Enable `synchronized_output` only on supported terminals when the
+  host does not already bracket its writes with mode 2026.
+- Embedded Sixel output avoids scroll compensation and rounds larger
+  rasters down to full six-pixel bands. Allow at least six pixels of height.
+  Sixel and iTerm2 replacement, scrolling at the bottom margin and erasure
+  depend on the emulator. Test the target terminal at its smallest layout.
+- For Blockfit, Halfblock and Dot Cell, `termage_surface_protect` skips one
+  absolute menu rectangle on future draws and clears. Paint the menu in the
+  host. Pass zero dimensions and submit another frame when the menu closes.
+  Graphics protocols return `TERMAGE_STATUS_UNSUPPORTED` for this operation.
+  Kitty supports layering via the placement z-index.
+- `termage_surface_get_stats` counts successful submissions, output bytes,
+  writer time in nanoseconds and writer calls up to the stats call. Destroy
+  may write additional cleanup output after the last stats query. These
+  counters cannot tell when the emulator displayed a frame.
+- For the existing draw and play/tick APIs, flush pending output before
+  changing the origin. Stop the active animation first. Pass NULL to
+  `termage_set_origin` to restore the default cursor-relative behavior.
+
+See the [Go surface example](../bindings/go/README.md#embedded-surfaces)
+for automatic animation timing and cancellation.
+
+### C++ surface
+
+`Context::CreateSurface` returns a move-only `Surface`. Keep it with the UI
+component that owns the reserved rectangle and call `Present` whenever that
+component has a frame ready. A `termage_frame_view` follows the same layout and
+pixel-format rules as the C example:
+
+```cpp
+termage::SurfaceOptions options;
+options.origin.col = 4;
+options.origin.row = 2;
+options.origin.preserveCursor = true;
+options.placement.Cols(60).Rows(16);
+
+auto created = context.CreateSurface(options);
+if (!created.Ok())
+    return created.GetStatus();
+termage::Surface video = std::move(created).Value();
+
+termage_frame_view frame = TERMAGE_FRAME_VIEW_INIT;
+frame.planes[0] = rgba;
+frame.strides[0] = stride;
+frame.width = width;
+frame.height = height;
+frame.plane_count = 1;
+frame.format = TERMAGE_PIXFMT_RGBA32;
+return video.Present(frame);
+```
+
+The wrapper closes its tracked surfaces before destroying or releasing the
+parent `Context`. Explicitly call `Surface::Close` when the rectangle is no
+longer needed. `Surface::GetStats` reports successful submissions and writer
+activity.
+
+### Rust surface
+
+The safe wrapper borrows the parent context for the surface lifetime. It
+accepts packed RGB24, RGBA32 or BGRA32 data, and borrows the pixel slice only
+for the synchronous call:
+
+```rust
+use termage::{Config, Context, Origin, Placement, Protocol, SurfaceOptions};
+
+fn show_frames(frames: &[&[u8]], width: u32, height: u32, stride: u32)
+    -> termage::Result<()>
+{
+    let ctx = Context::new(Config::new().protocol_override(Protocol::Halfblock))?;
+    let mut video = ctx.new_surface(SurfaceOptions {
+        origin: Origin { col: 4, row: 2, preserve_cursor: true,
+                         synchronized_output: false },
+        placement: Placement::builder().cols(60).rows(16).build(),
+    })?;
+    for rgba in frames {
+        video.present_rgba(rgba, width, height, stride)?;
+    }
+    Ok(())
+}
+```
+
+Use `Surface::draw` for a decoded `Image`, `Surface::configure` to move or
+resize the rectangle, and `Surface::protect` to keep a cell-rendered popup
+visible. Rust also allows a borrowed `Animation` and `Surface` to coexist;
+schedule frames on the host clock and submit their pixels with `present`.
+
 ## Draw a still image
 
 The [`showpng` sample](../samples/c/showpng.c) demonstrates the steps for
@@ -47,10 +203,12 @@ The [API reference](api.md) documents ownership, drawing, and flushing.
 1. **Restore the terminal.** If you enter raw mode yourself, restore on every
    exit path. `termage_detect` saves/restores termios around its own probe; the
    feed API does not change termios.
-1. **Own handles explicitly.** Contexts do not own images or animations. An
-   image may be destroyed before or after its context; animations remain bound
-   to their context and should be destroyed before it. Kitty context teardown
-   deletes only IDs registered by that context.
+1. **Own handles explicitly.** C contexts do not own images, animations or
+   surfaces. An image may be destroyed before or after its context; animations
+   and surfaces must be destroyed before it. The C++ wrapper closes tracked
+   surfaces and animations before its context, and Rust ties child handles to
+   the context lifetime. Kitty context teardown deletes only IDs registered by
+   that context.
 
 ## Choose a detection path
 

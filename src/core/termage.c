@@ -377,6 +377,20 @@ void termage_image_destroy(termage_image *image)
     Image_Destroy((Image *)image);
 }
 
+termage_status termage_set_origin(termage_context *context, const termage_origin *origin)
+{
+    Context *ctx = (Context *)context;
+    if (ctx == NULL || ctx->rendererSessionActive || ctx->emitBuffer.count != 0U ||
+        ctx->writerWrappedPending.count != 0U ||
+        (origin != NULL && (origin->col > INT32_MAX || origin->row > INT32_MAX)))
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+    ctx->embedded = origin != NULL;
+    ctx->origin = origin != NULL ? *origin : (termage_origin){0};
+    return TERMAGE_STATUS_OK;
+}
+
 termage_status termage_draw(termage_context *context,
                             const termage_image *image,
                             const termage_placement *placement)
@@ -649,4 +663,254 @@ termage_status termage_animation_tick(termage_animation *animation,
 termage_status termage_animation_stop(termage_animation *animation)
 {
     return Animation_Stop((Animation *)animation);
+}
+
+/* A surface shares the parent's sink and Kitty ID sequence, never its
+ * encoder scratch, previous cell grid, cursor or animation state. */
+struct termage_surface
+{
+    Context *ctx;
+    termage_placement placement;
+    termage_animation *stream;
+    uint32_t width, height;
+    uint64_t step, frames;
+    bool visible;
+};
+
+termage_status termage_surface_protect(termage_surface *s, uint32_t col, uint32_t row,
+                                        uint32_t cols, uint32_t rows)
+{
+    Context *ctx;
+    if (s == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    ctx = s->ctx;
+    if (ctx->protocol != TERMAGE_PROTOCOL_BLOCKFIT && ctx->protocol != TERMAGE_PROTOCOL_HALFBLOCK &&
+        ctx->protocol != TERMAGE_PROTOCOL_DOT_CELL)
+        return TERMAGE_STATUS_UNSUPPORTED;
+    ctx->popupCol = col;
+    ctx->popupRow = row;
+    ctx->popupCols = cols;
+    ctx->popupRows = rows;
+    ctx->halfblockPreviousValid = false;
+    ctx->blockfitPreviousValid = false;
+    return TERMAGE_STATUS_OK;
+}
+
+static termage_status Surface_Erase(termage_surface *s)
+{
+    Context *ctx = s->ctx;
+    uint32_t first = ctx->origin.col + 1U;
+    uint32_t end = first + s->placement.cols;
+    if (ctx->popupCols == 0U || ctx->popupRows == 0U)
+        return termage_clear_region((termage_context *)ctx, first, ctx->origin.row + 1U,
+                                    s->placement.cols, s->placement.rows);
+    for (uint32_t i = 0U; i < s->placement.rows; ++i)
+    {
+        uint32_t row = ctx->origin.row + i + 1U;
+        uint32_t col = first;
+        while (col < end)
+        {
+            uint32_t start = col;
+            while (col < end && !Context_Protected(ctx, col, row))
+                col++;
+            if (col > start)
+            {
+                termage_status status = termage_clear_region((termage_context *)ctx, start, row,
+                                                             col - start, 1U);
+                if (status != TERMAGE_STATUS_OK)
+                    return status;
+            }
+            while (col < end && Context_Protected(ctx, col, row))
+                col++;
+        }
+    }
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_clear(termage_surface *s)
+{
+    termage_status status = TERMAGE_STATUS_OK;
+    if (s == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (s->stream != NULL)
+    {
+        status = termage_animation_stop(s->stream);
+        termage_animation_destroy(s->stream);
+        s->stream = NULL;
+        s->step = 0U;
+    }
+    /* Kitty stop deletes only this renderer's IDs. Never erase text behind it. */
+    if (s->visible && s->ctx->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+    {
+        termage_status clear = Surface_Erase(s);
+        if (clear == TERMAGE_STATUS_OK)
+            clear = Writer_FlushSession(s->ctx);
+        if (status == TERMAGE_STATUS_OK)
+            status = clear;
+    }
+    if (status == TERMAGE_STATUS_OK)
+        s->visible = false;
+    return status;
+}
+
+termage_status termage_surface_configure(termage_surface *s, const termage_origin *o,
+                                         const termage_placement *p)
+{
+    termage_status status;
+    if (s == NULL || o == NULL || p == NULL || p->cols == 0U || p->rows == 0U
+        || (uint64_t)o->col + p->cols > INT32_MAX || (uint64_t)o->row + p->rows > INT32_MAX
+        || (uint64_t)p->cols * p->rows > TERMAGE_MAX_IMAGE_PIXELS || p->halign < -1 || p->halign > 1
+        || p->valign < -1 || p->valign > 1)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    status = termage_surface_clear(s);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    s->placement = *p;
+    return termage_set_origin((termage_context *)s->ctx, o);
+}
+
+termage_status termage_surface_create(termage_context *parent, const termage_origin *o,
+                                      const termage_placement *p, termage_surface **out)
+{
+    Context *src = (Context *)parent;
+    termage_context *child = NULL;
+    termage_surface *s;
+    Context *ctx;
+    termage_config cfg = {0};
+    termage_status status;
+    if (out == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    *out = NULL;
+    if (src == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    status = Context_ResolveBackend(src);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    cfg.write_fd = src->writeFd;
+    cfg.write_fn = src->writeFn;
+    cfg.write_user_data = src->writeUserData;
+    cfg.protocol_override = (int)src->protocol;
+    cfg.color_depth_hint = src->colorDepthHint;
+    cfg.background_rgba = src->backgroundRgba;
+    cfg.sixel_dither = src->sixelDither;
+    cfg.cell_resolution = src->cellResolution;
+    cfg.cell_dither = src->cellDither;
+    cfg.blockfit_grid = src->blockfitGrid;
+    cfg.blockfit_glyphs = src->blockfitGlyphs;
+    status = termage_context_create(&child, &cfg);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    ctx = (Context *)child;
+    ctx->idOwner = src;
+    ctx->metrics = src->metrics;
+    ctx->metricsExact = src->metricsExact;
+    ctx->windowPixelWidth = src->windowPixelWidth;
+    ctx->windowPixelHeight = src->windowPixelHeight;
+    ctx->windowGridCols = src->windowGridCols;
+    ctx->windowGridRows = src->windowGridRows;
+    ctx->windowGeometryExact = src->windowGeometryExact;
+    ctx->tmuxWrap = src->tmuxWrap;
+    ctx->capabilities = src->capabilities;
+    /* A caller-paced surface replaces complete roots, even on terminals
+     * that can independently play finite animations. */
+    ctx->capabilities.kittyGraphicsAnimation = false;
+    s = calloc(1U, sizeof *s);
+    if (s == NULL)
+    {
+        termage_context_destroy(child);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    s->ctx = ctx;
+    status = termage_surface_configure(s, o, p);
+    if (status != TERMAGE_STATUS_OK)
+    {
+        (void)termage_surface_destroy(s);
+        return status;
+    }
+    *out = s;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_present(termage_surface *s, const termage_frame_view *view)
+{
+    termage_frame_ref ref = TERMAGE_FRAME_REF_INIT;
+    termage_status status;
+    size_t span;
+    if (s == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    /* A malformed size change must not tear down the displayed picture. */
+    status = Animation_ValidateView(view, &span);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    if (s->stream != NULL && (view->width != s->width || view->height != s->height))
+    {
+        status = termage_surface_clear(s);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
+    }
+    if (s->stream == NULL)
+    {
+        status = termage_animation_create((termage_context *)s->ctx, &s->stream);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
+        s->width = view->width;
+        s->height = view->height;
+    }
+    /* One logical millisecond per submission. No wall clock, sleeps, or
+     * pending frame after return. Reuse the prepared streaming backends. */
+    ref.view = *view;
+    ref.view.pts_ns = s->step * 1000000ULL;
+    ref.view.duration_ns = 1000000ULL;
+    status = termage_animation_push_frame_ref(s->stream, &ref);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    s->visible = true;
+    status = s->step == 0U ? termage_animation_play(s->stream, &s->placement, 0U, NULL)
+                           : termage_animation_tick(s->stream, s->step, NULL);
+    if (status != TERMAGE_STATUS_OK || ((Animation *)s->stream)->streamQueueCount != 0U
+        || ((Animation *)s->stream)->streamCurrent != NULL)
+    {
+        (void)termage_surface_clear(s);
+        return status == TERMAGE_STATUS_OK ? TERMAGE_STATUS_IO : status;
+    }
+    s->step++;
+    s->frames++;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_draw(termage_surface *s, const termage_image *image)
+{
+    const Image *img = (const Image *)image;
+    termage_frame_view view = TERMAGE_FRAME_VIEW_INIT;
+    if (img == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    view.planes[0] = img->pixels;
+    view.width = img->width;
+    view.height = img->height;
+    view.strides[0] = (ptrdiff_t)img->stride;
+    view.plane_count = 1U;
+    view.format = TERMAGE_PIXFMT_RGBA32;
+    return termage_surface_present(s, &view);
+}
+
+termage_status termage_surface_get_stats(const termage_surface *s, termage_surface_stats *out)
+{
+    if (s == NULL || out == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    out->frames = s->frames;
+    out->bytes_written = s->ctx->writerBytesWritten;
+    out->write_ns = s->ctx->writerWriteDurationNs;
+    out->packets = s->ctx->writerPacketCount;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_destroy(termage_surface *s)
+{
+    termage_status status;
+    if (s == NULL)
+        return TERMAGE_STATUS_OK;
+    status = termage_surface_clear(s);
+    termage_context_destroy((termage_context *)s->ctx);
+    free(s);
+    return status;
 }

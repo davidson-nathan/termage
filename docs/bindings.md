@@ -74,7 +74,9 @@ The C++ `Config` wrapper exposes the cell-renderer options with
 `CellResolution`, `CellDither`, `BlockfitGrid`, and `BlockfitGlyphs`. Its
 `Protocol` values include BlockFit and DotCell. Default wrapper values inherit
 the C defaults and environment settings. See [Cell renderers](renderers.md) for
-the option values and behavior.
+the option values and behavior. The
+[embedded surface guide](embedding.md#embedded-images-video-and-animations)
+shows how to reserve an independent rectangle and submit frames.
 
 ## Rust
 
@@ -106,6 +108,8 @@ Both setups require a working C compiler. The Git build also uses a POSIX shell.
 Rust `Config` supports per-context cell-renderer options through the
 `cell_resolution`, `cell_dither`, `blockfit_grid`, and `blockfit_glyphs`
 builders. See [Cell renderers](renderers.md) for option values and behavior.
+For caller-paced output in a reserved terminal rectangle, see the
+[embedded surface guide](embedding.md#embedded-images-video-and-animations).
 
 ## Go
 
@@ -142,6 +146,8 @@ See the [Go binding guide](../bindings/go/README.md) for details.
 Go `Config` supports per-context cell-renderer options through its
 `CellResolution`, `CellDither`, `BlockfitGrid`, and `BlockfitGlyphs` fields. See
 [Cell renderers](renderers.md) for option values and behavior.
+The [embedded surface guide](embedding.md#embedded-images-video-and-animations)
+covers direct frame submission and Go's automatic animation helper.
 
 ## Release bundle contents
 

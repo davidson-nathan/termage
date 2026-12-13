@@ -423,6 +423,12 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
             uint32_t start = col;
             size_t index;
 
+            if (Context_Protected(context, context->rendererTargetCellCol + col,
+                                  context->rendererTargetCellRow + row))
+            {
+                col++;
+                continue;
+            }
             if (!dense
                 && CellCommon_CellEqual(
                     &context->halfblockCurrentCells[(size_t)row * context->rendererTargetCellCols
@@ -438,6 +444,8 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
             {
                 while (
                     col < context->rendererTargetCellCols
+                    && !Context_Protected(context, context->rendererTargetCellCol + col,
+                                          context->rendererTargetCellRow + row)
                     && !CellCommon_CellEqual(
                         &context
                              ->halfblockCurrentCells[(size_t)row * context->rendererTargetCellCols
@@ -451,12 +459,28 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
             }
             else
             {
-                col = context->rendererTargetCellCols;
+                while (col < context->rendererTargetCellCols &&
+                       !Context_Protected(context, context->rendererTargetCellCol + col,
+                                          context->rendererTargetCellRow + row))
+                    col++;
             }
 
-            status = CellCommon_AppendMove(&context->halfblockFrame,
-                                           context->rendererTargetCellRow + row,
-                                           context->rendererTargetCellCol + start);
+            if (context->embedded)
+            {
+                Buffer *frame = &context->halfblockFrame;
+                if (!Buffer_AppendCString(frame, "\x1b[") ||
+                    !Buffer_AppendU32(frame, context->rendererTargetCellRow + row) ||
+                    !Buffer_AppendByte(frame, ';') ||
+                    !Buffer_AppendU32(frame, context->rendererTargetCellCol + start) ||
+                    !Buffer_AppendByte(frame, 'H'))
+                    return TERMAGE_STATUS_OUT_OF_MEMORY;
+            }
+            else
+            {
+                status = CellCommon_AppendMove(&context->halfblockFrame,
+                                               context->rendererTargetCellRow + row,
+                                               context->rendererTargetCellCol + start);
+            }
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -692,7 +716,20 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
 
         haveLast = false;
 
-        if (row + 1U < placeOut.cellRows)
+        if (context->embedded)
+        {
+            if (row + 1U < placeOut.cellRows)
+            {
+                status = Halfblock_EmitCUP(context, context->origin.row + row + 2U,
+                                          context->origin.col + 1U);
+                if (status != TERMAGE_STATUS_OK)
+                {
+                    Image_Destroy(sample);
+                    return status;
+                }
+            }
+        }
+        else if (row + 1U < placeOut.cellRows)
         {
             char movement[64];
             int length = snprintf(movement, sizeof movement,

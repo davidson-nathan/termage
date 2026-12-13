@@ -230,6 +230,24 @@ pub struct termage_placement {
     pub offset_y_px: u32,
 }
 
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Default)]
+pub struct termage_origin {
+    pub col: u32,
+    pub row: u32,
+    pub preserve_cursor: c_int,
+    pub synchronized_output: c_int,
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Default)]
+pub struct termage_surface_stats {
+    pub frames: u64,
+    pub bytes_written: u64,
+    pub write_ns: u64,
+    pub packets: u64,
+}
+
 impl Default for termage_placement {
     fn default() -> Self {
         Self {
@@ -257,6 +275,11 @@ pub struct termage_image {
 
 #[repr(C)]
 pub struct termage_animation {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
+pub struct termage_surface {
     _private: [u8; 0],
 }
 
@@ -365,6 +388,43 @@ extern "C" {
         rows: u32,
     ) -> termage_status;
     pub fn termage_flush(context: *mut termage_context) -> termage_status;
+    pub fn termage_set_origin(
+        context: *mut termage_context,
+        origin: *const termage_origin,
+    ) -> termage_status;
+
+    pub fn termage_surface_create(
+        parent: *mut termage_context,
+        origin: *const termage_origin,
+        placement: *const termage_placement,
+        out: *mut *mut termage_surface,
+    ) -> termage_status;
+    pub fn termage_surface_present(
+        surface: *mut termage_surface,
+        view: *const termage_frame_view,
+    ) -> termage_status;
+    pub fn termage_surface_draw(
+        surface: *mut termage_surface,
+        image: *const termage_image,
+    ) -> termage_status;
+    pub fn termage_surface_configure(
+        surface: *mut termage_surface,
+        origin: *const termage_origin,
+        placement: *const termage_placement,
+    ) -> termage_status;
+    pub fn termage_surface_protect(
+        surface: *mut termage_surface,
+        col: u32,
+        row: u32,
+        cols: u32,
+        rows: u32,
+    ) -> termage_status;
+    pub fn termage_surface_clear(surface: *mut termage_surface) -> termage_status;
+    pub fn termage_surface_get_stats(
+        surface: *const termage_surface,
+        out: *mut termage_surface_stats,
+    ) -> termage_status;
+    pub fn termage_surface_destroy(surface: *mut termage_surface) -> termage_status;
 
     pub fn termage_animation_create(
         context: *mut termage_context,

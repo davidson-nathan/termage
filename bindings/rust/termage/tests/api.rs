@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use termage::{Config, Context, Placement, Protocol, Status};
+use termage::{Config, Context, Origin, Placement, Protocol, Status, SurfaceOptions};
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -254,4 +254,27 @@ fn undetected_draw_is_unsupported_without_override() {
     let err = ctx.draw(&image, None).unwrap_err();
     assert_eq!(err.status(), Status::Unsupported);
     assert!(buf.lock().unwrap().is_empty());
+}
+
+#[test]
+fn surface_presents_and_reports_stats() {
+    let (config, buf) = capture_config(Protocol::Halfblock);
+    let ctx = Context::new(config).expect("create");
+    let options = SurfaceOptions {
+        origin: Origin {
+            col: 2,
+            row: 1,
+            preserve_cursor: true,
+            synchronized_output: false,
+        },
+        placement: Placement::builder().cols(2).rows(1).build(),
+    };
+    let mut surface = ctx.new_surface(options).expect("surface");
+    surface.present_rgba(&[255, 0, 0, 255], 1, 1, 4).expect("present");
+    let stats = surface.stats().expect("stats");
+    assert_eq!(stats.frames, 1);
+    assert!(stats.bytes_written > 0);
+    surface.clear().expect("clear");
+    drop(surface);
+    assert!(!buf.lock().unwrap().is_empty());
 }

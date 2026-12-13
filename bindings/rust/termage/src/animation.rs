@@ -30,7 +30,7 @@ pub enum PixelFormat {
 pub struct Animation<'ctx> {
     pub(crate) raw: *mut sys::termage_animation,
     context: *mut sys::termage_context,
-    _context: PhantomData<&'ctx mut Context>,
+    _context: PhantomData<&'ctx Context>,
 }
 
 impl<'ctx> std::fmt::Debug for Animation<'ctx> {

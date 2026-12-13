@@ -9,6 +9,8 @@ handles.
 - [Load an image](#termage_image_load_file),
   [set its placement](#termage_placement), [draw it](#termage_draw), and
   [flush output](#termage_flush).
+- [Anchor output](#termage_set_origin) or create a
+  [caller-paced surface](#embedded-output).
 - [Load and play animations](#animation), or review the
   [threading rules](#threading-summary).
 
@@ -44,12 +46,15 @@ Rebuild clients against the matching header before linking to ABI series 2.
 ### Canonical ownership model
 
 Every public handle is caller-owned. A context owns its emit/probe state and the
-Kitty graphics IDs it has successfully registered, but it does **not** own image
-or animation handles. Images may be destroyed independently, before or after
-their context; a live context is required only for drawing. Animations are also
-caller-owned, but remain bound to their context for playback and must be
-destroyed before that context. Context teardown removes only its own Kitty IDs,
-one ID at a time, and never sends Kitty's global delete-all command.
+Kitty graphics IDs it has successfully registered, but it does **not** own
+image, animation or surface handles. Images may be destroyed independently,
+before or after their context; a live context is required only for drawing.
+Animations are also caller-owned, but remain bound to their context for
+playback and must be destroyed before that context. Surfaces are caller-owned;
+their parent context and output callback data must remain alive until each
+surface is destroyed.
+Context teardown removes only its own Kitty IDs, one ID at a time, and never
+sends Kitty's global delete-all command.
 
 All byte and path arguments are borrowed for the call. Image loaders retain a
 private copy of encoded bytes, and file loaders also retain a private path copy;
@@ -258,7 +263,7 @@ ______________________________________________________________________
 const char *termage_version(void);
 ```
 
-**Returns:** static NUL-terminated version string (e.g. `"0.1.0"`). Never NULL.
+**Returns:** static NUL-terminated version string (e.g. `"0.2.0"`). Never NULL.
 Thread-safe.
 
 ______________________________________________________________________
@@ -676,6 +681,115 @@ Pushes buffered emit bytes to `write_fn` / `write_fd`. File-descriptor writes
 are retried across short writes and `EINTR`. If a later write fails, the
 already-accepted prefix is removed from the pending buffer so retrying flush
 does not duplicate it. **Status:** `OK`, `INVALID_ARGUMENT`, `IO`.
+
+______________________________________________________________________
+
+## Embedded output
+
+### `termage_origin`
+
+```c
+typedef struct termage_origin {
+    uint32_t col;
+    uint32_t row;
+    int preserve_cursor;
+    int synchronized_output;
+} termage_origin;
+```
+
+Origins use zero-based terminal cells. `preserve_cursor` saves and restores the
+cursor inside one output packet. Set `synchronized_output` only when the host
+has verified terminal support for DEC mode 2026 and is not already bracketing
+its output. Serialize calls that share a context or output sink.
+
+### `termage_set_origin`
+
+```c
+termage_status termage_set_origin(termage_context *context,
+                                  const termage_origin *origin);
+```
+
+Applies an origin to ordinary draws and host-driven animation output. Pass
+`NULL` to restore cursor-relative output. Changing it requires no active
+renderer session and no pending output bytes; flush first and stop the active
+animation. Out-of-range coordinates return `INVALID_ARGUMENT`.
+
+### `termage_surface_create`
+
+```c
+termage_status termage_surface_create(termage_context *parent,
+                                      const termage_origin *origin,
+                                      const termage_placement *placement,
+                                      termage_surface **out);
+```
+
+Creates a renderer with its own encoder state over a reserved rectangle. The
+origin and placement must be non-NULL; placement width and height must be
+positive. The parent must remain alive until the surface is destroyed, as must
+the parent's output callback data. Surfaces sharing a parent must use serialized
+calls and non-overlapping rectangles. The surface inherits the parent's
+resolved protocol, geometry, sink and renderer settings when created. On
+failure, `*out` is left NULL.
+
+### Synchronous frame submission
+
+```c
+termage_status termage_surface_present(termage_surface *surface,
+                                       const termage_frame_view *view);
+termage_status termage_surface_draw(termage_surface *surface,
+                                    const termage_image *image);
+```
+
+`termage_surface_present` accepts one-plane RGB24, RGBA32 or BGRA32 views. It
+validates the dimensions, format, plane, stride and frame-view version. Pixel
+memory is borrowed only during the call; presentation timestamps and durations
+are ignored. The call submits synchronously, so the caller controls frame
+timing and the call may block on terminal output. Planar YUV formats return
+`UNSUPPORTED`. `termage_surface_draw` submits an existing image without taking
+ownership.
+
+### Configure and protect
+
+```c
+termage_status termage_surface_configure(termage_surface *surface,
+                                         const termage_origin *origin,
+                                         const termage_placement *placement);
+termage_status termage_surface_protect(termage_surface *surface,
+                                       uint32_t col, uint32_t row,
+                                       uint32_t cols, uint32_t rows);
+```
+
+Configure clears the previous rectangle before applying its new origin and
+placement. Placement dimensions must be positive and alignment values must be
+in `[-1, 1]`. Protect excludes an absolute, zero-based popup rectangle from
+future draws and clears on Blockfit, Halfblock and Dot Cell. Pass zero width or
+height to release the protected rectangle. Other protocols return
+`UNSUPPORTED`.
+
+### Clear, stats and destroy
+
+```c
+typedef struct termage_surface_stats {
+    uint64_t frames;
+    uint64_t bytes_written;
+    uint64_t write_ns;
+    uint64_t packets;
+} termage_surface_stats;
+
+termage_status termage_surface_clear(termage_surface *surface);
+termage_status termage_surface_get_stats(const termage_surface *surface,
+                                         termage_surface_stats *out);
+termage_status termage_surface_destroy(termage_surface *surface);
+```
+
+Clear stops the surface's renderer and hides its output while leaving the
+surface reusable. Stats report successful submissions and cumulative bytes,
+writer time in nanoseconds and writer packets. Destroy clears and releases the
+surface even if clearing reports an output error; destroying NULL returns
+`OK`. Destroy each surface before its parent context.
+
+See the [embedding guide](embedding.md#embedded-images-video-and-animations)
+for compositor and language-binding examples.
 
 ______________________________________________________________________
 

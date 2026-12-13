@@ -61,3 +61,42 @@ Refresh the committed amalgamation from the repository root with:
 ```sh
 make go-amalgamation-sync
 ```
+
+## Embedded surfaces
+
+Create the surface once on a detected or protocol-pinned context. Use
+zero-based cell coordinates and positive dimensions. Serialize access to the
+context, its children and the terminal writer. Close every surface before
+its context. The parent returns `ErrAnimationLive` while a child is open.
+
+```go
+func openVideo(ctx *termage.Context) (*termage.Surface, error) {
+    return ctx.NewSurface(termage.SurfaceOptions{
+        Origin: termage.Origin{Col: 4, Row: 2, PreserveCursor: true},
+        Placement: termage.Placement{
+            Cols: 60, Rows: 16, PreserveAspect: true, ZIndex: -1,
+        },
+    })
+}
+```
+
+- Call `video.Draw(img)` for a still image or `video.PresentRGBA(pixels, width, height, stride)`
+  for each decoded frame on your playback clock. Both flush synchronously.
+  Pixel storage is reusable on return. `Present` also supports RGB24 and BGRA32.
+- For a decoded GIF, WebP or finite animation built with `FeedFrame`, use
+  `video.Play(ctx, anim, termage.PlaybackOptions{Loops: -1, DropLate: true})`.
+  Here `ctx` is a cancellable Go `context.Context`. Play blocks until completion,
+  cancellation or error. Zero options play once at source speed. Set `Speed`
+  to 2 for double speed or `MinDelay` to a minimum frame interval. The last
+  frame stays visible. For event-driven playback, use the existing
+  `Animation.Play` and `Tick` API on a context anchored with `SetOrigin`.
+- Call `video.Configure(options)` to clear and reposition, `video.Clear()`
+  to hide, and `video.Close()` to release. Check errors on each call.
+  `video.Stats()` reports submissions and writer activity.
+- Use `video.Protect(col, row, cols, rows)` on cell backends for a popup.
+  Release it with `video.Protect(0, 0, 0, 0)` and present another frame.
+  Native graphics protocols return an error matching `ErrUnsupported`.
+
+If your compositor brackets output itself, leave `PreserveCursor` and
+`SynchronizedOutput` off. See [placement and compositor rules](../../docs/embedding.md#placement-and-compositor-rules)
+for terminal limitations and cleanup behavior.

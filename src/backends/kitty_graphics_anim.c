@@ -747,7 +747,7 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
             }
 
             if (action == 'T' && withPlace && place != NULL && placement != NULL &&
-                !more)
+                (!more || renderer->context->embedded))
             {
                 char placeKeys[112];
                 int placeLen;
@@ -773,6 +773,16 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
                 memcpy(ctrl + ctrlLen, placeKeys, (size_t)placeLen);
                 ctrlLen += (size_t)placeLen;
 
+                if (renderer->context->embedded)
+                {
+                    char offsets[64];
+                    int n = snprintf(offsets, sizeof offsets, ",C=1,X=%u,Y=%u",
+                                     placement->offset_x_px, placement->offset_y_px);
+                    if (n < 0 || (size_t)n >= sizeof offsets || ctrlLen + (size_t)n >= sizeof ctrl)
+                        return TERMAGE_STATUS_ENCODE;
+                    memcpy(ctrl + ctrlLen, offsets, (size_t)n);
+                    ctrlLen += (size_t)n;
+                }
                 if (placement->z_index != 0)
                 {
                     char zKey[32];
@@ -791,6 +801,12 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
             }
 
             first = false;
+        }
+        else if (renderer->context->embedded)
+        {
+            /* Continuations carry only the chunk flag and quiet mode. */
+            memcpy(ctrl, more ? "m=1" : "m=0", 3U);
+            ctrlLen = 3U;
         }
         else
         {
@@ -833,7 +849,7 @@ static termage_status KittyGraphicsAnim_TransmitChunked(
             }
         }
 
-        if (more)
+        if (more && (!renderer->context->embedded || offset == 0U))
         {
             if (ctrlLen + 4U >= sizeof ctrl)
             {
@@ -1302,7 +1318,7 @@ termage_status KittyGraphicsAnim_DeleteImage(Context *context, uint32_t imageId)
     }
 
     quiet = KittyGraphicsAnim_QuietMode();
-    length = snprintf(control, sizeof control, "a=d,d=i,i=%u,q=%d", imageId,
+    length = snprintf(control, sizeof control, context->embedded ? "a=d,d=I,i=%u,q=%d" : "a=d,d=i,i=%u,q=%d", imageId,
                       quiet);
 
     if (length < 0 || (size_t)length >= sizeof control)

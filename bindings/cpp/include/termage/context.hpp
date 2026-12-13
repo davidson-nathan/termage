@@ -14,6 +14,101 @@
 namespace termage
 {
 
+class Context;
+
+struct Origin
+{
+    uint32_t col = 0;
+    uint32_t row = 0;
+    bool preserveCursor = false;
+    bool synchronizedOutput = false;
+
+    [[nodiscard]] termage_origin ToC() const noexcept
+    {
+        termage_origin out{};
+        out.col = col;
+        out.row = row;
+        out.preserve_cursor = preserveCursor ? 1 : 0;
+        out.synchronized_output = synchronizedOutput ? 1 : 0;
+        return out;
+    }
+};
+
+struct SurfaceOptions
+{
+    Origin origin{};
+    Placement placement{};
+};
+
+struct SurfaceStats
+{
+    uint64_t frames = 0;
+    uint64_t bytesWritten = 0;
+    uint64_t writeNs = 0;
+    uint64_t packets = 0;
+};
+
+class Surface
+{
+public:
+    Surface() noexcept = default;
+    Surface(Surface &&other) noexcept;
+    Surface &operator=(Surface &&other) noexcept;
+    Surface(const Surface &) = delete;
+    Surface &operator=(const Surface &) = delete;
+    ~Surface() { (void)Reset(); }
+
+    [[nodiscard]] bool IsValid() const noexcept { return m_surface != nullptr; }
+    [[nodiscard]] Status Present(const termage_frame_view &view) noexcept
+    {
+        return m_surface == nullptr ? Status::InvalidArgument
+            : FromCStatus(termage_surface_present(m_surface, &view));
+    }
+    [[nodiscard]] Status Draw(const Image &image) noexcept
+    {
+        return m_surface == nullptr || !image.IsValid() ? Status::InvalidArgument
+            : FromCStatus(termage_surface_draw(m_surface, image.Get()));
+    }
+    [[nodiscard]] Status Configure(const SurfaceOptions &options) noexcept
+    {
+        if (m_surface == nullptr) return Status::InvalidArgument;
+        const auto origin = options.origin.ToC();
+        const auto placement = options.placement.ToC();
+        return FromCStatus(termage_surface_configure(m_surface, &origin, &placement));
+    }
+    [[nodiscard]] Status Protect(uint32_t col, uint32_t row, uint32_t cols, uint32_t rows) noexcept
+    {
+        return m_surface == nullptr ? Status::InvalidArgument
+            : FromCStatus(termage_surface_protect(m_surface, col, row, cols, rows));
+    }
+    [[nodiscard]] Status Clear() noexcept
+    {
+        return m_surface == nullptr ? Status::InvalidArgument
+            : FromCStatus(termage_surface_clear(m_surface));
+    }
+    [[nodiscard]] Result<SurfaceStats> GetStats() const noexcept
+    {
+        if (m_surface == nullptr) return Result<SurfaceStats>(Status::InvalidArgument);
+        termage_surface_stats stats{};
+        const auto status = termage_surface_get_stats(m_surface, &stats);
+        if (status != TERMAGE_STATUS_OK) return Result<SurfaceStats>(FromCStatus(status));
+        return Result<SurfaceStats>(SurfaceStats{stats.frames, stats.bytes_written,
+                                                  stats.write_ns, stats.packets});
+    }
+    [[nodiscard]] Status Close() noexcept { return Reset(); }
+
+private:
+    friend class Context;
+    explicit Surface(termage_surface *surface) noexcept : m_surface(surface) {}
+    Status Reset() noexcept;
+    void Attach(Context *parent) noexcept;
+    void Detach() noexcept;
+    termage_surface *m_surface = nullptr;
+    Context *m_parent = nullptr;
+    Surface **m_link = nullptr;
+    Surface *m_next = nullptr;
+};
+
 /* ------------------------------ Context ------------------------------- */
 
 class Context
@@ -22,7 +117,8 @@ public:
     Context() noexcept = default;
 
     Context(Context &&other) noexcept
-        : m_context(other.m_context), m_animations(other.m_animations)
+        : m_context(other.m_context), m_animations(other.m_animations),
+          m_surfaces(other.m_surfaces)
     {
         if (m_animations != nullptr)
         {
@@ -35,6 +131,13 @@ public:
         }
         other.m_context = nullptr;
         other.m_animations = nullptr;
+        if (m_surfaces != nullptr)
+        {
+            m_surfaces->m_link = &m_surfaces;
+            for (Surface *surface = m_surfaces; surface != nullptr; surface = surface->m_next)
+                surface->m_parent = this;
+        }
+        other.m_surfaces = nullptr;
     }
 
     Context &operator=(Context &&other) noexcept
@@ -44,6 +147,7 @@ public:
             Reset();
             m_context = other.m_context;
             m_animations = other.m_animations;
+            m_surfaces = other.m_surfaces;
             if (m_animations != nullptr)
             {
                 m_animations->m_link = &m_animations;
@@ -55,6 +159,13 @@ public:
             }
             other.m_context = nullptr;
             other.m_animations = nullptr;
+            if (m_surfaces != nullptr)
+            {
+                m_surfaces->m_link = &m_surfaces;
+                for (Surface *surface = m_surfaces; surface != nullptr; surface = surface->m_next)
+                    surface->m_parent = this;
+            }
+            other.m_surfaces = nullptr;
         }
         return *this;
     }
@@ -289,6 +400,33 @@ public:
         return Result<Animation>(std::move(animation));
     }
 
+    [[nodiscard]] Result<Surface> CreateSurface(const SurfaceOptions &options) noexcept
+    {
+        if (m_context == nullptr) return Result<Surface>(Status::InvalidArgument);
+        const auto origin = options.origin.ToC();
+        const auto placement = options.placement.ToC();
+        termage_surface *handle = nullptr;
+        const auto status = termage_surface_create(m_context, &origin, &placement, &handle);
+        if (status != TERMAGE_STATUS_OK) return Result<Surface>(FromCStatus(status));
+        if (handle == nullptr) return Result<Surface>(Status::OutOfMemory);
+        Surface surface(handle);
+        surface.Attach(this);
+        return Result<Surface>(std::move(surface));
+    }
+
+    [[nodiscard]] Status SetOrigin(const Origin &origin) noexcept
+    {
+        if (m_context == nullptr) return Status::InvalidArgument;
+        const auto raw = origin.ToC();
+        return FromCStatus(termage_set_origin(m_context, &raw));
+    }
+
+    [[nodiscard]] Status ResetOrigin() noexcept
+    {
+        return m_context == nullptr ? Status::InvalidArgument
+            : FromCStatus(termage_set_origin(m_context, nullptr));
+    }
+
     [[nodiscard]] Result<Animation> LoadGifAnimation(const void *data,
                                                      std::size_t size) noexcept
     {
@@ -346,8 +484,8 @@ public:
 
     [[nodiscard]] termage_context *Release() noexcept
     {
-        /* Do not leave a C animation holding a context that this wrapper no
-         * longer owns. Its handle is destroyed while the context is live. */
+        /* Destroy bound children while this wrapper still owns the context. */
+        DestroyBoundSurfaces();
         DestroyBoundAnimations();
         termage_context *handle = m_context;
         m_context = nullptr;
@@ -361,6 +499,7 @@ public:
 
 private:
     friend class Animation;
+    friend class Surface;
 
     explicit Context(termage_context *context) noexcept : m_context(context)
     {
@@ -368,6 +507,7 @@ private:
 
     void Reset() noexcept
     {
+        DestroyBoundSurfaces();
         DestroyBoundAnimations();
         if (m_context != nullptr)
         {
@@ -477,9 +617,76 @@ private:
         }
     }
 
+    void DestroyBoundSurfaces() noexcept
+    {
+        while (m_surfaces != nullptr) (void)m_surfaces->Reset();
+    }
+
     termage_context *m_context = nullptr;
     Animation *m_animations = nullptr;
+    Surface *m_surfaces = nullptr;
 };
+
+inline Surface::Surface(Surface &&other) noexcept
+    : m_surface(other.m_surface), m_parent(other.m_parent), m_link(other.m_link),
+      m_next(other.m_next)
+{
+    if (m_link != nullptr) *m_link = this;
+    if (m_next != nullptr) m_next->m_link = &m_next;
+    other.m_surface = nullptr;
+    other.m_parent = nullptr;
+    other.m_link = nullptr;
+    other.m_next = nullptr;
+}
+
+inline Surface &Surface::operator=(Surface &&other) noexcept
+{
+    if (this != &other)
+    {
+        (void)Reset();
+        m_surface = other.m_surface;
+        m_parent = other.m_parent;
+        m_link = other.m_link;
+        m_next = other.m_next;
+        if (m_link != nullptr) *m_link = this;
+        if (m_next != nullptr) m_next->m_link = &m_next;
+        other.m_surface = nullptr;
+        other.m_parent = nullptr;
+        other.m_link = nullptr;
+        other.m_next = nullptr;
+    }
+    return *this;
+}
+
+inline Status Surface::Reset() noexcept
+{
+    Status status = Status::Ok;
+    if (m_surface != nullptr)
+    {
+        status = FromCStatus(termage_surface_destroy(m_surface));
+        m_surface = nullptr;
+    }
+    Detach();
+    return status;
+}
+
+inline void Surface::Attach(Context *parent) noexcept
+{
+    m_parent = parent;
+    m_link = &parent->m_surfaces;
+    m_next = parent->m_surfaces;
+    if (m_next != nullptr) m_next->m_link = &m_next;
+    parent->m_surfaces = this;
+}
+
+inline void Surface::Detach() noexcept
+{
+    if (m_link != nullptr) *m_link = m_next;
+    if (m_next != nullptr) m_next->m_link = m_link;
+    m_parent = nullptr;
+    m_link = nullptr;
+    m_next = nullptr;
+}
 
 inline void Animation::Attach(Context *context) noexcept
 {

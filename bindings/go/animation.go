@@ -85,7 +85,7 @@ func (ctx *Context) CreateAnimation() (*Animation, error) {
 	if ptr == nil {
 		return nil, ErrOutOfMemory
 	}
-	ctx.activeAnimations.Add(1)
+	ctx.activeChildren.Add(1)
 	anim := &Animation{ptr: ptr, ctx: ctx}
 	runtime.SetFinalizer(anim, animationFinalizer)
 	return anim, nil
@@ -130,7 +130,7 @@ func (ctx *Context) loadAnimation(fn func(**C.termage_animation) C.termage_statu
 	if ptr == nil {
 		return nil, ErrOutOfMemory
 	}
-	ctx.activeAnimations.Add(1)
+	ctx.activeChildren.Add(1)
 	anim := &Animation{ptr: ptr, ctx: ctx}
 	runtime.SetFinalizer(anim, animationFinalizer)
 	return anim, nil
@@ -161,7 +161,7 @@ func (anim *Animation) Close() error {
 		anim.ptr = nil
 	}
 	if anim.ctx != nil {
-		anim.ctx.activeAnimations.Add(-1)
+		anim.ctx.activeChildren.Add(-1)
 		anim.ctx = nil
 	}
 	return nil

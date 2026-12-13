@@ -147,31 +147,41 @@ termage_status Writer_Flush(Context *context)
 
     /* Multiplexer framing is a writer concern, outside every encoder and
      * therefore outside packet boundaries visible to a callback. */
+    if (context->embedded)
+    {
+        /* The original payload remains intact on callback failure. Reuse
+         * the framing buffer across submissions, except on partial fd writes. */
+        const termage_origin *o = &context->origin;
+        uint32_t row = context->rendererTargetValid ? context->rendererTargetCellRow : o->row + 1U;
+        uint32_t col = context->rendererTargetValid ? context->rendererTargetCellCol : o->col + 1U;
+        Buffer *packet = &context->embeddedPacket;
+        Buffer_Clear(packet);
+        if (!Buffer_SetLimit(packet, TERMAGE_WRITER_MAX_PACKET_BYTES) ||
+            (o->synchronized_output && !Buffer_AppendCString(packet, "\x1b[?2026h")) ||
+            (o->preserve_cursor && !Buffer_AppendCString(packet, "\x1b" "7")) ||
+            !Buffer_AppendCString(packet, "\x1b[") ||
+            !Buffer_AppendU32(packet, row) || !Buffer_AppendByte(packet, ';') ||
+            !Buffer_AppendU32(packet, col) || !Buffer_AppendByte(packet, 'H') ||
+            !Buffer_Append(packet, data, remaining) ||
+            (o->preserve_cursor && !Buffer_AppendCString(packet, "\x1b" "8")) ||
+            (o->synchronized_output && !Buffer_AppendCString(packet, "\x1b[?2026l")))
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        data = packet->data;
+        remaining = packet->count;
+    }
     if (context->tmuxWrap)
     {
-        if (!Buffer_InitLimited(&wrappedBuffer, context->emitBuffer.count,
-                                TERMAGE_WRITER_MAX_PACKET_BYTES))
-        {
+        const Buffer *payload = context->embedded ? &context->embeddedPacket : &context->emitBuffer;
+        if (!Buffer_InitLimited(&wrappedBuffer, remaining, TERMAGE_WRITER_MAX_PACKET_BYTES))
             return TERMAGE_STATUS_OUT_OF_MEMORY;
-        }
-
-        status = Tmux_Wrap(&wrappedBuffer, &context->emitBuffer);
-
+        status = Tmux_Wrap(&wrappedBuffer, payload);
         if (status != TERMAGE_STATUS_OK)
         {
             Buffer_Destroy(&wrappedBuffer);
             return status;
         }
-
         data = wrappedBuffer.data;
         remaining = wrappedBuffer.count;
-
-        if (remaining > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
-        {
-            Buffer_Destroy(&wrappedBuffer);
-            return TERMAGE_STATUS_IO;
-        }
-
         hasWrappedBuffer = true;
     }
 
@@ -225,8 +235,13 @@ termage_status Writer_Flush(Context *context)
         {
             Buffer_Clear(&context->emitBuffer);
         }
-        else if (hasWrappedBuffer && remaining > 0U)
+        else if ((hasWrappedBuffer || context->embedded) && remaining > 0U)
         {
+            if (!hasWrappedBuffer)
+            {
+                wrappedBuffer = context->embeddedPacket;
+                memset(&context->embeddedPacket, 0, sizeof context->embeddedPacket);
+            }
             memmove(wrappedBuffer.data, wrappedBuffer.data + offset, remaining);
             wrappedBuffer.count = remaining;
             Buffer_Destroy(&context->writerWrappedPending);
@@ -323,6 +338,10 @@ termage_status Writer_EmitCursorSave(Context *context)
 {
     static const char sequence[] = "\x1b" "7";
 
+    if (context->embedded)
+    {
+        return TERMAGE_STATUS_OK;
+    }
     return Context_Emit(context, sequence, sizeof sequence - 1U);
 }
 
@@ -330,6 +349,10 @@ termage_status Writer_EmitCursorRestore(Context *context)
 {
     static const char sequence[] = "\x1b" "8";
 
+    if (context->embedded)
+    {
+        return TERMAGE_STATUS_OK;
+    }
     return Context_Emit(context, sequence, sizeof sequence - 1U);
 }
 
@@ -346,7 +369,7 @@ termage_status Writer_BeginSynchronized(Context *context)
     /* No current backend fixture proves this mode, so the capability record
      * keeps it disabled by default. The wrapper is ready for a fixture-backed
      * capability without changing one-shot output. */
-    if (!context->capabilities.synchronizedOutput)
+    if (context->embedded || !context->capabilities.synchronizedOutput)
     {
         return TERMAGE_STATUS_OK;
     }

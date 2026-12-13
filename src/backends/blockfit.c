@@ -327,6 +327,7 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     size_t cellCount;
     termage_cell *current = session ? context->blockfitCurrentCells : NULL;
     size_t index;
+    size_t nextCell = SIZE_MAX;
     bool haveSgr = false;
     CellColorSpec lastFg = {0};
     CellColorSpec lastBg = {0};
@@ -374,10 +375,15 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
                             (uint8_t)(cell->bg >> 8U), (uint8_t)cell->bg, 0U};
         const BlockfitGlyph *candidates;
         (void)Blockfit_GetCandidates(context->blockfitGlyphs, &candidates);
+        if (Context_Protected(context, originCol + (uint32_t)(index % cols),
+                              originRow + (uint32_t)(index / cols)))
+            continue;
         if (session && context->blockfitPreviousValid
             && CellCommon_CellEqual(cell, &context->blockfitPreviousCells[index]))
             continue;
-        if (session)
+        /* Adjacent changed cells form one run. Restart after any gap or wrap. */
+        if ((session || context->embedded) &&
+            (!context->embedded || index != nextCell || index % cols == 0U))
         {
             char move[48];
             int length =
@@ -410,12 +416,13 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
             lastBg = bg;
             haveSgr = true;
         }
+        nextCell = index + 1U;
         if (!Blockfit_AppendUtf8(&context->blockfitFrame, candidates[glyphIndex].codepoint))
         {
             status = TERMAGE_STATUS_OUT_OF_MEMORY;
             goto done;
         }
-        if (!session && index + 1U < cellCount && (index + 1U) % cols == 0U)
+        if (!session && !context->embedded && index + 1U < cellCount && (index + 1U) % cols == 0U)
         {
             status = CellCommon_AppendNextRow(&context->blockfitFrame, cols);
             if (status != TERMAGE_STATUS_OK)
@@ -427,7 +434,7 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     }
     if (!session)
     {
-        if (!Buffer_AppendCString(&context->blockfitFrame, "\x1b[0m\n"))
+        if (!Buffer_AppendCString(&context->blockfitFrame, context->embedded ? "\x1b[0m" : "\x1b[0m\n"))
         {
             status = TERMAGE_STATUS_OUT_OF_MEMORY;
             goto done;
@@ -594,7 +601,9 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
     }
-    status = Blockfit_Encode(context, image, result.cellCols, result.cellRows, 1U, 1U, false);
+    status = Blockfit_Encode(context, image, result.cellCols, result.cellRows,
+                             context->embedded ? context->origin.col + result.cellCol : 1U,
+                             context->embedded ? context->origin.row + result.cellRow : 1U, false);
     if (status == TERMAGE_STATUS_OK && preserveSessionBuffers)
         status = Context_Flush(context);
     if (preserveSessionBuffers)

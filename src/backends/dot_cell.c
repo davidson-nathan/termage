@@ -190,6 +190,8 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
     Composite_OverBg(&scaled, context->backgroundRgba);
     if (context->cellDither == TERMAGE_CELL_DITHER_FS)
         CellCommon_Dither(&scaled, (int)DotCell_Depth(context));
+    uint32_t left = context->rendererSubmitting ? context->rendererTargetCellCol - 1U : context->origin.col;
+    uint32_t top = context->rendererSubmitting ? context->rendererTargetCellRow - 1U : context->origin.row;
     for (uint32_t row = 0U; row < result.cellRows; ++row)
     {
         bool haveSgr = false;
@@ -202,6 +204,21 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
             CellColorSpec fg;
             CellColorSpec bg;
             uint32_t codepoint;
+            if (Context_Protected(context, left + col + 1U,
+                                  top + row + 1U))
+            {
+                if (col + 1U < result.cellCols &&
+                    !Context_Protected(context, left + col + 2U,
+                                       top + row + 1U) &&
+                    (!Buffer_AppendCString(&frame, "\x1b[") ||
+                     !Buffer_AppendU32(&frame, left + col + 2U) ||
+                     !Buffer_AppendByte(&frame, 'G')))
+                {
+                    status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                    goto done;
+                }
+                continue;
+            }
             DotCell_EncodeCell(&scaled, col * grid, row * grid, grid,
                                context->cellResolution == TERMAGE_CELL_RESOLUTION_LOW, background,
                                foreground, &codepoint);
@@ -227,12 +244,25 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
         }
         if (row + 1U < result.cellRows)
         {
-            status = CellCommon_AppendNextRow(&frame, result.cellCols);
+            if (context->embedded)
+            {
+                if (!Buffer_AppendCString(&frame, "\x1b[") ||
+                    !Buffer_AppendU32(&frame, top + row + 2U) ||
+                    !Buffer_AppendByte(&frame, ';') ||
+                    !Buffer_AppendU32(&frame, left + 1U) ||
+                    !Buffer_AppendByte(&frame, 'H'))
+                {
+                    status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                    goto done;
+                }
+            }
+            else
+                status = CellCommon_AppendNextRow(&frame, result.cellCols);
             if (status != TERMAGE_STATUS_OK)
                 goto done;
         }
     }
-    if (!Buffer_AppendCString(&frame, "\x1b[0m\n"))
+    if (!Buffer_AppendCString(&frame, context->embedded ? "\x1b[0m" : "\x1b[0m\n"))
     {
         status = TERMAGE_STATUS_OUT_OF_MEMORY;
         goto done;

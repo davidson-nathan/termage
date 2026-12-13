@@ -6,6 +6,8 @@
 //! - [`Image`] — owns a `termage_image`; destroyed on [`Drop`].
 //! - [`Animation`] — owns a context-bound `termage_animation`; its lifetime
 //!   prevents the context from being dropped first.
+//! - [`Surface`] — owns a caller-paced renderer for a reserved terminal area
+//!   and borrows its parent context for its lifetime.
 //! - [`Error`] / [`Result`] — status codes mapped from the C ABI.
 //! - [`Placement`] — geometry for [`Context::draw`], with a builder.
 //!
@@ -28,6 +30,7 @@ mod error;
 mod image;
 mod placement;
 mod protocol;
+mod surface;
 
 pub use config::Config;
 pub use animation::{Animation, PixelFormat};
@@ -36,6 +39,7 @@ pub use error::{Error, Result, Status};
 pub use image::Image;
 pub use placement::{Placement, PlacementBuilder};
 pub use protocol::Protocol;
+pub use surface::{Origin, Surface, SurfaceOptions, SurfaceStats};
 
 /// Compile-time version and resource-limit constants mirrored from the C ABI.
 pub const VERSION_MAJOR: u32 = termage_sys::TERMAGE_VERSION_MAJOR;

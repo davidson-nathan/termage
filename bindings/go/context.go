@@ -29,10 +29,10 @@ type CellMetrics struct {
 // Context is an owning handle around termage_context.
 // It is not safe for concurrent use.
 type Context struct {
-	ptr              *C.termage_context
-	closed           atomic.Uint32
-	writeHandle      cgo.Handle // 0 if unused
-	activeAnimations atomic.Int64
+	ptr            *C.termage_context
+	closed         atomic.Uint32
+	writeHandle    cgo.Handle // 0 if unused
+	activeChildren atomic.Int64
 }
 
 // NewContext creates a termage context. cfg may be nil for defaults.
@@ -95,7 +95,7 @@ func contextFinalizer(ctx *Context) {
 	if ctx.closed.Load() != 0 {
 		return
 	}
-	if ctx.activeAnimations.Load() != 0 {
+	if ctx.activeChildren.Load() != 0 {
 		// Finalizer order is not guaranteed. Keep the finalizer installed so an
 		// Animation finalizer can release its C handle first and the context can
 		// then be reclaimed without leaking the bound C context.
@@ -108,12 +108,12 @@ func contextFinalizer(ctx *Context) {
 }
 
 // Close destroys the context. It is safe to call more than once, but returns
-// ErrAnimationLive until all animations created from it are closed.
+// ErrAnimationLive until all animations and surfaces created from it are closed.
 func (ctx *Context) Close() error {
 	if ctx == nil {
 		return nil
 	}
-	if ctx.activeAnimations.Load() != 0 {
+	if ctx.activeChildren.Load() != 0 {
 		return ErrAnimationLive
 	}
 	if !ctx.closed.CompareAndSwap(0, 1) {
