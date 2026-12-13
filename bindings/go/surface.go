@@ -68,7 +68,7 @@ type SurfaceOptions struct {
 }
 
 func (o SurfaceOptions) native() (C.termage_origin, C.termage_placement) {
-	p := C.termage_placement{cols: C.uint32_t(o.Cols), rows: C.uint32_t(o.Rows), halign: C.int32_t(o.HAlign), valign: C.int32_t(o.VAlign), z_index: C.int32_t(o.ZIndex), offset_x_px: C.uint32_t(o.OffsetXPx), offset_y_px: C.uint32_t(o.OffsetYPx)}
+	p := C.termage_placement{cols: C.uint32_t(o.Cols), rows: C.uint32_t(o.Rows), halign: C.int32_t(o.HAlign), valign: C.int32_t(o.VAlign), z_index: C.int32_t(o.ZIndex), offset_x_px: C.uint32_t(o.OffsetXPx), offset_y_px: C.uint32_t(o.OffsetYPx), padding: o.Padding.native()}
 	if o.PreserveAspect {
 		p.preserve_aspect = 1
 	}

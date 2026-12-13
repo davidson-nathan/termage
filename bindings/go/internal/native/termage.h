@@ -147,6 +147,12 @@ extern "C"
         uint32_t grid_rows;
     } termage_cell_metrics;
 
+    /* Interior spacing in terminal cells, in CSS order. */
+    typedef struct termage_insets
+    {
+        uint32_t top, right, bottom, left;
+    } termage_insets;
+
     typedef struct termage_placement
     {
         uint32_t cols; /* 0 = natural size */
@@ -157,6 +163,7 @@ extern "C"
         int32_t z_index;      /* Kitty graphics protocol only; 0 = text layer */
         uint32_t offset_x_px; /* Kitty graphics protocol precise placement */
         uint32_t offset_y_px;
+        termage_insets padding; /* Nonzero sides require a positive remaining size on that axis. */
     } termage_placement;
 
     typedef struct termage_context termage_context;

@@ -37,7 +37,7 @@ pub use animation::{Animation, PixelFormat};
 pub use context::{CellMetrics, Context};
 pub use error::{Error, Result, Status};
 pub use image::Image;
-pub use placement::{Placement, PlacementBuilder};
+pub use placement::{Insets, Placement, PlacementBuilder};
 pub use protocol::Protocol;
 pub use surface::{Origin, Surface, SurfaceOptions, SurfaceStats};
 

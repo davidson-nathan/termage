@@ -221,8 +221,13 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     memset(&input, 0, sizeof input);
     input.imageW = animation->width;
     input.imageH = animation->height;
-    input.targetCols = renderer->placement.cols;
-    input.targetRows = renderer->placement.rows;
+    termage_placement innerPlacement = renderer->placement;
+    termage_origin offset = {0};
+    status = Place_Inner(&innerPlacement, &offset);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    input.targetCols = innerPlacement.cols;
+    input.targetRows = innerPlacement.rows;
     input.preserveAspect = renderer->placement.preserve_aspect != 0;
     input.halign = renderer->placement.halign;
     input.valign = renderer->placement.valign;
@@ -250,8 +255,15 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
         return status;
     }
 
+    if ((uint64_t)result.cellCol + offset.col + renderer->context->origin.col > UINT32_MAX
+        || (uint64_t)result.cellRow + offset.row + renderer->context->origin.row > UINT32_MAX)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    result.cellCol += offset.col;
+    result.cellRow += offset.row;
     renderer->targetPixelWidth = result.outWpx;
     renderer->targetPixelHeight = result.outHpx;
+    result.cellCol += offset.col;
+    result.cellRow += offset.row;
     renderer->targetCellCol = result.cellCol;
     renderer->targetCellRow = result.cellRow;
     renderer->targetCellCols = result.cellCols;

@@ -383,6 +383,7 @@ func (ctx *Context) Draw(img *Image, placement *Placement) error {
 		cPlace.z_index = C.int32_t(placement.ZIndex)
 		cPlace.offset_x_px = C.uint32_t(placement.OffsetXPx)
 		cPlace.offset_y_px = C.uint32_t(placement.OffsetYPx)
+		cPlace.padding = placement.Padding.native()
 		cPlacePtr = &cPlace
 	}
 	return statusError(C.termage_draw(ctx.ptr, img.ptr, cPlacePtr))

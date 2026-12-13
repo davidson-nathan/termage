@@ -555,7 +555,7 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
     input.metrics.cell_height_px = cellH;
     input.metrics.grid_cols = context->metrics.grid_cols;
     input.metrics.grid_rows = context->metrics.grid_rows;
-    status = Place_Compute(&input, &result);
+    status = Place_ComputeDraw(context, placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
     if (result.cellCols > UINT32_MAX / context->blockfitGrid

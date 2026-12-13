@@ -218,6 +218,15 @@ pub struct termage_cell_metrics {
 }
 
 #[repr(C)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
+pub struct termage_insets {
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+    pub left: u32,
+}
+
+#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct termage_placement {
     pub cols: u32,
@@ -228,6 +237,7 @@ pub struct termage_placement {
     pub z_index: i32,
     pub offset_x_px: u32,
     pub offset_y_px: u32,
+    pub padding: termage_insets,
 }
 
 #[repr(C)]
@@ -259,6 +269,7 @@ impl Default for termage_placement {
             z_index: 0,
             offset_x_px: 0,
             offset_y_px: 0,
+            padding: termage_insets::default(),
         }
     }
 }

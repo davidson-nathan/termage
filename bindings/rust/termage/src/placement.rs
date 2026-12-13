@@ -1,6 +1,7 @@
 //! Image placement geometry.
 
 use termage_sys as sys;
+pub use termage_sys::termage_insets as Insets;
 
 /// Where and how to draw an image in the terminal grid.
 ///
@@ -24,6 +25,8 @@ pub struct Placement {
     pub offset_x_px: u32,
     /// Kitty graphics protocol precise Y offset in pixels.
     pub offset_y_px: u32,
+    /// Interior spacing in cells. Each padded axis requires an explicit size.
+    pub padding: Insets,
 }
 
 impl Default for Placement {
@@ -37,6 +40,7 @@ impl Default for Placement {
             z_index: 0,
             offset_x_px: 0,
             offset_y_px: 0,
+            padding: Insets::default(),
         }
     }
 }
@@ -69,6 +73,7 @@ impl Placement {
             z_index: self.z_index,
             offset_x_px: self.offset_x_px,
             offset_y_px: self.offset_y_px,
+            padding: self.padding,
         }
     }
 }
@@ -125,6 +130,12 @@ impl PlacementBuilder {
     /// Kitty graphics protocol pixel offset Y.
     pub fn offset_y_px(mut self, offset_y_px: u32) -> Self {
         self.placement.offset_y_px = offset_y_px;
+        self
+    }
+
+    /// Reserve space inside the target rectangle.
+    pub fn padding(mut self, padding: Insets) -> Self {
+        self.placement.padding = padding;
         self
     }
 

@@ -159,7 +159,7 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
         input.metrics.cell_width_px = 8U;
         input.metrics.cell_height_px = 16U;
     }
-    status = Place_Compute(&input, &result);
+    status = Place_ComputeDraw(context, placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
     if (result.cellCols > UINT32_MAX / grid || result.cellRows > UINT32_MAX / grid)

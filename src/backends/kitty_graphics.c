@@ -1196,7 +1196,7 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     }
     else
     {
-        status = Place_Compute(&placeIn, &placeOut);
+        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)

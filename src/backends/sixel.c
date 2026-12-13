@@ -7,6 +7,8 @@
 #include "detect/resp_parser.h"
 #include "detect/termios_util.h"
 #include "geometry.h"
+
+static termage_status Sixel_EmitCUP(Context *context, uint32_t row, uint32_t col);
 #include "quantize.h"
 
 #include <errno.h>
@@ -1190,12 +1192,26 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     }
     else
     {
-        status = Place_Compute(&placeIn, &placeOut);
+        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)
     {
         return status;
+    }
+
+    /* SIXEL raster placement follows the terminal cursor. The shared
+     * placement calculation supplies the padded cell origin. */
+    if (context->embedded && !context->rendererSessionActive
+        && (placement->padding.top || placement->padding.left))
+    {
+        uint64_t row = (uint64_t)context->origin.row + placeOut.cellRow;
+        uint64_t col = (uint64_t)context->origin.col + placeOut.cellCol;
+        if (row > UINT32_MAX || col > UINT32_MAX)
+            return TERMAGE_STATUS_INVALID_ARGUMENT;
+        status = Sixel_EmitCUP(context, (uint32_t)row, (uint32_t)col);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
     }
 
     if (placeOut.outWpx == 0U || placeOut.outHpx == 0U)

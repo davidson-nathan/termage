@@ -467,7 +467,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     }
     else
     {
-        status = Place_Compute(&placeIn, &placeOut);
+        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)

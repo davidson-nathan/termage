@@ -7,6 +7,7 @@
 #endif
 
 #include "core.h"
+#include "geometry.h"
 
 #include <stdlib.h>
 
@@ -427,7 +428,16 @@ termage_status termage_draw(termage_context *context,
         return TERMAGE_STATUS_UNSUPPORTED;
     }
 
-    return backend->Draw(ctx, img, placement);
+    if (!(placement->padding.top || placement->padding.right || placement->padding.bottom
+          || placement->padding.left))
+        return backend->Draw(ctx, img, placement);
+
+    /* Preserve buffered output if placement or encoding fails. */
+    size_t start = ctx->emitBuffer.count;
+    status = backend->Draw(ctx, img, placement);
+    if (status != TERMAGE_STATUS_OK && ctx->emitBuffer.count >= start)
+        ctx->emitBuffer.count = start;
+    return status;
 }
 
 termage_status termage_clear_screen(termage_context *context)
@@ -762,6 +772,11 @@ termage_status termage_surface_configure(termage_surface *s, const termage_origi
         || (uint64_t)p->cols * p->rows > TERMAGE_MAX_IMAGE_PIXELS || p->halign < -1 || p->halign > 1
         || p->valign < -1 || p->valign > 1)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    termage_placement checked = *p;
+    termage_origin checkedOrigin = *o;
+    status = Place_Inner(&checked, &checkedOrigin);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
     status = termage_surface_clear(s);
     if (status != TERMAGE_STATUS_OK)
         return status;

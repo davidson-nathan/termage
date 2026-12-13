@@ -47,6 +47,11 @@ extern "C"
         uint32_t cellRows; /* cells covered vertically (>= 1) */
     } Place_Result;
 
+    /* Consume padding once before passing the inner box to a backend. */
+    termage_status Place_Inner(termage_placement *box, termage_origin *origin);
+
+    termage_status Place_ComputeDraw(Context *context, const termage_placement *placement,
+                                     Place_Input *input, Place_Result *out);
     termage_status Place_Compute(const Place_Input *input, Place_Result *out);
 
     /* Box-filter downscale / nearest upscale into a new owned Image. Output

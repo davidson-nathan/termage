@@ -123,6 +123,53 @@ static void Place_FitAspect(uint32_t imageW, uint32_t imageH, uint32_t boxW, uin
     }
 }
 
+termage_status Place_Inner(termage_placement *box, termage_origin *origin)
+{
+    const termage_insets p = box->padding;
+    uint64_t horizontal = (uint64_t)p.left + p.right;
+    uint64_t vertical = (uint64_t)p.top + p.bottom;
+
+    if ((horizontal && horizontal >= box->cols) || (vertical && vertical >= box->rows)
+        || (uint64_t)origin->col + p.left > INT32_MAX
+        || (uint64_t)origin->row + p.top > INT32_MAX)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+
+    origin->col += p.left;
+    origin->row += p.top;
+    box->cols -= (uint32_t)horizontal;
+    box->rows -= (uint32_t)vertical;
+    box->padding = (termage_insets){0};
+    return TERMAGE_STATUS_OK;
+}
+
+/* Standalone output starts at the current cursor. Embedded draws start at
+ * the writer's origin, which may differ from the padded content origin. */
+termage_status Place_ComputeDraw(Context *context, const termage_placement *placement,
+                                 Place_Input *input, Place_Result *out)
+{
+    const termage_insets p = placement->padding;
+    if (!(p.top || p.right || p.bottom || p.left))
+        return Place_Compute(input, out);
+
+    termage_placement inner = *placement;
+    termage_origin offset = {0};
+    termage_status status = Place_Inner(&inner, &offset);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    input->targetCols = inner.cols;
+    input->targetRows = inner.rows;
+    status = Place_Compute(input, out);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+
+    if ((uint64_t)out->cellCol + offset.col > UINT32_MAX
+        || (uint64_t)out->cellRow + offset.row > UINT32_MAX)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    out->cellCol += offset.col;
+    out->cellRow += offset.row;
+    return TERMAGE_STATUS_OK;
+}
+
 termage_status Place_Compute(const Place_Input *input, Place_Result *out)
 {
     uint32_t cellW;

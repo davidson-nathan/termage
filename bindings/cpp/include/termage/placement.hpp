@@ -8,6 +8,8 @@
 namespace termage
 {
 
+using Insets = termage_insets;
+
 class Placement
 {
 public:
@@ -61,6 +63,12 @@ public:
         return *this;
     }
 
+    Placement &Padding(Insets padding) noexcept
+    {
+        m_padding = padding;
+        return *this;
+    }
+
     [[nodiscard]] termage_placement ToC() const noexcept
     {
         termage_placement placement{};
@@ -72,6 +80,7 @@ public:
         placement.z_index = m_zIndex;
         placement.offset_x_px = m_offsetXPx;
         placement.offset_y_px = m_offsetYPx;
+        placement.padding = m_padding;
         return placement;
     }
 
@@ -84,6 +93,7 @@ private:
     int32_t m_zIndex = 0;
     uint32_t m_offsetXPx = 0;
     uint32_t m_offsetYPx = 0;
+    Insets m_padding{};
 };
 
 } // namespace termage

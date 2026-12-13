@@ -167,6 +167,12 @@ extern "C"
         uint32_t grid_rows;
     } termage_cell_metrics;
 
+    /* Interior spacing in terminal cells, in CSS order. */
+    typedef struct termage_insets
+    {
+        uint32_t top, right, bottom, left;
+    } termage_insets;
+
     typedef struct termage_placement
     {
         uint32_t cols; /* 0 = natural size */
@@ -177,6 +183,7 @@ extern "C"
         int32_t z_index;      /* Kitty graphics protocol only; 0 = text layer */
         uint32_t offset_x_px; /* Kitty graphics protocol precise placement */
         uint32_t offset_y_px;
+        termage_insets padding; /* Nonzero sides require a positive remaining size on that axis. */
     } termage_placement;
 
     typedef struct termage_context termage_context;
@@ -1290,6 +1297,11 @@ extern "C"
         uint32_t cellRows; /* cells covered vertically (>= 1) */
     } Place_Result;
 
+    /* Consume padding once before passing the inner box to a backend. */
+    termage_status Place_Inner(termage_placement *box, termage_origin *origin);
+
+    termage_status Place_ComputeDraw(Context *context, const termage_placement *placement,
+                                     Place_Input *input, Place_Result *out);
     termage_status Place_Compute(const Place_Input *input, Place_Result *out);
 
     /* Box-filter downscale / nearest upscale into a new owned Image. Output
@@ -39756,7 +39768,7 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
     input.metrics.cell_height_px = cellH;
     input.metrics.grid_cols = context->metrics.grid_cols;
     input.metrics.grid_rows = context->metrics.grid_rows;
-    status = Place_Compute(&input, &result);
+    status = Place_ComputeDraw(context, placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
     if (result.cellCols > UINT32_MAX / context->blockfitGrid
@@ -40355,7 +40367,7 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
         input.metrics.cell_width_px = 8U;
         input.metrics.cell_height_px = 16U;
     }
-    status = Place_Compute(&input, &result);
+    status = Place_ComputeDraw(context, placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
     if (result.cellCols > UINT32_MAX / grid || result.cellRows > UINT32_MAX / grid)
@@ -41137,7 +41149,7 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
     }
     else
     {
-        status = Place_Compute(&placeIn, &placeOut);
+        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)
@@ -41838,7 +41850,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     }
     else
     {
-        status = Place_Compute(&placeIn, &placeOut);
+        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)
@@ -43271,7 +43283,7 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     }
     else
     {
-        status = Place_Compute(&placeIn, &placeOut);
+        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)
@@ -45757,6 +45769,8 @@ const BackendVTable *Backend_Get(termage_protocol protocol)
 #endif
 
 
+static termage_status Sixel_EmitCUP(Context *context, uint32_t row, uint32_t col);
+
 
 /* SIXEL graphics backend.
  *
@@ -46928,12 +46942,26 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     }
     else
     {
-        status = Place_Compute(&placeIn, &placeOut);
+        status = Place_ComputeDraw(context, placement, &placeIn, &placeOut);
     }
 
     if (status != TERMAGE_STATUS_OK)
     {
         return status;
+    }
+
+    /* SIXEL raster placement follows the terminal cursor. The shared
+     * placement calculation supplies the padded cell origin. */
+    if (context->embedded && !context->rendererSessionActive
+        && (placement->padding.top || placement->padding.left))
+    {
+        uint64_t row = (uint64_t)context->origin.row + placeOut.cellRow;
+        uint64_t col = (uint64_t)context->origin.col + placeOut.cellCol;
+        if (row > UINT32_MAX || col > UINT32_MAX)
+            return TERMAGE_STATUS_INVALID_ARGUMENT;
+        status = Sixel_EmitCUP(context, (uint32_t)row, (uint32_t)col);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
     }
 
     if (placeOut.outWpx == 0U || placeOut.outHpx == 0U)
@@ -55856,6 +55884,53 @@ static void Place_FitAspect(uint32_t imageW, uint32_t imageH, uint32_t boxW, uin
     }
 }
 
+termage_status Place_Inner(termage_placement *box, termage_origin *origin)
+{
+    const termage_insets p = box->padding;
+    uint64_t horizontal = (uint64_t)p.left + p.right;
+    uint64_t vertical = (uint64_t)p.top + p.bottom;
+
+    if ((horizontal && horizontal >= box->cols) || (vertical && vertical >= box->rows)
+        || (uint64_t)origin->col + p.left > INT32_MAX
+        || (uint64_t)origin->row + p.top > INT32_MAX)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+
+    origin->col += p.left;
+    origin->row += p.top;
+    box->cols -= (uint32_t)horizontal;
+    box->rows -= (uint32_t)vertical;
+    box->padding = (termage_insets){0};
+    return TERMAGE_STATUS_OK;
+}
+
+/* Standalone output starts at the current cursor. Embedded draws start at
+ * the writer's origin, which may differ from the padded content origin. */
+termage_status Place_ComputeDraw(Context *context, const termage_placement *placement,
+                                 Place_Input *input, Place_Result *out)
+{
+    const termage_insets p = placement->padding;
+    if (!(p.top || p.right || p.bottom || p.left))
+        return Place_Compute(input, out);
+
+    termage_placement inner = *placement;
+    termage_origin offset = {0};
+    termage_status status = Place_Inner(&inner, &offset);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    input->targetCols = inner.cols;
+    input->targetRows = inner.rows;
+    status = Place_Compute(input, out);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+
+    if ((uint64_t)out->cellCol + offset.col > UINT32_MAX
+        || (uint64_t)out->cellRow + offset.row > UINT32_MAX)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    out->cellCol += offset.col;
+    out->cellRow += offset.row;
+    return TERMAGE_STATUS_OK;
+}
+
 termage_status Place_Compute(const Place_Input *input, Place_Result *out)
 {
     uint32_t cellW;
@@ -58015,8 +58090,13 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     memset(&input, 0, sizeof input);
     input.imageW = animation->width;
     input.imageH = animation->height;
-    input.targetCols = renderer->placement.cols;
-    input.targetRows = renderer->placement.rows;
+    termage_placement innerPlacement = renderer->placement;
+    termage_origin offset = {0};
+    status = Place_Inner(&innerPlacement, &offset);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    input.targetCols = innerPlacement.cols;
+    input.targetRows = innerPlacement.rows;
     input.preserveAspect = renderer->placement.preserve_aspect != 0;
     input.halign = renderer->placement.halign;
     input.valign = renderer->placement.valign;
@@ -58044,8 +58124,15 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
         return status;
     }
 
+    if ((uint64_t)result.cellCol + offset.col + renderer->context->origin.col > UINT32_MAX
+        || (uint64_t)result.cellRow + offset.row + renderer->context->origin.row > UINT32_MAX)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    result.cellCol += offset.col;
+    result.cellRow += offset.row;
     renderer->targetPixelWidth = result.outWpx;
     renderer->targetPixelHeight = result.outHpx;
+    result.cellCol += offset.col;
+    result.cellRow += offset.row;
     renderer->targetCellCol = result.cellCol;
     renderer->targetCellRow = result.cellRow;
     renderer->targetCellCols = result.cellCols;
@@ -60001,7 +60088,16 @@ termage_status termage_draw(termage_context *context,
         return TERMAGE_STATUS_UNSUPPORTED;
     }
 
-    return backend->Draw(ctx, img, placement);
+    if (!(placement->padding.top || placement->padding.right || placement->padding.bottom
+          || placement->padding.left))
+        return backend->Draw(ctx, img, placement);
+
+    /* Preserve buffered output if placement or encoding fails. */
+    size_t start = ctx->emitBuffer.count;
+    status = backend->Draw(ctx, img, placement);
+    if (status != TERMAGE_STATUS_OK && ctx->emitBuffer.count >= start)
+        ctx->emitBuffer.count = start;
+    return status;
 }
 
 termage_status termage_clear_screen(termage_context *context)
@@ -60336,6 +60432,11 @@ termage_status termage_surface_configure(termage_surface *s, const termage_origi
         || (uint64_t)p->cols * p->rows > TERMAGE_MAX_IMAGE_PIXELS || p->halign < -1 || p->halign > 1
         || p->valign < -1 || p->valign > 1)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    termage_placement checked = *p;
+    termage_origin checkedOrigin = *o;
+    status = Place_Inner(&checked, &checkedOrigin);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
     status = termage_surface_clear(s);
     if (status != TERMAGE_STATUS_OK)
         return status;
