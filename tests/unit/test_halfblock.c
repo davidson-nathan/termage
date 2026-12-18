@@ -1,3 +1,4 @@
+#include "codec/codec.h"
 #include "core.h"
 #include "geometry.h"
 
@@ -851,8 +852,9 @@ static int TestGoldenFilesMatch(void)
 static termage_status ReadPngFixture(const char *name, uint8_t **data, size_t *size)
 {
     static const char *kPrefixes[] = {
-        "tests/fixtures/png/",       "../tests/fixtures/png/",       "../../tests/fixtures/png/",
-        "tests/fixtures/halfblock/", "../tests/fixtures/halfblock/", "../../tests/fixtures/halfblock/",
+        "tests/fixtures/png/",          "../tests/fixtures/png/",
+        "../../tests/fixtures/png/",    "tests/fixtures/halfblock/",
+        "../tests/fixtures/halfblock/", "../../tests/fixtures/halfblock/",
     };
     char path[256];
     size_t index;
@@ -1167,9 +1169,155 @@ static int TestClearRegion(void)
     return 0;
 }
 
+static int TestGifWebpFixtures(void)
+{
+    static const char *const k_prefixes[] = {"tests/fixtures/", "../tests/fixtures/",
+                                             "../../tests/fixtures/"};
+    static const char *const k_stills[] = {"gif/basic.gif", "gif/transparent.gif",
+                                           "webp/one_pixel_lossless.webp", "webp/lossy_alpha.webp"};
+    termage_config config;
+    size_t index;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.color_depth_hint = 24;
+    config.background_rgba = 0xFF000000u;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+
+    for (index = 0U; index < sizeof k_stills / sizeof k_stills[0]; ++index)
+    {
+        Capture capture;
+        uint8_t *data = NULL;
+        size_t size = 0U;
+        size_t prefix;
+        int loaded = -1;
+        termage_context *context = NULL;
+        termage_image *image = NULL;
+        termage_placement placement;
+
+        memset(&capture, 0, sizeof capture);
+        config.write_user_data = &capture;
+
+        for (prefix = 0U; prefix < sizeof k_prefixes / sizeof k_prefixes[0]; ++prefix)
+        {
+            char path[256];
+            int length = snprintf(path, sizeof path, "%s%s", k_prefixes[prefix], k_stills[index]);
+
+            if (length > 0 && (size_t)length < sizeof path
+                && File_Read(path, &data, &size) == TERMAGE_STATUS_OK)
+            {
+                loaded = 0;
+                break;
+            }
+        }
+
+        CHECK(loaded == 0);
+        CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+        ApplyCellMetrics((Context *)context);
+        CHECK(termage_image_load(context, data, size, &image) == TERMAGE_STATUS_OK);
+        memset(&placement, 0, sizeof placement);
+        placement.cols = 2U;
+        placement.rows = 2U;
+        placement.preserve_aspect = 0;
+        placement.halign = -1;
+        placement.valign = -1;
+        CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+        CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+        CHECK(capture.count > 0U);
+        CHECK(CaptureContainsCString(&capture, "\x1b[38;2;"));
+        termage_image_destroy(image);
+        termage_context_destroy(context);
+        CaptureFree(&capture);
+        free(data);
+    }
+
+    {
+        static const char *const k_anims[] = {"gif/animated.gif", "gif/animated_disposal3.gif",
+                                              "webp/animated.webp"};
+
+        for (index = 0U; index < sizeof k_anims / sizeof k_anims[0]; ++index)
+        {
+            Capture capture;
+            uint8_t *data = NULL;
+            size_t size = 0U;
+            size_t prefix;
+            int loaded = -1;
+            termage_context *context = NULL;
+            termage_animation *animation = NULL;
+            termage_placement placement;
+            uint64_t now = 0U;
+            uint64_t nextDue = 0U;
+            int isWebp = strstr(k_anims[index], ".webp") != NULL;
+            int ticks;
+
+            memset(&capture, 0, sizeof capture);
+            config.write_user_data = &capture;
+
+            for (prefix = 0U; prefix < sizeof k_prefixes / sizeof k_prefixes[0]; ++prefix)
+            {
+                char path[256];
+                int length =
+                    snprintf(path, sizeof path, "%s%s", k_prefixes[prefix], k_anims[index]);
+
+                if (length > 0 && (size_t)length < sizeof path
+                    && File_Read(path, &data, &size) == TERMAGE_STATUS_OK)
+                {
+                    loaded = 0;
+                    break;
+                }
+            }
+
+            CHECK(loaded == 0);
+            CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+            ApplyCellMetrics((Context *)context);
+            if (isWebp)
+            {
+                CHECK(termage_animation_load_webp(context, data, size, &animation)
+                      == TERMAGE_STATUS_OK);
+            }
+            else
+            {
+                CHECK(termage_animation_load_gif(context, data, size, &animation)
+                      == TERMAGE_STATUS_OK);
+            }
+            memset(&placement, 0, sizeof placement);
+            placement.cols = 2U;
+            placement.rows = 2U;
+            placement.preserve_aspect = 0;
+            placement.halign = -1;
+            placement.valign = -1;
+            CHECK(termage_animation_play(animation, &placement, now, &nextDue)
+                  == TERMAGE_STATUS_OK);
+            CHECK(capture.count > 0U);
+            CHECK(CaptureContainsCString(&capture, "\x1b"
+                                                   "8"));
+            CHECK(!CaptureContainsCString(&capture, "\x1b[1;1H"));
+
+            for (ticks = 0; ticks < 64 && ((Animation *)animation)->playing; ++ticks)
+            {
+                now = nextDue;
+                CHECK(termage_animation_tick(animation, now, &nextDue) == TERMAGE_STATUS_OK);
+            }
+            CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+            termage_animation_destroy(animation);
+            termage_context_destroy(context);
+            CaptureFree(&capture);
+            free(data);
+        }
+    }
+
+    return 0;
+}
+
 int main(void)
 {
     if (TestExactTruecolor() != 0)
+    {
+        return 1;
+    }
+
+    if (TestGifWebpFixtures() != 0)
     {
         return 1;
     }

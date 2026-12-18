@@ -46,5 +46,14 @@ rectangle. Rust borrows the parent context until the surface is dropped. Use
 `Surface::present_rgba` for decoded frames or `Surface::draw` for
 an existing image; `Origin`, `SurfaceOptions`, and `SurfaceStats` are exported
 from the crate root. Calls sharing a terminal writer should be serialized.
+
+`Placement` carries a `Layer` (`LayerPlane` plus an `order` tie-breaker) and a
+`CellPadding`. Build them with `Layer::above_text`, `Layer::behind_text`,
+`Layer::behind_background`, and `Placement::builder().layer(...)`. Query
+`Context::layer_capabilities` for the resolved backend, then use
+`Surface::set_occlusions` / `Surface::clear_occlusions` to mask cell-rendered
+popups and `Surface::set_layer` to restack without clearing the surface.
+`Layer`, `LayerPlane`, `LayerCapabilities`, `Rect`, and `CellPadding` are
+exported from the crate root.
 See the [embedding guide](../../docs/embedding.md#embedded-images-video-and-animations)
 for placement, compositor and cleanup guidance.

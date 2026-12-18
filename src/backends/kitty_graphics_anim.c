@@ -1088,7 +1088,7 @@ static termage_status KittyGraphicsAnim_FlushPacket(Context *context, Buffer *st
     return status;
 }
 
-termage_status KittyGraphicsAnim_Play(Animation *animation)
+termage_status KittyGraphicsAnim_TryPlay(Animation *animation, bool *outTooLarge)
 {
     Buffer *stream;
     Place_Result placeOut;
@@ -1105,6 +1105,11 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
     int length;
 
     (void)TERMAGE_KITTY_GRAPHICS_MAX_DIM;
+
+    if (outTooLarge != NULL)
+    {
+        *outTooLarge = false;
+    }
 
     status = KittyGraphicsAnim_RequireSession(animation);
 
@@ -1129,6 +1134,11 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
      * be exceeded rather than constructing an unbounded stream. */
     if (animation->totalBytes > (uint64_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
     {
+        if (outTooLarge != NULL)
+        {
+            *outTooLarge = true;
+        }
+
         return TERMAGE_STATUS_IO;
     }
 
@@ -1155,6 +1165,14 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
 
     if (status != TERMAGE_STATUS_OK)
     {
+        /* Pre-emit build overflow means the aggregate stream cannot fit in
+         * one packet; the caller falls back to host-paced root edits. */
+        if (outTooLarge != NULL
+            && (status == TERMAGE_STATUS_IO || status == TERMAGE_STATUS_OUT_OF_MEMORY))
+        {
+            *outTooLarge = true;
+        }
+
         return status;
     }
 
@@ -1190,6 +1208,12 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
 
         if (status != TERMAGE_STATUS_OK)
         {
+            if (outTooLarge != NULL
+                && (status == TERMAGE_STATUS_IO || status == TERMAGE_STATUS_OUT_OF_MEMORY))
+            {
+                *outTooLarge = true;
+            }
+
             return status;
         }
     }
@@ -1225,7 +1249,17 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
     }
 
     animation->kittyGraphicsImageId = imageId;
+
+    /* From here bytes are emitted; a failure is a real terminal write error
+     * and must not be reported as an oversize fallback. */
     return KittyGraphicsAnim_FlushBuilt(context, stream);
+}
+
+termage_status KittyGraphicsAnim_Play(Animation *animation)
+{
+    bool tooLarge = false;
+
+    return KittyGraphicsAnim_TryPlay(animation, &tooLarge);
 }
 
 termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation)
@@ -1345,6 +1379,7 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char 
     uint32_t outH;
     int quiet;
     bool withPlace = action == 'T';
+    bool finiteEdit;
 
     status = KittyGraphicsAnim_RequireSession(animation);
 
@@ -1353,12 +1388,21 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char 
         return status;
     }
 
-    if (!animation->streaming || animation->streamCurrent == NULL)
+    renderer = animation->renderer;
+    finiteEdit = !animation->streaming && renderer->kittyFiniteHostEdit;
+
+    if (!finiteEdit)
+    {
+        if (!animation->streaming || animation->streamCurrent == NULL)
+        {
+            return TERMAGE_STATUS_INVALID_ARGUMENT;
+        }
+    }
+    else if (animation->frameCount == 0U || animation->currentIndex >= animation->frameCount)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    renderer = animation->renderer;
     image = renderer->sessionImage;
 
     if (image == NULL)
@@ -1366,11 +1410,25 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char 
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Animation_StreamPrepareImage(animation, image);
-
-    if (status != TERMAGE_STATUS_OK)
+    if (finiteEdit)
     {
-        return status;
+        const AnimFrame *frame = &animation->frames[animation->currentIndex];
+
+        image->pixels = frame->pixels;
+        image->width = animation->width;
+        image->height = animation->height;
+        image->stride = animation->width * 4U;
+        image->frameCount = 1U;
+        image->isOpaque = false;
+    }
+    else
+    {
+        status = Animation_StreamPrepareImage(animation, image);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            return status;
+        }
     }
 
     outW = image->width;
@@ -1397,18 +1455,23 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char 
         uint32_t rectH = outH;
         KittyAnimDirtyRect rect;
 
-        if (action == 'f' && renderer->previousFrame.data != NULL && renderer->previousWidth == outW
-            && renderer->previousHeight == outH)
+        if (action == 'f')
         {
-            if (KittyGraphicsAnim_SelectPartialRect(animation->context, renderer,
-                                                    renderer->previousFrame.data, image->pixels,
-                                                    outW, outH, 0U, 0U, 0U, 0U, 0U, 0U, 0U, &rect))
+            /* Ticks can skip frames, so compare against the last transmitted
+             * canvas rather than the preceding frame or its source rectangle. */
+            if (renderer->previousFrame.data != NULL && renderer->previousFrame.count != 0U
+                && renderer->previousWidth == outW && renderer->previousHeight == outH)
             {
-                partial = true;
-                originX = rect.x;
-                originY = rect.y;
-                rectW = rect.w;
-                rectH = rect.h;
+                if (KittyGraphicsAnim_SelectPartialRect(
+                        animation->context, renderer, renderer->previousFrame.data, image->pixels,
+                        outW, outH, 0U, 0U, 0U, 0U, 0U, 0U, 0U, &rect))
+                {
+                    partial = true;
+                    originX = rect.x;
+                    originY = rect.y;
+                    rectW = rect.w;
+                    rectH = rect.h;
+                }
             }
         }
 
@@ -1429,7 +1492,11 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char 
         /* Best-effort canvas snapshot for the next dirty-rect compare. A
          * failed copy just forces the next live edit onto the full-frame
          * path; the frame itself already flushed. */
-        (void)KittyGraphicsAnim_RememberFrame(renderer, image->pixels, outW, outH);
+        if (KittyGraphicsAnim_RememberFrame(renderer, image->pixels, outW, outH)
+            != TERMAGE_STATUS_OK)
+        {
+            renderer->previousFrame.count = 0U;
+        }
         animation->redrawCount += 1U;
     }
 

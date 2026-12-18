@@ -678,6 +678,10 @@ extern "C"
          * Animation; these fields mirror the first-frame view only. */
         uint32_t frameCount;
         uint32_t delayMs;
+        /* True when the encoded input is a multi-frame GIF or WebP container
+         * even though decode returned only frame 0. Lets backends avoid
+         * emitting raw container bytes that would animate unexpectedly. */
+        bool sourceAnimated;
     } Image;
 
     termage_status Image_CheckLimits(uint32_t width, uint32_t height, uint32_t stride);
@@ -962,8 +966,7 @@ extern "C"
         Buffer iterm2Osc;
         int iterm2PngCompressionLevel;
         bool iterm2SessionPrepared;
-        bool iterm2GifPassthrough;
-        bool iterm2GifSubmitted;
+        bool iterm2SourceSubmitted;
         uint64_t iterm2FrameCount;
         size_t iterm2LastPngBytes;
         size_t iterm2LastOutputBytes;
@@ -1115,6 +1118,10 @@ extern "C"
         uint8_t *sourceBytes;
         size_t sourceSize;
         ImageFormat sourceFormat;
+        /* Container loop count captured at source attachment. A later
+         * termage_animation_set_loop override makes retained bytes
+         * unrepresentative, so backends must not replay them. */
+        uint32_t sourceLoopCount;
 
         /* Cumulative bytes of frame pixel storage (every frame is a full-canvas
          * RGBA copy). Tracked so Animation_FeedFrame can reject a hostile
@@ -1196,6 +1203,11 @@ extern "C"
         uint32_t kittyDbImageIds[2];
         uint32_t kittyDbPlacementIds[2]; /* 0 when kittyPlacementIds is false */
         bool kittyDbSlotLive[2];         /* terminal still holds this slot's image */
+
+        /* Finite host-paced fallback for animation-capable Kitty when the
+         * terminal-driven preload would exceed the writer packet budget.
+         * Frames are edited into one root image via a=T then a=f,r=1. */
+        bool kittyFiniteHostEdit;
     } AnimationRenderer;
 
     termage_status AnimationRenderer_Prepare(Animation *animation);
@@ -1244,6 +1256,10 @@ extern "C"
      * renderer session identity (kittyImageId + placement). Live streaming
      * edits the root frame in place without a=a control commands. */
     termage_status KittyGraphicsAnim_Play(Animation *animation);
+    /* Internal preload attempt. Sets *outTooLarge when the bounded writer
+     * budget would be exceeded before any byte is emitted, so the caller can
+     * fall back to host-paced root edits. */
+    termage_status KittyGraphicsAnim_TryPlay(Animation *animation, bool *outTooLarge);
     termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation);
     termage_status KittyGraphicsAnim_DeleteImage(Context *context, uint32_t imageId);
     termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation);
@@ -1849,47 +1865,43 @@ extern "C"
 {
 #endif
 
-typedef struct WebpBackendDecoder WebpBackendDecoder;
+    typedef struct WebpBackendDecoder WebpBackendDecoder;
 
-typedef struct WebpBackendAnimInfo
-{
-    uint32_t canvasWidth;
-    uint32_t canvasHeight;
-    uint32_t frameCount;
-    uint32_t loopCount;
-} WebpBackendAnimInfo;
+    typedef struct WebpBackendAnimInfo
+    {
+        uint32_t canvasWidth;
+        uint32_t canvasHeight;
+        uint32_t frameCount;
+        uint32_t loopCount;
+    } WebpBackendAnimInfo;
 
-typedef struct WebpBackendFrameMeta
-{
-    uint32_t x;
-    uint32_t y;
-    uint32_t width;
-    uint32_t height;
-    uint8_t dispose; /* WebPMuxAnimDispose: 0 none, 1 background */
-    uint8_t blend; /* WebPMuxAnimBlend: 0 blend, 1 no-blend */
-    bool valid;
-} WebpBackendFrameMeta;
+    typedef struct WebpBackendFrameMeta
+    {
+        uint32_t x;
+        uint32_t y;
+        uint32_t width;
+        uint32_t height;
+        uint8_t dispose; /* WebPMuxAnimDispose: 0 none, 1 background */
+        uint8_t blend;   /* WebPMuxAnimBlend: 0 blend, 1 no-blend */
+        bool valid;
+    } WebpBackendFrameMeta;
 
-/* Internal WebP backend seam. The decoder owns limits and animation storage;
- * the selected backend owns only libwebp API adaptation and decode buffers. */
-int Webp_Backend_GetFeatures(const uint8_t *data, size_t size, int *width,
-                             int *height);
-uint8_t *Webp_Backend_DecodeRgba(const uint8_t *data, size_t size, int *width,
-                                 int *height);
-void Webp_Backend_Free(void *pixels);
-const char *Webp_Backend_Name(void);
+    /* Internal WebP backend seam. The decoder owns limits and animation storage;
+     * the selected backend owns only libwebp API adaptation and decode buffers. */
+    int Webp_Backend_GetFeatures(const uint8_t *data, size_t size, int *width, int *height,
+                                 int *hasAnimation);
+    uint8_t *Webp_Backend_DecodeRgba(const uint8_t *data, size_t size, int *width, int *height);
+    void Webp_Backend_Free(void *pixels);
+    const char *Webp_Backend_Name(void);
 
-WebpBackendDecoder *Webp_Backend_AnimNew(const uint8_t *data, size_t size);
-int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder,
-                             WebpBackendAnimInfo *info);
-int Webp_Backend_AnimHasMoreFrames(WebpBackendDecoder *decoder);
-int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels,
-                             int *timestamp);
-/* 1-based frame number. Fills *meta from the demux iterator when available. */
-int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
-                                  uint32_t frameNumber,
-                                  WebpBackendFrameMeta *meta);
-void Webp_Backend_AnimDelete(WebpBackendDecoder *decoder);
+    WebpBackendDecoder *Webp_Backend_AnimNew(const uint8_t *data, size_t size);
+    int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder, WebpBackendAnimInfo *info);
+    int Webp_Backend_AnimHasMoreFrames(WebpBackendDecoder *decoder);
+    int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels, int *timestamp);
+    /* 1-based frame number. Fills *meta from the demux iterator when available. */
+    int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder, uint32_t frameNumber,
+                                      WebpBackendFrameMeta *meta);
+    void Webp_Backend_AnimDelete(WebpBackendDecoder *decoder);
 
 #ifdef __cplusplus
 }
@@ -39701,19 +39713,36 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
             && CellCommon_CellEqual(cell, &context->blockfitPreviousCells[index]))
             continue;
         /* Adjacent changed cells form one run. Restart after any gap or wrap. */
-        if ((session || context->embedded)
-            && (!context->embedded || index != nextCell || index % cols == 0U))
+        if ((session || context->embedded) && (index != nextCell || index % cols == 0U))
         {
-            char move[48];
-            int length =
-                snprintf(move, sizeof move, "\x1b[%u;%uH", originRow + (uint32_t)(index / cols),
-                         originCol + (uint32_t)(index % cols));
-            if (length < 0 || (size_t)length >= sizeof move
-                || !Buffer_Append(&context->blockfitFrame, move, (size_t)length))
+            if (context->embedded)
             {
-                status = TERMAGE_STATUS_OUT_OF_MEMORY;
-                goto done;
+                char move[48];
+                int length =
+                    snprintf(move, sizeof move, "\x1b[%u;%uH", originRow + (uint32_t)(index / cols),
+                             originCol + (uint32_t)(index % cols));
+
+                if (length < 0 || (size_t)length >= sizeof move
+                    || !Buffer_Append(&context->blockfitFrame, move, (size_t)length))
+                {
+                    status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                    goto done;
+                }
             }
+            else
+            {
+                /* Standalone sessions return via DECRC, so anchor with the
+                 * shared relative cursor move instead of absolute CUP. */
+                status = CellCommon_AppendMove(&context->blockfitFrame,
+                                               originRow + (uint32_t)(index / cols),
+                                               originCol + (uint32_t)(index % cols));
+
+                if (status != TERMAGE_STATUS_OK)
+                {
+                    goto done;
+                }
+            }
+
             haveSgr = false;
         }
         if (Blockfit_Depth(context) == 256)
@@ -40507,11 +40536,20 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
         context->rendererSubmitting ? context->rendererTargetCellCol - 1U : context->origin.col;
     uint32_t top =
         context->rendererSubmitting ? context->rendererTargetCellRow - 1U : context->origin.row;
+    /* Standalone host-paced frames return via DECRC, so each row must be
+     * anchored with a relative move and must never scroll the terminal. */
+    bool anchorRows = context->rendererSubmitting && !context->embedded;
     for (uint32_t row = 0U; row < result.cellRows; ++row)
     {
         bool haveSgr = false;
         CellColorSpec previousFg = {0};
         CellColorSpec previousBg = {0};
+        if (anchorRows)
+        {
+            status = CellCommon_AppendMove(&frame, top + row + 1U, left + 1U);
+            if (status != TERMAGE_STATUS_OK)
+                goto done;
+        }
         for (uint32_t col = 0U; col < result.cellCols; ++col)
         {
             uint8_t background[3];
@@ -40567,13 +40605,13 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
                     goto done;
                 }
             }
-            else
+            else if (!anchorRows)
                 status = CellCommon_AppendNextRow(&frame, result.cellCols);
             if (status != TERMAGE_STATUS_OK)
                 goto done;
         }
     }
-    if (!Buffer_AppendCString(&frame, context->embedded ? "\x1b[0m" : "\x1b[0m\n"))
+    if (!Buffer_AppendCString(&frame, context->embedded || anchorRows ? "\x1b[0m" : "\x1b[0m\n"))
     {
         status = TERMAGE_STATUS_OUT_OF_MEMORY;
         goto done;
@@ -41667,7 +41705,15 @@ static bool Iterm2_CanPassthrough(const Context *context, const Image *image,
         return false;
     }
 
-    if (image->sourceFormat == ImageFormat_Png || image->sourceFormat == ImageFormat_Jpeg)
+    /* Multi-frame containers loaded through the still API must render their
+     * decoded frame 0, not animate the retained container on iTerm2. */
+    if (image->sourceAnimated)
+    {
+        return false;
+    }
+
+    if (image->sourceFormat == ImageFormat_Png || image->sourceFormat == ImageFormat_Jpeg
+        || image->sourceFormat == ImageFormat_Gif || image->sourceFormat == ImageFormat_Webp)
     {
         return Iterm2_OscFits(context, placeOut, placement, image->sourceSize);
     }
@@ -41687,7 +41733,7 @@ static void Iterm2_StopSession(Context *context)
     Buffer_Destroy(&context->iterm2Base64);
     Buffer_Destroy(&context->iterm2Osc);
     context->iterm2SessionPrepared = false;
-    context->iterm2GifSubmitted = false;
+    context->iterm2SourceSubmitted = false;
     context->iterm2FrameCount = 0U;
     context->iterm2LastPngBytes = 0U;
     context->iterm2LastOutputBytes = 0U;
@@ -41747,7 +41793,7 @@ static termage_status Iterm2_PrepareSession(Context *context)
 
     context->iterm2PngCompressionLevel = compressionLevel;
     context->iterm2SessionPrepared = true;
-    context->iterm2GifSubmitted = false;
+    context->iterm2SourceSubmitted = false;
     context->iterm2FrameCount = 0U;
     context->iterm2LastPngBytes = 0U;
     context->iterm2LastOutputBytes = 0U;
@@ -41760,7 +41806,7 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
 {
     const uint8_t *payload;
     size_t payloadSize;
-    bool useGif;
+    bool usePassthrough;
     size_t pixelCount;
     Image scaled;
     termage_status status;
@@ -41771,7 +41817,7 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (context->iterm2GifSubmitted)
+    if (context->iterm2SourceSubmitted)
     {
         context->iterm2FrameCount += 1U;
         context->iterm2LastPngBytes = 0U;
@@ -41779,20 +41825,21 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         return TERMAGE_STATUS_OK;
     }
 
-    useGif = Iterm2_TargetGateProven(context) && context->iterm2GifPassthrough
-             && context->rendererSourceFinite && context->rendererSourceFormat == ImageFormat_Gif
-             && context->rendererSourceBytes != NULL && context->rendererSourceSize > 0U
-             && context->rendererSourceWidth == image->width
-             && context->rendererSourceHeight == image->height && placeOut->outWpx == image->width
-             && placeOut->outHpx == image->height && placement->offset_x_px == 0U
-             && placement->offset_y_px == 0U
-             && Iterm2_OscFits(context, placeOut, placement, context->rendererSourceSize);
+    usePassthrough = Iterm2_TargetGateProven(context) && context->rendererSourceFinite
+                     && (context->rendererSourceFormat == ImageFormat_Gif
+                         || context->rendererSourceFormat == ImageFormat_Webp)
+                     && context->rendererSourceBytes != NULL && context->rendererSourceSize > 0U
+                     && context->rendererSourceWidth == image->width
+                     && context->rendererSourceHeight == image->height
+                     && placeOut->outWpx == image->width && placeOut->outHpx == image->height
+                     && placement->offset_x_px == 0U && placement->offset_y_px == 0U
+                     && Iterm2_OscFits(context, placeOut, placement, context->rendererSourceSize);
 
-    if (useGif)
+    if (usePassthrough)
     {
         payload = context->rendererSourceBytes;
         payloadSize = context->rendererSourceSize;
-        context->iterm2GifSubmitted = true;
+        context->iterm2SourceSubmitted = true;
         context->iterm2LastPngBytes = 0U;
     }
     else
@@ -44976,7 +45023,7 @@ static termage_status KittyGraphicsAnim_FlushPacket(Context *context, Buffer *st
     return status;
 }
 
-termage_status KittyGraphicsAnim_Play(Animation *animation)
+termage_status KittyGraphicsAnim_TryPlay(Animation *animation, bool *outTooLarge)
 {
     Buffer *stream;
     Place_Result placeOut;
@@ -44993,6 +45040,11 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
     int length;
 
     (void)TERMAGE_KITTY_GRAPHICS_MAX_DIM;
+
+    if (outTooLarge != NULL)
+    {
+        *outTooLarge = false;
+    }
 
     status = KittyGraphicsAnim_RequireSession(animation);
 
@@ -45017,6 +45069,11 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
      * be exceeded rather than constructing an unbounded stream. */
     if (animation->totalBytes > (uint64_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
     {
+        if (outTooLarge != NULL)
+        {
+            *outTooLarge = true;
+        }
+
         return TERMAGE_STATUS_IO;
     }
 
@@ -45043,6 +45100,14 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
 
     if (status != TERMAGE_STATUS_OK)
     {
+        /* Pre-emit build overflow means the aggregate stream cannot fit in
+         * one packet; the caller falls back to host-paced root edits. */
+        if (outTooLarge != NULL
+            && (status == TERMAGE_STATUS_IO || status == TERMAGE_STATUS_OUT_OF_MEMORY))
+        {
+            *outTooLarge = true;
+        }
+
         return status;
     }
 
@@ -45078,6 +45143,12 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
 
         if (status != TERMAGE_STATUS_OK)
         {
+            if (outTooLarge != NULL
+                && (status == TERMAGE_STATUS_IO || status == TERMAGE_STATUS_OUT_OF_MEMORY))
+            {
+                *outTooLarge = true;
+            }
+
             return status;
         }
     }
@@ -45113,7 +45184,17 @@ termage_status KittyGraphicsAnim_Play(Animation *animation)
     }
 
     animation->kittyGraphicsImageId = imageId;
+
+    /* From here bytes are emitted; a failure is a real terminal write error
+     * and must not be reported as an oversize fallback. */
     return KittyGraphicsAnim_FlushBuilt(context, stream);
+}
+
+termage_status KittyGraphicsAnim_Play(Animation *animation)
+{
+    bool tooLarge = false;
+
+    return KittyGraphicsAnim_TryPlay(animation, &tooLarge);
 }
 
 termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation)
@@ -45233,6 +45314,7 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char 
     uint32_t outH;
     int quiet;
     bool withPlace = action == 'T';
+    bool finiteEdit;
 
     status = KittyGraphicsAnim_RequireSession(animation);
 
@@ -45241,12 +45323,21 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char 
         return status;
     }
 
-    if (!animation->streaming || animation->streamCurrent == NULL)
+    renderer = animation->renderer;
+    finiteEdit = !animation->streaming && renderer->kittyFiniteHostEdit;
+
+    if (!finiteEdit)
+    {
+        if (!animation->streaming || animation->streamCurrent == NULL)
+        {
+            return TERMAGE_STATUS_INVALID_ARGUMENT;
+        }
+    }
+    else if (animation->frameCount == 0U || animation->currentIndex >= animation->frameCount)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    renderer = animation->renderer;
     image = renderer->sessionImage;
 
     if (image == NULL)
@@ -45254,11 +45345,25 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char 
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Animation_StreamPrepareImage(animation, image);
-
-    if (status != TERMAGE_STATUS_OK)
+    if (finiteEdit)
     {
-        return status;
+        const AnimFrame *frame = &animation->frames[animation->currentIndex];
+
+        image->pixels = frame->pixels;
+        image->width = animation->width;
+        image->height = animation->height;
+        image->stride = animation->width * 4U;
+        image->frameCount = 1U;
+        image->isOpaque = false;
+    }
+    else
+    {
+        status = Animation_StreamPrepareImage(animation, image);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            return status;
+        }
     }
 
     outW = image->width;
@@ -45285,18 +45390,23 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char 
         uint32_t rectH = outH;
         KittyAnimDirtyRect rect;
 
-        if (action == 'f' && renderer->previousFrame.data != NULL && renderer->previousWidth == outW
-            && renderer->previousHeight == outH)
+        if (action == 'f')
         {
-            if (KittyGraphicsAnim_SelectPartialRect(animation->context, renderer,
-                                                    renderer->previousFrame.data, image->pixels,
-                                                    outW, outH, 0U, 0U, 0U, 0U, 0U, 0U, 0U, &rect))
+            /* Ticks can skip frames, so compare against the last transmitted
+             * canvas rather than the preceding frame or its source rectangle. */
+            if (renderer->previousFrame.data != NULL && renderer->previousFrame.count != 0U
+                && renderer->previousWidth == outW && renderer->previousHeight == outH)
             {
-                partial = true;
-                originX = rect.x;
-                originY = rect.y;
-                rectW = rect.w;
-                rectH = rect.h;
+                if (KittyGraphicsAnim_SelectPartialRect(
+                        animation->context, renderer, renderer->previousFrame.data, image->pixels,
+                        outW, outH, 0U, 0U, 0U, 0U, 0U, 0U, 0U, &rect))
+                {
+                    partial = true;
+                    originX = rect.x;
+                    originY = rect.y;
+                    rectW = rect.w;
+                    rectH = rect.h;
+                }
             }
         }
 
@@ -45317,7 +45427,11 @@ static termage_status KittyGraphicsAnim_LiveTransmit(Animation *animation, char 
         /* Best-effort canvas snapshot for the next dirty-rect compare. A
          * failed copy just forces the next live edit onto the full-frame
          * path; the frame itself already flushed. */
-        (void)KittyGraphicsAnim_RememberFrame(renderer, image->pixels, outW, outH);
+        if (KittyGraphicsAnim_RememberFrame(renderer, image->pixels, outW, outH)
+            != TERMAGE_STATUS_OK)
+        {
+            renderer->previousFrame.count = 0U;
+        }
         animation->redrawCount += 1U;
     }
 
@@ -48039,10 +48153,10 @@ termage_status File_ReadWithMetadata(const char *path, uint8_t **outData,
 /* Graphic Control Extension disposal methods (GIF89a). */
 enum
 {
-    GifDisposal_None = 0,       /* no disposal specified */
+    GifDisposal_None = 0,         /* no disposal specified */
     GifDisposal_DoNotDispose = 1, /* leave in place */
-    GifDisposal_Background = 2, /* restore to background */
-    GifDisposal_Previous = 3    /* restore to previous */
+    GifDisposal_Background = 2,   /* restore to background */
+    GifDisposal_Previous = 3      /* restore to previous */
 };
 
 typedef struct GifReader
@@ -48139,8 +48253,7 @@ static termage_status Gif_SkipSubBlocks(GifReader *reader)
     return TERMAGE_STATUS_DECODE;
 }
 
-static termage_status Gif_ReadColorTable(GifReader *reader, uint32_t entryCount,
-                                         GifColor *table)
+static termage_status Gif_ReadColorTable(GifReader *reader, uint32_t entryCount, GifColor *table)
 {
     size_t bytes;
 
@@ -48237,6 +48350,55 @@ static termage_status Gif_SkipExtension(GifReader *reader, uint8_t label)
     return Gif_SkipSubBlocks(reader);
 }
 
+/* Header-only scan used by the static loader after frame 0 has decoded.
+ * Reports whether another image descriptor appears before the trailer.
+ * Malformed trailing data is treated as multi-frame so callers fall back to
+ * a generated raster rather than trusting a partial container. Never fails an
+ * already valid first frame. */
+static bool Gif_StaticHasSecondFrame(const GifReader *reader)
+{
+    GifReader scan = *reader;
+
+    while (Gif_Remaining(&scan, 1u))
+    {
+        uint8_t introducer = scan.data[scan.position];
+
+        scan.position += 1u;
+
+        if (introducer == 0x3Bu)
+        {
+            return false;
+        }
+
+        if (introducer == 0x21u)
+        {
+            if (!Gif_Remaining(&scan, 1u))
+            {
+                return true;
+            }
+
+            scan.position += 1u; /* extension label; content is sub-blocks */
+
+            if (Gif_SkipSubBlocks(&scan) != TERMAGE_STATUS_OK)
+            {
+                return true;
+            }
+
+            continue;
+        }
+
+        if (introducer == 0x2Cu)
+        {
+            return true;
+        }
+
+        /* Unknown introducer: assume more frames for a safe fallback. */
+        return true;
+    }
+
+    return true;
+}
+
 static void Gif_LzwResetTable(GifLzw *lzw)
 {
     uint32_t code;
@@ -48313,8 +48475,8 @@ static termage_status Gif_LzwRefill(GifLzw *lzw, GifReader *reader)
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Gif_LzwReadBits(GifLzw *lzw, GifReader *reader,
-                                      uint32_t bitCount, uint32_t *outCode)
+static termage_status Gif_LzwReadBits(GifLzw *lzw, GifReader *reader, uint32_t bitCount,
+                                      uint32_t *outCode)
 {
     if (bitCount == 0u || bitCount > GIF_MAX_CODE_SIZE)
     {
@@ -48350,9 +48512,8 @@ static termage_status Gif_LzwReadBits(GifLzw *lzw, GifReader *reader,
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Gif_LzwOutputCode(GifLzw *lzw, uint32_t code,
-                                        uint8_t *output, size_t outputCap,
-                                        size_t *outputCount)
+static termage_status Gif_LzwOutputCode(GifLzw *lzw, uint32_t code, uint8_t *output,
+                                        size_t outputCap, size_t *outputCount)
 {
     uint32_t stackTop = 0u;
     uint32_t walk = code;
@@ -48402,8 +48563,8 @@ static termage_status Gif_LzwOutputCode(GifLzw *lzw, uint32_t code,
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize,
-                                    uint8_t *output, size_t outputCap)
+static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize, uint8_t *output,
+                                    size_t outputCap)
 {
     GifLzw lzw;
     termage_status status;
@@ -48474,8 +48635,7 @@ static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize,
                 return TERMAGE_STATUS_DECODE;
             }
 
-            status = Gif_LzwOutputCode(&lzw, code, output, outputCap,
-                                       &outputCount);
+            status = Gif_LzwOutputCode(&lzw, code, output, outputCap, &outputCount);
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -48519,8 +48679,7 @@ static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize,
                 return TERMAGE_STATUS_DECODE;
             }
 
-            status = Gif_LzwOutputCode(&lzw, emitCode, output, outputCap,
-                                       &outputCount);
+            status = Gif_LzwOutputCode(&lzw, emitCode, output, outputCap, &outputCount);
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -48569,8 +48728,7 @@ static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize,
 
                 /* Early-change: grow code size when nextCode reaches the
                  * current max, before reading the next code (except at 12). */
-                if (lzw.nextCode == lzw.maxCodePlusOne &&
-                    lzw.codeSize < GIF_MAX_CODE_SIZE)
+                if (lzw.nextCode == lzw.maxCodePlusOne && lzw.codeSize < GIF_MAX_CODE_SIZE)
                 {
                     lzw.codeSize += 1u;
                     lzw.maxCodePlusOne = 1u << lzw.codeSize;
@@ -48594,8 +48752,7 @@ static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize,
     }
 }
 
-static termage_status Gif_Deinterlace(uint8_t *indices, uint32_t width,
-                                      uint32_t height)
+static termage_status Gif_Deinterlace(uint8_t *indices, uint32_t width, uint32_t height)
 {
     uint8_t *temp;
     size_t rowBytes;
@@ -48610,8 +48767,8 @@ static termage_status Gif_Deinterlace(uint8_t *indices, uint32_t width,
 
     rowBytes = (size_t)width;
 
-    if (!Termage_SizeMul(rowBytes, (size_t)height, &total) ||
-        total > (size_t)TERMAGE_MAX_IMAGE_PIXELS)
+    if (!Termage_SizeMul(rowBytes, (size_t)height, &total)
+        || total > (size_t)TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -48629,29 +48786,25 @@ static termage_status Gif_Deinterlace(uint8_t *indices, uint32_t width,
 
     for (destRow = 0u; destRow < height; destRow += 8u)
     {
-        memcpy(indices + (size_t)destRow * rowBytes,
-               temp + (size_t)sourceRow * rowBytes, rowBytes);
+        memcpy(indices + (size_t)destRow * rowBytes, temp + (size_t)sourceRow * rowBytes, rowBytes);
         sourceRow += 1u;
     }
 
     for (destRow = 4u; destRow < height; destRow += 8u)
     {
-        memcpy(indices + (size_t)destRow * rowBytes,
-               temp + (size_t)sourceRow * rowBytes, rowBytes);
+        memcpy(indices + (size_t)destRow * rowBytes, temp + (size_t)sourceRow * rowBytes, rowBytes);
         sourceRow += 1u;
     }
 
     for (destRow = 2u; destRow < height; destRow += 4u)
     {
-        memcpy(indices + (size_t)destRow * rowBytes,
-               temp + (size_t)sourceRow * rowBytes, rowBytes);
+        memcpy(indices + (size_t)destRow * rowBytes, temp + (size_t)sourceRow * rowBytes, rowBytes);
         sourceRow += 1u;
     }
 
     for (destRow = 1u; destRow < height; destRow += 2u)
     {
-        memcpy(indices + (size_t)destRow * rowBytes,
-               temp + (size_t)sourceRow * rowBytes, rowBytes);
+        memcpy(indices + (size_t)destRow * rowBytes, temp + (size_t)sourceRow * rowBytes, rowBytes);
         sourceRow += 1u;
     }
 
@@ -48681,11 +48834,10 @@ static termage_status Gif_LzwDrain(GifLzw *lzw, GifReader *reader)
     return TERMAGE_STATUS_OK;
 }
 
-static void Gif_BlitFrame(uint8_t *canvas, uint32_t canvasWidth,
-                          uint32_t canvasHeight, const uint8_t *indices,
-                          uint16_t left, uint16_t top, uint16_t frameWidth,
-                          uint16_t frameHeight, const GifColor *palette,
-                          uint32_t paletteEntries, int transparentIndex)
+static void Gif_BlitFrame(uint8_t *canvas, uint32_t canvasWidth, uint32_t canvasHeight,
+                          const uint8_t *indices, uint16_t left, uint16_t top, uint16_t frameWidth,
+                          uint16_t frameHeight, const GifColor *palette, uint32_t paletteEntries,
+                          int transparentIndex)
 {
     uint32_t y;
 
@@ -48723,9 +48875,7 @@ static void Gif_BlitFrame(uint8_t *canvas, uint32_t canvasWidth,
                 continue;
             }
 
-            pixel = canvas + ((size_t)canvasY * (size_t)canvasWidth +
-                              (size_t)canvasX) *
-                                 4u;
+            pixel = canvas + ((size_t)canvasY * (size_t)canvasWidth + (size_t)canvasX) * 4u;
             pixel[0] = palette[index].red;
             pixel[1] = palette[index].green;
             pixel[2] = palette[index].blue;
@@ -48734,11 +48884,9 @@ static void Gif_BlitFrame(uint8_t *canvas, uint32_t canvasWidth,
     }
 }
 
-static void Gif_FillRect(uint8_t *canvas, uint32_t canvasWidth,
-                         uint32_t canvasHeight, uint16_t left, uint16_t top,
-                         uint16_t frameWidth, uint16_t frameHeight,
-                         uint8_t red, uint8_t green, uint8_t blue,
-                         uint8_t alpha)
+static void Gif_FillRect(uint8_t *canvas, uint32_t canvasWidth, uint32_t canvasHeight,
+                         uint16_t left, uint16_t top, uint16_t frameWidth, uint16_t frameHeight,
+                         uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
 {
     uint32_t y;
 
@@ -48762,9 +48910,7 @@ static void Gif_FillRect(uint8_t *canvas, uint32_t canvasWidth,
                 break;
             }
 
-            pixel = canvas + ((size_t)canvasY * (size_t)canvasWidth +
-                              (size_t)canvasX) *
-                                 4u;
+            pixel = canvas + ((size_t)canvasY * (size_t)canvasWidth + (size_t)canvasX) * 4u;
             pixel[0] = red;
             pixel[1] = green;
             pixel[2] = blue;
@@ -48784,8 +48930,7 @@ static uint32_t Gif_DelayMsFromCs(uint16_t delayCs)
     return (uint32_t)delayCs * 10u;
 }
 
-static termage_status Gif_ParseNetscapeLoop(GifReader *reader,
-                                            uint32_t *loopCount)
+static termage_status Gif_ParseNetscapeLoop(GifReader *reader, uint32_t *loopCount)
 {
     /* After label 0xFF: application name block then data sub-blocks.
      * NETSCAPE2.0: 0x0B "NETSCAPE2.0" 0x03 0x01 lo hi 0x00 */
@@ -48819,8 +48964,7 @@ static termage_status Gif_ParseNetscapeLoop(GifReader *reader,
     name = reader->data + reader->position;
     reader->position += 11u;
 
-    if (memcmp(name, "NETSCAPE2.0", 11) == 0 ||
-        memcmp(name, "ANIMEXTS1.0", 11) == 0)
+    if (memcmp(name, "NETSCAPE2.0", 11) == 0 || memcmp(name, "ANIMEXTS1.0", 11) == 0)
     {
         if (!Gif_Remaining(reader, 1u))
         {
@@ -48834,9 +48978,8 @@ static termage_status Gif_ParseNetscapeLoop(GifReader *reader,
         {
             if (reader->data[reader->position] == 0x01u)
             {
-                *loopCount = (uint32_t)reader->data[reader->position + 1u] |
-                             ((uint32_t)reader->data[reader->position + 2u]
-                              << 8u);
+                *loopCount = (uint32_t)reader->data[reader->position + 1u]
+                             | ((uint32_t)reader->data[reader->position + 2u] << 8u);
             }
 
             reader->position += (size_t)blockSize;
@@ -48872,8 +49015,7 @@ static termage_status Gif_DecodeImageData(GifReader *reader, uint16_t frameWidth
 
     pixelCount64 = (uint64_t)frameWidth * (uint64_t)frameHeight;
 
-    if (pixelCount64 == 0u || pixelCount64 > TERMAGE_MAX_IMAGE_PIXELS ||
-        pixelCount64 > SIZE_MAX)
+    if (pixelCount64 == 0u || pixelCount64 > TERMAGE_MAX_IMAGE_PIXELS || pixelCount64 > SIZE_MAX)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -48896,8 +49038,7 @@ static termage_status Gif_DecodeImageData(GifReader *reader, uint16_t frameWidth
 
     if (interlace)
     {
-        status = Gif_Deinterlace(indices, (uint32_t)frameWidth,
-                                 (uint32_t)frameHeight);
+        status = Gif_Deinterlace(indices, (uint32_t)frameWidth, (uint32_t)frameHeight);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -48914,9 +49055,8 @@ static termage_status Gif_DecodeImageData(GifReader *reader, uint16_t frameWidth
  * disposal 0–3 into a full-canvas Animation. When outImage != NULL, returns
  * only the first composited frame as a static Image (existing ABI). Exactly
  * one of outImage/outAnimation must be non-NULL. */
-static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
-                                         size_t size, Image **outImage,
-                                         Animation **outAnimation)
+static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data, size_t size,
+                                         Image **outImage, Animation **outAnimation)
 {
     static const uint8_t k_gif87[] = {'G', 'I', 'F', '8', '7', 'a'};
     static const uint8_t k_gif89[] = {'G', 'I', 'F', '8', '9', 'a'};
@@ -48955,8 +49095,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
 
     (void)context;
 
-    if ((outImage == NULL && outAnimation == NULL) ||
-        (outImage != NULL && outAnimation != NULL))
+    if ((outImage == NULL && outAnimation == NULL) || (outImage != NULL && outAnimation != NULL))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -48983,8 +49122,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
         return TERMAGE_STATUS_DECODE;
     }
 
-    if (memcmp(data, k_gif87, sizeof k_gif87) != 0 &&
-        memcmp(data, k_gif89, sizeof k_gif89) != 0)
+    if (memcmp(data, k_gif87, sizeof k_gif87) != 0 && memcmp(data, k_gif89, sizeof k_gif89) != 0)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -48999,9 +49137,9 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
     backgroundIndex = data[11];
     reader.position = 13u;
 
-    if (canvasWidth == 0u || canvasHeight == 0u ||
-        canvasWidth > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION ||
-        canvasHeight > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION)
+    if (canvasWidth == 0u || canvasHeight == 0u
+        || canvasWidth > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION
+        || canvasHeight > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -49153,16 +49291,15 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
                 goto fail;
             }
 
-            if ((uint32_t)left + (uint32_t)frameWidth > canvasWidth ||
-                (uint32_t)top + (uint32_t)frameHeight > canvasHeight)
+            if ((uint32_t)left + (uint32_t)frameWidth > canvasWidth
+                || (uint32_t)top + (uint32_t)frameHeight > canvasHeight)
             {
                 status = TERMAGE_STATUS_DECODE;
                 goto fail;
             }
 
             {
-                uint64_t framePixels =
-                    (uint64_t)frameWidth * (uint64_t)frameHeight;
+                uint64_t framePixels = (uint64_t)frameWidth * (uint64_t)frameHeight;
 
                 if (framePixels > TERMAGE_MAX_IMAGE_PIXELS)
                 {
@@ -49177,8 +49314,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
             if (hasLocal)
             {
                 localEntries = 1u << ((imagePacked & 0x07u) + 1u);
-                status =
-                    Gif_ReadColorTable(&reader, localEntries, localPalette);
+                status = Gif_ReadColorTable(&reader, localEntries, localPalette);
 
                 if (status != TERMAGE_STATUS_OK)
                 {
@@ -49205,8 +49341,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
             meta.width = frameWidth;
             meta.height = frameHeight;
             meta.delayCs = gce.present ? gce.delayCs : 0u;
-            meta.disposal =
-                gce.present ? gce.disposal : (uint8_t)GifDisposal_None;
+            meta.disposal = gce.present ? gce.disposal : (uint8_t)GifDisposal_None;
             meta.transparentIndex = gce.present ? gce.transparentIndex : -1;
             meta.interlace = interlace;
             disposal = meta.disposal;
@@ -49217,8 +49352,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
                 disposal = (uint8_t)GifDisposal_None;
             }
 
-            status = Gif_DecodeImageData(&reader, frameWidth, frameHeight,
-                                         interlace, &indices);
+            status = Gif_DecodeImageData(&reader, frameWidth, frameHeight, interlace, &indices);
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -49230,12 +49364,10 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
             {
                 if (prevDisposal == (uint8_t)GifDisposal_Background)
                 {
-                    Gif_FillRect(canvas, canvasWidth, canvasHeight, prevLeft,
-                                 prevTop, prevWidth, prevHeight, bgRed, bgGreen,
-                                 bgBlue, bgAlpha);
+                    Gif_FillRect(canvas, canvasWidth, canvasHeight, prevLeft, prevTop, prevWidth,
+                                 prevHeight, bgRed, bgGreen, bgBlue, bgAlpha);
                 }
-                else if (prevDisposal == (uint8_t)GifDisposal_Previous &&
-                         savedPrevious != NULL)
+                else if (prevDisposal == (uint8_t)GifDisposal_Previous && savedPrevious != NULL)
                 {
                     memcpy(canvas, savedPrevious, canvasBytes);
                 }
@@ -49259,9 +49391,8 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
                 memcpy(savedPrevious, canvas, canvasBytes);
             }
 
-            Gif_BlitFrame(canvas, canvasWidth, canvasHeight, indices, left, top,
-                          frameWidth, frameHeight, palette, paletteEntries,
-                          meta.transparentIndex);
+            Gif_BlitFrame(canvas, canvasWidth, canvasHeight, indices, left, top, frameWidth,
+                          frameHeight, palette, paletteEntries, meta.transparentIndex);
             free(indices);
             indices = NULL;
 
@@ -49274,9 +49405,8 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
                     /* Static path: first frame only. */
                     free(previous);
                     free(savedPrevious);
-                    status = Image_CreateOwned(&image, canvas, canvasWidth,
-                                               canvasHeight, canvasWidth * 4u,
-                                               false);
+                    status = Image_CreateOwned(&image, canvas, canvasWidth, canvasHeight,
+                                               canvasWidth * 4u, false);
 
                     if (status != TERMAGE_STATUS_OK)
                     {
@@ -49286,6 +49416,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
 
                     image->frameCount = 1u;
                     image->delayMs = Gif_DelayMsFromCs(meta.delayCs);
+                    image->sourceAnimated = Gif_StaticHasSecondFrame(&reader);
                     *outImage = image;
                     return TERMAGE_STATUS_OK;
                 }
@@ -49293,18 +49424,17 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
 
             if (wantAll)
             {
-                status = Animation_FeedFrame(animation, canvas, canvasWidth,
-                                             canvasHeight, canvasWidth * 4u,
-                                             Gif_DelayMsFromCs(meta.delayCs));
+                status = Animation_FeedFrame(animation, canvas, canvasWidth, canvasHeight,
+                                             canvasWidth * 4u, Gif_DelayMsFromCs(meta.delayCs));
 
                 if (status != TERMAGE_STATUS_OK)
                 {
                     goto fail;
                 }
 
-                status = Animation_SetLastFrameSource(
-                    animation, (uint32_t)left, (uint32_t)top,
-                    (uint32_t)frameWidth, (uint32_t)frameHeight, disposal, 0u);
+                status = Animation_SetLastFrameSource(animation, (uint32_t)left, (uint32_t)top,
+                                                      (uint32_t)frameWidth, (uint32_t)frameHeight,
+                                                      disposal, 0u);
 
                 if (status != TERMAGE_STATUS_OK)
                 {
@@ -49368,8 +49498,7 @@ fail:
     return status;
 }
 
-termage_status Gif_Decode(Context *context, const uint8_t *data, size_t size,
-                          Image **out)
+termage_status Gif_Decode(Context *context, const uint8_t *data, size_t size, Image **out)
 {
     Image *image = NULL;
     termage_status status;
@@ -49390,8 +49519,8 @@ termage_status Gif_Decode(Context *context, const uint8_t *data, size_t size,
     return status;
 }
 
-termage_status Gif_DecodeAnimation(Context *context, const uint8_t *data,
-                                   size_t size, Animation **out)
+termage_status Gif_DecodeAnimation(Context *context, const uint8_t *data, size_t size,
+                                   Animation **out)
 {
     Animation *animation = NULL;
     termage_status status;
@@ -53052,24 +53181,27 @@ struct WebpBackendDecoder
     WebPAnimDecoder *decoder;
 };
 
-int Webp_Backend_GetFeatures(const uint8_t *data, size_t size, int *width,
-                             int *height)
+int Webp_Backend_GetFeatures(const uint8_t *data, size_t size, int *width, int *height,
+                             int *hasAnimation)
 {
     WebPBitstreamFeatures features;
 
-    if (data == NULL || width == NULL || height == NULL || size == 0u ||
-        WebPGetFeatures(data, size, &features) != VP8_STATUS_OK)
+    if (data == NULL || width == NULL || height == NULL || size == 0u
+        || WebPGetFeatures(data, size, &features) != VP8_STATUS_OK)
     {
         return 0;
     }
 
     *width = features.width;
     *height = features.height;
+    if (hasAnimation != NULL)
+    {
+        *hasAnimation = features.has_animation ? 1 : 0;
+    }
     return 1;
 }
 
-uint8_t *Webp_Backend_DecodeRgba(const uint8_t *data, size_t size, int *width,
-                                 int *height)
+uint8_t *Webp_Backend_DecodeRgba(const uint8_t *data, size_t size, int *width, int *height)
 {
     if (data == NULL || width == NULL || height == NULL)
     {
@@ -53121,13 +53253,12 @@ WebpBackendDecoder *Webp_Backend_AnimNew(const uint8_t *data, size_t size)
     return backend;
 }
 
-int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder,
-                             WebpBackendAnimInfo *info)
+int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder, WebpBackendAnimInfo *info)
 {
     WebPAnimInfo backendInfo;
 
-    if (decoder == NULL || decoder->decoder == NULL || info == NULL ||
-        !WebPAnimDecoderGetInfo(decoder->decoder, &backendInfo))
+    if (decoder == NULL || decoder->decoder == NULL || info == NULL
+        || !WebPAnimDecoderGetInfo(decoder->decoder, &backendInfo))
     {
         return 0;
     }
@@ -53141,15 +53272,13 @@ int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder,
 
 int Webp_Backend_AnimHasMoreFrames(WebpBackendDecoder *decoder)
 {
-    return decoder != NULL && decoder->decoder != NULL &&
-           WebPAnimDecoderHasMoreFrames(decoder->decoder) != 0;
+    return decoder != NULL && decoder->decoder != NULL
+           && WebPAnimDecoderHasMoreFrames(decoder->decoder) != 0;
 }
 
-int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels,
-                             int *timestamp)
+int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels, int *timestamp)
 {
-    if (decoder == NULL || decoder->decoder == NULL || pixels == NULL ||
-        timestamp == NULL)
+    if (decoder == NULL || decoder->decoder == NULL || pixels == NULL || timestamp == NULL)
     {
         return 0;
     }
@@ -53157,8 +53286,7 @@ int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels,
     return WebPAnimDecoderGetNext(decoder->decoder, pixels, timestamp);
 }
 
-int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
-                                  uint32_t frameNumber,
+int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder, uint32_t frameNumber,
                                   WebpBackendFrameMeta *meta)
 {
     const WebPDemuxer *demux;
@@ -53172,8 +53300,8 @@ int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
 
     memset(meta, 0, sizeof *meta);
 
-    if (decoder == NULL || decoder->decoder == NULL || frameNumber == 0U ||
-        frameNumber > (uint32_t)INT_MAX)
+    if (decoder == NULL || decoder->decoder == NULL || frameNumber == 0U
+        || frameNumber > (uint32_t)INT_MAX)
     {
         return 0;
     }
@@ -53197,11 +53325,8 @@ int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
     meta->y = iter.y_offset < 0 ? 0U : (uint32_t)iter.y_offset;
     meta->width = iter.width < 0 ? 0U : (uint32_t)iter.width;
     meta->height = iter.height < 0 ? 0U : (uint32_t)iter.height;
-    meta->dispose = (uint8_t)(iter.dispose_method == WEBP_MUX_DISPOSE_BACKGROUND
-                                 ? 1
-                                 : 0);
-    meta->blend =
-        (uint8_t)(iter.blend_method == WEBP_MUX_NO_BLEND ? 1 : 0);
+    meta->dispose = (uint8_t)(iter.dispose_method == WEBP_MUX_DISPOSE_BACKGROUND ? 1 : 0);
+    meta->blend = (uint8_t)(iter.blend_method == WEBP_MUX_NO_BLEND ? 1 : 0);
     meta->valid = true;
     WebPDemuxReleaseIterator(&iter);
     return 1;
@@ -53231,24 +53356,27 @@ struct WebpBackendDecoder
     WebPAnimDecoder *decoder;
 };
 
-int Webp_Backend_GetFeatures(const uint8_t *data, size_t size, int *width,
-                             int *height)
+int Webp_Backend_GetFeatures(const uint8_t *data, size_t size, int *width, int *height,
+                             int *hasAnimation)
 {
     WebPBitstreamFeatures features;
 
-    if (data == NULL || width == NULL || height == NULL || size == 0u ||
-        WebPGetFeatures(data, size, &features) != VP8_STATUS_OK)
+    if (data == NULL || width == NULL || height == NULL || size == 0u
+        || WebPGetFeatures(data, size, &features) != VP8_STATUS_OK)
     {
         return 0;
     }
 
     *width = features.width;
     *height = features.height;
+    if (hasAnimation != NULL)
+    {
+        *hasAnimation = features.has_animation ? 1 : 0;
+    }
     return 1;
 }
 
-uint8_t *Webp_Backend_DecodeRgba(const uint8_t *data, size_t size, int *width,
-                                 int *height)
+uint8_t *Webp_Backend_DecodeRgba(const uint8_t *data, size_t size, int *width, int *height)
 {
     if (data == NULL || width == NULL || height == NULL)
     {
@@ -53300,13 +53428,12 @@ WebpBackendDecoder *Webp_Backend_AnimNew(const uint8_t *data, size_t size)
     return backend;
 }
 
-int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder,
-                             WebpBackendAnimInfo *info)
+int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder, WebpBackendAnimInfo *info)
 {
     WebPAnimInfo backendInfo;
 
-    if (decoder == NULL || decoder->decoder == NULL || info == NULL ||
-        !WebPAnimDecoderGetInfo(decoder->decoder, &backendInfo))
+    if (decoder == NULL || decoder->decoder == NULL || info == NULL
+        || !WebPAnimDecoderGetInfo(decoder->decoder, &backendInfo))
     {
         return 0;
     }
@@ -53320,15 +53447,13 @@ int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder,
 
 int Webp_Backend_AnimHasMoreFrames(WebpBackendDecoder *decoder)
 {
-    return decoder != NULL && decoder->decoder != NULL &&
-           WebPAnimDecoderHasMoreFrames(decoder->decoder) != 0;
+    return decoder != NULL && decoder->decoder != NULL
+           && WebPAnimDecoderHasMoreFrames(decoder->decoder) != 0;
 }
 
-int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels,
-                             int *timestamp)
+int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels, int *timestamp)
 {
-    if (decoder == NULL || decoder->decoder == NULL || pixels == NULL ||
-        timestamp == NULL)
+    if (decoder == NULL || decoder->decoder == NULL || pixels == NULL || timestamp == NULL)
     {
         return 0;
     }
@@ -53336,8 +53461,7 @@ int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels,
     return WebPAnimDecoderGetNext(decoder->decoder, pixels, timestamp);
 }
 
-int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
-                                  uint32_t frameNumber,
+int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder, uint32_t frameNumber,
                                   WebpBackendFrameMeta *meta)
 {
     const WebPDemuxer *demux;
@@ -53351,8 +53475,8 @@ int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
 
     memset(meta, 0, sizeof *meta);
 
-    if (decoder == NULL || decoder->decoder == NULL || frameNumber == 0U ||
-        frameNumber > (uint32_t)INT_MAX)
+    if (decoder == NULL || decoder->decoder == NULL || frameNumber == 0U
+        || frameNumber > (uint32_t)INT_MAX)
     {
         return 0;
     }
@@ -53376,11 +53500,8 @@ int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
     meta->y = iter.y_offset < 0 ? 0U : (uint32_t)iter.y_offset;
     meta->width = iter.width < 0 ? 0U : (uint32_t)iter.width;
     meta->height = iter.height < 0 ? 0U : (uint32_t)iter.height;
-    meta->dispose = (uint8_t)(iter.dispose_method == WEBP_MUX_DISPOSE_BACKGROUND
-                                 ? 1
-                                 : 0);
-    meta->blend =
-        (uint8_t)(iter.blend_method == WEBP_MUX_NO_BLEND ? 1 : 0);
+    meta->dispose = (uint8_t)(iter.dispose_method == WEBP_MUX_DISPOSE_BACKGROUND ? 1 : 0);
+    meta->blend = (uint8_t)(iter.blend_method == WEBP_MUX_NO_BLEND ? 1 : 0);
     meta->valid = true;
     WebPDemuxReleaseIterator(&iter);
     return 1;
@@ -53402,13 +53523,49 @@ void Webp_Backend_AnimDelete(WebpBackendDecoder *decoder)
 /* ---- src/codec/webp_decode.c ---- */
 
 
-termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
-                           Image **out)
+/* WebPDecodeRGBA rejects animated containers, so the still path uses the
+ * animation decoder to obtain the first fully composited canvas. */
+static termage_status Webp_DecodeAnimatedStill(const uint8_t *data, size_t size, Image **out)
+{
+    WebpBackendDecoder *decoder;
+    WebpBackendAnimInfo info;
+    uint8_t *pixels = NULL;
+    int timestamp = 0;
+    termage_status status;
+
+    decoder = Webp_Backend_AnimNew(data, size);
+
+    if (decoder == NULL)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    if (!Webp_Backend_AnimGetInfo(decoder, &info) || info.canvasWidth == 0u
+        || info.canvasHeight == 0u || info.canvasWidth > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION
+        || info.canvasHeight > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)info.canvasWidth * (uint64_t)info.canvasHeight > TERMAGE_MAX_IMAGE_PIXELS
+        || Webp_Backend_AnimHasMoreFrames(decoder) == 0
+        || !Webp_Backend_AnimGetNext(decoder, &pixels, &timestamp) || pixels == NULL
+        || info.canvasWidth > UINT32_MAX / 4u)
+    {
+        Webp_Backend_AnimDelete(decoder);
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    status =
+        Image_CreateRgba(out, pixels, info.canvasWidth, info.canvasHeight, info.canvasWidth * 4u);
+    Webp_Backend_AnimDelete(decoder);
+
+    return status;
+}
+
+termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size, Image **out)
 {
     uint8_t *buffer;
     Image *image;
     int width;
     int height;
+    int hasAnimation;
     uint64_t pixelCount;
     termage_status status;
 
@@ -53431,17 +53588,18 @@ termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
 
     width = 0;
     height = 0;
+    hasAnimation = 0;
 
     /* The selected backend parses the complete feature header before any
      * decode allocation. This is the common limits-before-decode seam for
      * vendored and system libwebp. */
-    if (Webp_Backend_GetFeatures(data, size, &width, &height) == 0)
+    if (Webp_Backend_GetFeatures(data, size, &width, &height, &hasAnimation) == 0)
     {
         return TERMAGE_STATUS_DECODE;
     }
 
-    if (width <= 0 || height <= 0 || width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        height > TERMAGE_MAX_IMAGE_DIMENSION)
+    if (width <= 0 || height <= 0 || width > TERMAGE_MAX_IMAGE_DIMENSION
+        || height > TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -53453,14 +53611,28 @@ termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
         return TERMAGE_STATUS_DECODE;
     }
 
-    /* WebPDecodeRGBA decodes the first frame of an animated WebP. Full
-     * animation support is Webp_DecodeAnimation via the demux API. */
+    /* WebPDecodeRGBA decodes the first frame of a still WebP. Animated
+     * containers need the demux decoder to compose the first canvas. */
+    if (hasAnimation != 0)
+    {
+        status = Webp_DecodeAnimatedStill(data, size, &image);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            return status;
+        }
+
+        image->sourceAnimated = true;
+        *out = image;
+
+        return TERMAGE_STATUS_OK;
+    }
+
     buffer = Webp_Backend_DecodeRgba(data, size, &width, &height);
 
-    if (buffer == NULL || width <= 0 || height <= 0 ||
-        width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        height > TERMAGE_MAX_IMAGE_DIMENSION ||
-        (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
+    if (buffer == NULL || width <= 0 || height <= 0 || width > TERMAGE_MAX_IMAGE_DIMENSION
+        || height > TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
     {
         Webp_Backend_Free(buffer);
         return TERMAGE_STATUS_DECODE;
@@ -53473,8 +53645,8 @@ termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
     }
 
     image = NULL;
-    status = Image_CreateOwned(&image, buffer, (uint32_t)width,
-                               (uint32_t)height, (uint32_t)width * 4u, false);
+    status = Image_CreateOwned(&image, buffer, (uint32_t)width, (uint32_t)height,
+                               (uint32_t)width * 4u, false);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -53482,13 +53654,15 @@ termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
         return status;
     }
 
+    image->sourceAnimated = hasAnimation != 0;
+
     *out = image;
 
     return TERMAGE_STATUS_OK;
 }
 
-termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
-                                    size_t size, Animation **out)
+termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data, size_t size,
+                                    Animation **out)
 {
     WebpBackendDecoder *decoder = NULL;
     WebpBackendAnimInfo info;
@@ -53530,12 +53704,11 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
         return TERMAGE_STATUS_DECODE;
     }
 
-    if (info.canvasWidth == 0u || info.canvasHeight == 0u ||
-        info.canvasWidth > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION ||
-        info.canvasHeight > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION ||
-        (uint64_t)info.canvasWidth * (uint64_t)info.canvasHeight >
-            TERMAGE_MAX_IMAGE_PIXELS ||
-        info.frameCount == 0u || info.frameCount > 4096u)
+    if (info.canvasWidth == 0u || info.canvasHeight == 0u
+        || info.canvasWidth > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION
+        || info.canvasHeight > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)info.canvasWidth * (uint64_t)info.canvasHeight > TERMAGE_MAX_IMAGE_PIXELS
+        || info.frameCount == 0u || info.frameCount > 4096u)
     {
         Webp_Backend_AnimDelete(decoder);
         return TERMAGE_STATUS_DECODE;
@@ -53558,8 +53731,7 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
         int timestamp = 0;
         uint32_t delayMs;
 
-        if (!Webp_Backend_AnimGetNext(decoder, &buffer, &timestamp) ||
-            buffer == NULL)
+        if (!Webp_Backend_AnimGetNext(decoder, &buffer, &timestamp) || buffer == NULL)
         {
             Animation_Destroy(animation);
             Webp_Backend_AnimDelete(decoder);
@@ -53591,8 +53763,7 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
             return TERMAGE_STATUS_DECODE;
         }
 
-        status = Animation_FeedFrame(animation, buffer, info.canvasWidth,
-                                     info.canvasHeight,
+        status = Animation_FeedFrame(animation, buffer, info.canvasWidth, info.canvasHeight,
                                      info.canvasWidth * 4u, delayMs);
 
         if (status != TERMAGE_STATUS_OK)
@@ -53605,12 +53776,11 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
         {
             WebpBackendFrameMeta meta;
 
-            if (Webp_Backend_AnimGetFrameMeta(decoder, produced + 1u, &meta) &&
-                meta.valid && meta.width > 0u && meta.height > 0u)
+            if (Webp_Backend_AnimGetFrameMeta(decoder, produced + 1u, &meta) && meta.valid
+                && meta.width > 0u && meta.height > 0u)
             {
-                (void)Animation_SetLastFrameSource(animation, meta.x, meta.y,
-                                                   meta.width, meta.height,
-                                                   meta.dispose, meta.blend);
+                (void)Animation_SetLastFrameSource(animation, meta.x, meta.y, meta.width,
+                                                   meta.height, meta.dispose, meta.blend);
             }
         }
 
@@ -53669,8 +53839,7 @@ static uint64_t Animation_SaturatingAdd(uint64_t value, uint64_t increment)
     return value + increment;
 }
 
-static uint64_t Animation_SaturatingMultiply(uint64_t value,
-                                              uint64_t multiplier)
+static uint64_t Animation_SaturatingMultiply(uint64_t value, uint64_t multiplier)
 {
     if (value != 0u && multiplier > UINT64_MAX / value)
     {
@@ -53685,8 +53854,7 @@ static uint64_t Animation_DelayToNs(uint32_t delayMs)
     return Animation_SaturatingMultiply((uint64_t)delayMs, 1000000ULL);
 }
 
-static termage_status Animation_EnsureCapacity(Animation *animation,
-                                               uint32_t need)
+static termage_status Animation_EnsureCapacity(Animation *animation, uint32_t need)
 {
     AnimFrame *grown;
     uint32_t capacity;
@@ -53696,8 +53864,7 @@ static termage_status Animation_EnsureCapacity(Animation *animation,
         return TERMAGE_STATUS_OK;
     }
 
-    capacity = animation->frameCapacity == 0U ? ANIM_INITIAL_CAPACITY
-                                              : animation->frameCapacity;
+    capacity = animation->frameCapacity == 0U ? ANIM_INITIAL_CAPACITY : animation->frameCapacity;
 
     while (capacity < need)
     {
@@ -53731,25 +53898,23 @@ static termage_status Animation_EnsureCapacity(Animation *animation,
 
 static bool Animation_BackendIsKitty(const Animation *animation)
 {
-    return animation != NULL && animation->context != NULL &&
-           animation->context->backend != NULL &&
-           animation->context->backend->protocol ==
-               TERMAGE_PROTOCOL_KITTY_GRAPHICS;
+    return animation != NULL && animation->context != NULL && animation->context->backend != NULL
+           && animation->context->backend->protocol == TERMAGE_PROTOCOL_KITTY_GRAPHICS;
 }
 
 static termage_status Animation_DrawCurrent(Animation *animation)
 {
     termage_status status;
 
-    if (animation == NULL || animation->context == NULL ||
-        animation->renderer == NULL ||
-        (animation->frameCount == 0U && animation->streamCurrent == NULL))
+    if (animation == NULL || animation->context == NULL || animation->renderer == NULL
+        || (animation->frameCount == 0U && animation->streamCurrent == NULL))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (animation->streaming && Animation_BackendIsKitty(animation) &&
-        animation->context->capabilities.kittyGraphicsAnimation)
+    if (Animation_BackendIsKitty(animation)
+        && animation->context->capabilities.kittyGraphicsAnimation
+        && (animation->streaming || animation->renderer->kittyFiniteHostEdit))
     {
         status = KittyGraphicsAnim_LiveSubmit(animation);
     }
@@ -53785,8 +53950,7 @@ static bool Animation_AdvanceOne(Animation *animation)
         animation->currentIndex = 0U;
         animation->loopsCompleted += 1U;
 
-        if (animation->loopCount != 0U &&
-            animation->loopsCompleted >= animation->loopCount)
+        if (animation->loopCount != 0U && animation->loopsCompleted >= animation->loopCount)
         {
             animation->playing = false;
             return false;
@@ -53848,8 +54012,8 @@ void Animation_Destroy(Animation *animation)
     animation->sourceSize = 0U;
     animation->sourceFormat = ImageFormat_Unknown;
 
-    if (animation->streaming || animation->streamQueue != NULL ||
-        animation->streamRenderPixels != NULL || animation->sourceConfigured)
+    if (animation->streaming || animation->streamQueue != NULL
+        || animation->streamRenderPixels != NULL || animation->sourceConfigured)
     {
         Animation_StreamDestroy(animation);
     }
@@ -53869,14 +54033,12 @@ void Animation_Destroy(Animation *animation)
     free(animation);
 }
 
-termage_status Animation_AttachSourceCopy(Animation *animation,
-                                          const uint8_t *bytes, size_t size,
+termage_status Animation_AttachSourceCopy(Animation *animation, const uint8_t *bytes, size_t size,
                                           ImageFormat format)
 {
     uint8_t *copy;
 
-    if (animation == NULL || (size > 0U && bytes == NULL) ||
-        format == ImageFormat_Unknown)
+    if (animation == NULL || (size > 0U && bytes == NULL) || format == ImageFormat_Unknown)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -53904,12 +54066,14 @@ termage_status Animation_AttachSourceCopy(Animation *animation,
     animation->sourceBytes = copy;
     animation->sourceSize = size;
     animation->sourceFormat = format;
+    /* Capture the container loop count so a later set_loop override can be
+     * detected before the retained bytes are replayed. */
+    animation->sourceLoopCount = animation->loopCount;
     return TERMAGE_STATUS_OK;
 }
 
-termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
-                                   uint32_t width, uint32_t height,
-                                   uint32_t stride, uint32_t delayMs)
+termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba, uint32_t width,
+                                   uint32_t height, uint32_t stride, uint32_t delayMs)
 {
     termage_status status;
     uint8_t *copy;
@@ -53945,8 +54109,20 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (!Termage_SizeMul((size_t)width, 4U, &rowBytes) ||
-        !Termage_SizeMul(rowBytes, (size_t)height, &total))
+    /* Appending frames to a decoded animation makes the retained container
+     * bytes stale. Drop them so a passthrough backend never replays only the
+     * original payload. */
+    if (animation->sourceBytes != NULL)
+    {
+        free(animation->sourceBytes);
+        animation->sourceBytes = NULL;
+        animation->sourceSize = 0U;
+        animation->sourceFormat = ImageFormat_Unknown;
+        animation->sourceLoopCount = 0U;
+    }
+
+    if (!Termage_SizeMul((size_t)width, 4U, &rowBytes)
+        || !Termage_SizeMul(rowBytes, (size_t)height, &total))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -53988,8 +54164,7 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
     {
         for (y = 0U; y < height; ++y)
         {
-            memcpy(copy + (size_t)y * rowBytes, rgba + (size_t)y * (size_t)stride,
-                   rowBytes);
+            memcpy(copy + (size_t)y * rowBytes, rgba + (size_t)y * (size_t)stride, rowBytes);
         }
     }
 
@@ -53997,12 +54172,11 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
     slot->pixels = copy;
     slot->delayMs = Animation_NormalizeDelay(delayMs);
     slot->durationNs = Animation_DelayToNs(slot->delayMs);
-    slot->ptsNs = animation->frameCount == 0U
-                      ? 0U
-                      : Animation_SaturatingAdd(
-                            animation->frames[animation->frameCount - 1U].ptsNs,
-                            animation->frames[animation->frameCount - 1U]
-                                .durationNs);
+    slot->ptsNs =
+        animation->frameCount == 0U
+            ? 0U
+            : Animation_SaturatingAdd(animation->frames[animation->frameCount - 1U].ptsNs,
+                                      animation->frames[animation->frameCount - 1U].durationNs);
     slot->sourceX = 0U;
     slot->sourceY = 0U;
     slot->sourceW = 0U;
@@ -54014,15 +54188,13 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
     return TERMAGE_STATUS_OK;
 }
 
-termage_status Animation_SetLastFrameSource(Animation *animation,
-                                            uint32_t sourceX, uint32_t sourceY,
-                                            uint32_t sourceW, uint32_t sourceH,
+termage_status Animation_SetLastFrameSource(Animation *animation, uint32_t sourceX,
+                                            uint32_t sourceY, uint32_t sourceW, uint32_t sourceH,
                                             uint8_t disposal, uint8_t blend)
 {
     AnimFrame *slot;
 
-    if (animation == NULL || animation->frameCount == 0U ||
-        animation->frames == NULL)
+    if (animation == NULL || animation->frameCount == 0U || animation->frames == NULL)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -54048,14 +54220,13 @@ termage_status Animation_SetLoop(Animation *animation, uint32_t loopCount)
     return TERMAGE_STATUS_OK;
 }
 
-termage_status Animation_Play(Animation *animation,
-                              const termage_placement *placement,
+termage_status Animation_Play(Animation *animation, const termage_placement *placement,
                               uint64_t nowMs, uint64_t *nextDueMs)
 {
     termage_status status;
 
-    if (animation == NULL ||
-        (animation->frameCount == 0U && !Animation_HasStreamingFrames(animation)))
+    if (animation == NULL
+        || (animation->frameCount == 0U && !Animation_HasStreamingFrames(animation)))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -54127,16 +54298,44 @@ termage_status Animation_Play(Animation *animation,
         return status;
     }
 
-    if (!animation->streaming &&
-        animation->context->capabilities.kittyGraphicsAnimation)
+    if (!animation->streaming && animation->context->capabilities.kittyGraphicsAnimation)
     {
-        status = KittyGraphicsAnim_Play(animation);
+        bool tooLarge = false;
+
+        status = KittyGraphicsAnim_TryPlay(animation, &tooLarge);
 
         if (status != TERMAGE_STATUS_OK)
         {
-            (void)AnimationRenderer_Stop(animation);
-            animation->playing = false;
-            return status;
+            if (!tooLarge)
+            {
+                (void)AnimationRenderer_Stop(animation);
+                animation->playing = false;
+                return status;
+            }
+
+            /* The terminal-driven preload cannot fit one bounded packet.
+             * Edit the root image in place from the host instead. */
+            animation->renderer->kittyFiniteHostEdit = true;
+            status = KittyGraphicsAnim_LivePrepare(animation);
+
+            if (status != TERMAGE_STATUS_OK)
+            {
+                (void)AnimationRenderer_Stop(animation);
+                animation->playing = false;
+                return status;
+            }
+
+            animation->terminalDriven = false;
+            animation->renderer->terminalDriven = false;
+            animation->nextDueMs = Animation_SaturatingAdd(
+                nowMs, (uint64_t)animation->frames[animation->currentIndex].delayMs);
+
+            if (nextDueMs != NULL)
+            {
+                *nextDueMs = animation->nextDueMs;
+            }
+
+            return TERMAGE_STATUS_OK;
         }
 
         animation->terminalDriven = true;
@@ -54154,15 +54353,14 @@ termage_status Animation_Play(Animation *animation,
     /* Basic-only Kitty without animation/edit: try strategy D double-buffer
      * for finite and streaming frames. Soft-fail keeps the existing
      * single-image host-paced submit path. */
-    if (Animation_BackendIsKitty(animation) &&
-        animation->context->capabilities.kittyGraphicsBasic &&
-        !animation->context->capabilities.kittyGraphicsAnimation)
+    if (Animation_BackendIsKitty(animation) && animation->context->capabilities.kittyGraphicsBasic
+        && !animation->context->capabilities.kittyGraphicsAnimation)
     {
         (void)KittyGraphicsAnim_DoubleBufferPrepare(animation);
     }
 
-    if (animation->streaming && Animation_BackendIsKitty(animation) &&
-        animation->context->capabilities.kittyGraphicsAnimation)
+    if (animation->streaming && Animation_BackendIsKitty(animation)
+        && animation->context->capabilities.kittyGraphicsAnimation)
     {
         status = KittyGraphicsAnim_LivePrepare(animation);
 
@@ -54213,8 +54411,7 @@ termage_status Animation_Play(Animation *animation,
     return TERMAGE_STATUS_OK;
 }
 
-termage_status Animation_Tick(Animation *animation, uint64_t nowMs,
-                              uint64_t *nextDueMs)
+termage_status Animation_Tick(Animation *animation, uint64_t nowMs, uint64_t *nextDueMs)
 {
     termage_status status;
     bool advanced = false;
@@ -54300,22 +54497,20 @@ termage_status Animation_Tick(Animation *animation, uint64_t nowMs,
         }
 
         animation->nextDueMs = Animation_SaturatingAdd(
-            animation->nextDueMs,
-            (uint64_t)animation->frames[animation->currentIndex].delayMs);
+            animation->nextDueMs, (uint64_t)animation->frames[animation->currentIndex].delayMs);
         advanced = true;
 
         /* Bound work per tick: if still late after a full loop of frames,
          * snap nextDue forward to avoid spinning. */
-        if (animation->currentIndex == 0U &&
-            Animation_SaturatingAdd(
-                animation->nextDueMs,
-                Animation_SaturatingMultiply(
-                    (uint64_t)animation->frames[0].delayMs,
-                    (uint64_t)animation->frameCount)) <= nowMs)
+        if (animation->currentIndex == 0U
+            && Animation_SaturatingAdd(
+                   animation->nextDueMs,
+                   Animation_SaturatingMultiply((uint64_t)animation->frames[0].delayMs,
+                                                (uint64_t)animation->frameCount))
+                   <= nowMs)
         {
             animation->nextDueMs = Animation_SaturatingAdd(
-                nowMs,
-                (uint64_t)animation->frames[animation->currentIndex].delayMs);
+                nowMs, (uint64_t)animation->frames[animation->currentIndex].delayMs);
             break;
         }
     }
@@ -54353,8 +54548,8 @@ termage_status Animation_Stop(Animation *animation)
     {
         status = AnimationRenderer_Stop(animation);
     }
-    else if (animation->terminalDriven && animation->context != NULL &&
-             animation->kittyGraphicsImageId != 0U)
+    else if (animation->terminalDriven && animation->context != NULL
+             && animation->kittyGraphicsImageId != 0U)
     {
         status = KittyGraphicsAnim_Stop(animation->context, animation);
     }
@@ -55513,8 +55708,7 @@ const char *StatusString(termage_status status)
 /* ---- src/core/image.c ---- */
 
 
-termage_status Image_CheckLimits(uint32_t width, uint32_t height,
-                                 uint32_t stride)
+termage_status Image_CheckLimits(uint32_t width, uint32_t height, uint32_t stride)
 {
     uint64_t totalPixels;
     uint64_t needed;
@@ -55524,8 +55718,7 @@ termage_status Image_CheckLimits(uint32_t width, uint32_t height,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        height > TERMAGE_MAX_IMAGE_DIMENSION)
+    if (width > TERMAGE_MAX_IMAGE_DIMENSION || height > TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -55557,8 +55750,7 @@ termage_status Image_CheckLimits(uint32_t width, uint32_t height,
     return TERMAGE_STATUS_OK;
 }
 
-static bool Image_IsOpaque(const uint8_t *pixels, uint32_t width,
-                           uint32_t height, uint32_t stride)
+static bool Image_IsOpaque(const uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride)
 {
     const uint8_t *row;
     uint32_t y;
@@ -55613,8 +55805,7 @@ char *Image_DuplicatePath(const char *path)
     return copy;
 }
 
-termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
-                                 uint32_t width, uint32_t height,
+termage_status Image_CreateOwned(Image **out, uint8_t *pixels, uint32_t width, uint32_t height,
                                  uint32_t stride, bool isOpaque)
 {
     Image *image;
@@ -55654,6 +55845,7 @@ termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
     image->kittyGraphicsBindings = NULL;
     image->frameCount = 1U;
     image->delayMs = 0U;
+    image->sourceAnimated = false;
 
     if (isOpaque)
     {
@@ -55669,13 +55861,12 @@ termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
     return TERMAGE_STATUS_OK;
 }
 
-termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes,
-                                      size_t size, ImageFormat format)
+termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes, size_t size,
+                                      ImageFormat format)
 {
     uint8_t *copy = NULL;
 
-    if (image == NULL || (size > 0U && bytes == NULL) ||
-        format == ImageFormat_Unknown)
+    if (image == NULL || (size > 0U && bytes == NULL) || format == ImageFormat_Unknown)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -55701,8 +55892,8 @@ termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes,
     return TERMAGE_STATUS_OK;
 }
 
-void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size,
-                             ImageFormat format, char *pathOwned)
+void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size, ImageFormat format,
+                             char *pathOwned)
 {
     if (size > (size_t)TERMAGE_MAX_SOURCE_BYTES)
     {
@@ -55733,8 +55924,8 @@ void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size,
 void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
                                     const struct stat *fileStat)
 {
-    if (image == NULL || absolutePathOwned == NULL || fileStat == NULL ||
-        !S_ISREG(fileStat->st_mode))
+    if (image == NULL || absolutePathOwned == NULL || fileStat == NULL
+        || !S_ISREG(fileStat->st_mode))
     {
         free(absolutePathOwned);
         return;
@@ -55746,8 +55937,7 @@ void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
     image->sourceFileStatValid = true;
 }
 
-termage_status Image_CreateRgba(Image **out, const uint8_t *pixels,
-                                uint32_t width, uint32_t height,
+termage_status Image_CreateRgba(Image **out, const uint8_t *pixels, uint32_t width, uint32_t height,
                                 uint32_t stride)
 {
     termage_status status;
@@ -58051,8 +58241,8 @@ static void AnimationRenderer_ClearKittyImageId(AnimationRenderer *renderer, Ani
         animation->kittyGraphicsImageId = 0U;
     }
 
-    if (imageId != 0U && renderer->context != NULL &&
-        Context_KittyGraphics_HasId(renderer->context, imageId))
+    if (imageId != 0U && renderer->context != NULL
+        && Context_KittyGraphics_HasId(renderer->context, imageId))
     {
         Context_KittyGraphics_UnregisterId(renderer->context, imageId);
     }
@@ -58104,8 +58294,8 @@ static termage_status AnimationRenderer_BindKittyImageId(AnimationRenderer *rend
         return TERMAGE_STATUS_OK;
     }
 
-    if (animation->kittyGraphicsImageId != 0U &&
-        Context_KittyGraphics_HasId(renderer->context, animation->kittyGraphicsImageId))
+    if (animation->kittyGraphicsImageId != 0U
+        && Context_KittyGraphics_HasId(renderer->context, animation->kittyGraphicsImageId))
     {
         renderer->kittyImageId = animation->kittyGraphicsImageId;
         return TERMAGE_STATUS_OK;
@@ -58171,8 +58361,8 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     input.windowGridRows = renderer->context->windowGridRows;
     /* Embedded SIXEL and its erase operation must use the same cell size.
      * Window pixels may include margins outside the text grid. */
-    if (renderer->context->embedded && renderer->context->metricsExact &&
-        renderer->context->protocol == TERMAGE_PROTOCOL_SIXEL)
+    if (renderer->context->embedded && renderer->context->metricsExact
+        && renderer->context->protocol == TERMAGE_PROTOCOL_SIXEL)
     {
         input.windowPixelWidth = 0U;
         input.windowPixelHeight = 0U;
@@ -58205,9 +58395,9 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     renderer->context->rendererTargetCellCols = result.cellCols;
     renderer->context->rendererTargetCellRows = result.cellRows;
     renderer->context->rendererTargetValid = true;
-    renderer->context->rendererTargetExactStretch = renderer->placement.cols != 0U &&
-                                                    renderer->placement.rows != 0U &&
-                                                    renderer->placement.preserve_aspect == 0;
+    renderer->context->rendererTargetExactStretch = renderer->placement.cols != 0U
+                                                    && renderer->placement.rows != 0U
+                                                    && renderer->placement.preserve_aspect == 0;
     return TERMAGE_STATUS_OK;
 }
 
@@ -58216,14 +58406,14 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     AnimationRenderer *renderer;
     termage_status status;
 
-    if (animation == NULL || animation->context == NULL || animation->context->backend == NULL ||
-        (animation->frameCount == 0U && !animation->streaming))
+    if (animation == NULL || animation->context == NULL || animation->context->backend == NULL
+        || (animation->frameCount == 0U && !animation->streaming))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (animation->context->rendererSessionActive &&
-        (animation->renderer == NULL || !animation->renderer->prepared))
+    if (animation->context->rendererSessionActive
+        && (animation->renderer == NULL || !animation->renderer->prepared))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -58286,10 +58476,14 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     renderer->originCaptured = true;
     renderer->context->rendererSessionActive = true;
 
-    renderer->context->rendererSourceBytes = animation->streaming ? NULL : animation->sourceBytes;
-    renderer->context->rendererSourceSize = animation->streaming ? 0U : animation->sourceSize;
-    renderer->context->rendererSourceFormat =
-        animation->streaming ? ImageFormat_Unknown : animation->sourceFormat;
+    {
+        bool publishSource = !animation->streaming && animation->sourceBytes != NULL
+                             && animation->loopCount == animation->sourceLoopCount;
+        renderer->context->rendererSourceBytes = publishSource ? animation->sourceBytes : NULL;
+        renderer->context->rendererSourceSize = publishSource ? animation->sourceSize : 0U;
+        renderer->context->rendererSourceFormat =
+            publishSource ? animation->sourceFormat : ImageFormat_Unknown;
+    }
     renderer->context->rendererSourceWidth = animation->width;
     renderer->context->rendererSourceHeight = animation->height;
     renderer->context->rendererSourceFinite = !animation->streaming;
@@ -58374,8 +58568,8 @@ termage_status AnimationRenderer_Submit(Animation *animation)
     size_t start;
     termage_status status;
 
-    if (animation == NULL || animation->renderer == NULL || animation->context == NULL ||
-        (animation->frameCount == 0U && !animation->streaming))
+    if (animation == NULL || animation->renderer == NULL || animation->context == NULL
+        || (animation->frameCount == 0U && !animation->streaming))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -58410,9 +58604,8 @@ termage_status AnimationRenderer_Submit(Animation *animation)
     start = renderer->context->emitBuffer.count;
     Buffer_Clear(&renderer->scratch);
 
-    status = renderer->backend->capabilities.cellText
-                 ? TERMAGE_STATUS_OK
-                 : Writer_EmitCursorRestore(renderer->context);
+    status = renderer->backend->capabilities.cellText ? TERMAGE_STATUS_OK
+                                                      : Writer_EmitCursorRestore(renderer->context);
 
     if (status == TERMAGE_STATUS_OK)
     {
@@ -58486,8 +58679,8 @@ termage_status AnimationRenderer_Stop(Animation *animation)
         return TERMAGE_STATUS_OK;
     }
 
-    if (renderer->terminalDriven && animation->context != NULL &&
-        animation->kittyGraphicsImageId != 0U)
+    if (renderer->terminalDriven && animation->context != NULL
+        && animation->kittyGraphicsImageId != 0U)
     {
         status = KittyGraphicsAnim_Stop(animation->context, animation);
     }
@@ -60324,8 +60517,32 @@ termage_status termage_animation_load_gif(termage_context *context, const void *
 termage_status termage_animation_load_webp(termage_context *context, const void *data, size_t size,
                                            termage_animation **animation)
 {
-    return Webp_DecodeAnimation((Context *)context, (const uint8_t *)data, size,
-                                (Animation **)animation);
+    Animation *decoded = NULL;
+    termage_status status;
+
+    if (animation == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    status = Webp_DecodeAnimation((Context *)context, (const uint8_t *)data, size,
+                                  (Animation **)&decoded);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+
+    status = Animation_AttachSourceCopy(decoded, (const uint8_t *)data, size, ImageFormat_Webp);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        Animation_Destroy(decoded);
+        return status;
+    }
+
+    *animation = (termage_animation *)decoded;
+    return TERMAGE_STATUS_OK;
 }
 
 termage_status termage_animation_get_frame_count(const termage_animation *animation,

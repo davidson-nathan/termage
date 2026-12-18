@@ -6,14 +6,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 typedef struct Capture
@@ -166,9 +166,8 @@ static const char *const k_webpPrefixes[] = {
     "../../tests/fixtures/webp/",
 };
 
-static termage_status Test_ReadPath(const char *const *prefixes, size_t n,
-                                    const char *name, uint8_t **data,
-                                    size_t *size)
+static termage_status Test_ReadPath(const char *const *prefixes, size_t n, const char *name,
+                                    uint8_t **data, size_t *size)
 {
     char path[256];
     size_t i;
@@ -207,8 +206,7 @@ static int Test_GifMultiFrame(void)
     uint32_t stride = 0;
     termage_status status;
 
-    status = Test_ReadPath(k_gifPrefixes,
-                           sizeof k_gifPrefixes / sizeof k_gifPrefixes[0],
+    status = Test_ReadPath(k_gifPrefixes, sizeof k_gifPrefixes / sizeof k_gifPrefixes[0],
                            "animated.gif", &data, &size);
     CHECK(status == TERMAGE_STATUS_OK);
 
@@ -217,39 +215,30 @@ static int Test_GifMultiFrame(void)
     CHECK(anim != NULL);
     CHECK(termage_animation_get_frame_count(anim, &count) == TERMAGE_STATUS_OK);
     CHECK(count == 3u);
-    CHECK(termage_animation_get_size(anim, &width, &height) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_size(anim, &width, &height) == TERMAGE_STATUS_OK);
     CHECK(width == 4u && height == 4u);
 
-    CHECK(termage_animation_get_frame_delay(anim, 0, &delay) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_delay(anim, 0, &delay) == TERMAGE_STATUS_OK);
     CHECK(delay == 100u);
-    CHECK(termage_animation_get_frame_delay(anim, 1, &delay) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_delay(anim, 1, &delay) == TERMAGE_STATUS_OK);
     CHECK(delay == 200u);
-    CHECK(termage_animation_get_frame_delay(anim, 2, &delay) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_delay(anim, 2, &delay) == TERMAGE_STATUS_OK);
     CHECK(delay == 300u);
 
     /* Frame 0: full red */
-    CHECK(termage_animation_get_frame_pixels(anim, 0, &pixels, &stride) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_pixels(anim, 0, &pixels, &stride) == TERMAGE_STATUS_OK);
     CHECK(stride == 16u);
-    CHECK(pixels[0] == 255 && pixels[1] == 0 && pixels[2] == 0 &&
-          pixels[3] == 255);
+    CHECK(pixels[0] == 255 && pixels[1] == 0 && pixels[2] == 0 && pixels[3] == 255);
 
     /* Frame 1: blue TL after disposal-2 cleared canvas to bg black */
-    CHECK(termage_animation_get_frame_pixels(anim, 1, &pixels, &stride) ==
-          TERMAGE_STATUS_OK);
-    CHECK(pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 255 &&
-          pixels[3] == 255);
+    CHECK(termage_animation_get_frame_pixels(anim, 1, &pixels, &stride) == TERMAGE_STATUS_OK);
+    CHECK(pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 255 && pixels[3] == 255);
     /* pixel (2,0) should be background black opaque */
-    CHECK(pixels[2 * 4] == 0 && pixels[2 * 4 + 1] == 0 &&
-          pixels[2 * 4 + 2] == 0 && pixels[2 * 4 + 3] == 255);
+    CHECK(pixels[2 * 4] == 0 && pixels[2 * 4 + 1] == 0 && pixels[2 * 4 + 2] == 0
+          && pixels[2 * 4 + 3] == 255);
 
     /* Frame 2: green BR on black (frame1 rect restored to bg) */
-    CHECK(termage_animation_get_frame_pixels(anim, 2, &pixels, &stride) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_pixels(anim, 2, &pixels, &stride) == TERMAGE_STATUS_OK);
     {
         const uint8_t *br = pixels + ((size_t)3 * 4u + 3u) * 4u;
         const uint8_t *tl = pixels;
@@ -273,8 +262,7 @@ static int Test_GifDisposal3(void)
     uint32_t stride = 0;
     termage_status status;
 
-    status = Test_ReadPath(k_gifPrefixes,
-                           sizeof k_gifPrefixes / sizeof k_gifPrefixes[0],
+    status = Test_ReadPath(k_gifPrefixes, sizeof k_gifPrefixes / sizeof k_gifPrefixes[0],
                            "animated_disposal3.gif", &data, &size);
     CHECK(status == TERMAGE_STATUS_OK);
 
@@ -284,13 +272,11 @@ static int Test_GifDisposal3(void)
     CHECK(count == 3u);
 
     /* Frame 1 is full blue */
-    CHECK(termage_animation_get_frame_pixels(anim, 1, &pixels, &stride) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_pixels(anim, 1, &pixels, &stride) == TERMAGE_STATUS_OK);
     CHECK(pixels[0] == 0 && pixels[2] == 255);
 
     /* Frame 2 restores previous (red) then green at (0,0) */
-    CHECK(termage_animation_get_frame_pixels(anim, 2, &pixels, &stride) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_pixels(anim, 2, &pixels, &stride) == TERMAGE_STATUS_OK);
     CHECK(pixels[0] == 0 && pixels[1] == 255 && pixels[2] == 0); /* green */
     /* neighbor should be red from restored previous */
     CHECK(pixels[4] == 255 && pixels[5] == 0 && pixels[6] == 0);
@@ -313,8 +299,7 @@ static int Test_WebpAnim(void)
     uint32_t stride = 0;
     termage_status status;
 
-    status = Test_ReadPath(k_webpPrefixes,
-                           sizeof k_webpPrefixes / sizeof k_webpPrefixes[0],
+    status = Test_ReadPath(k_webpPrefixes, sizeof k_webpPrefixes / sizeof k_webpPrefixes[0],
                            "animated.webp", &data, &size);
     CHECK(status == TERMAGE_STATUS_OK);
 
@@ -322,32 +307,42 @@ static int Test_WebpAnim(void)
     CHECK(status == TERMAGE_STATUS_OK);
     CHECK(termage_animation_get_frame_count(anim, &count) == TERMAGE_STATUS_OK);
     CHECK(count == 3u);
-    CHECK(termage_animation_get_size(anim, &width, &height) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_size(anim, &width, &height) == TERMAGE_STATUS_OK);
     CHECK(width == 4u && height == 4u);
 
     /* WebP timestamps are cumulative; first frame delay may be 0 → normalized
      * to 100, or the authored first duration depending on encoder. Accept
      * either 50 (if first timestamp is 50) or 100 (if 0 normalized). */
-    CHECK(termage_animation_get_frame_delay(anim, 0, &delay) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_delay(anim, 0, &delay) == TERMAGE_STATUS_OK);
     CHECK(delay == 50u || delay == 100u);
-    CHECK(termage_animation_get_frame_delay(anim, 1, &delay) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_delay(anim, 1, &delay) == TERMAGE_STATUS_OK);
     CHECK(delay == 50u || delay == 100u);
-    CHECK(termage_animation_get_frame_delay(anim, 2, &delay) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_delay(anim, 2, &delay) == TERMAGE_STATUS_OK);
     CHECK(delay == 50u || delay == 150u);
 
-    CHECK(termage_animation_get_frame_pixels(anim, 0, &pixels, &stride) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_pixels(anim, 0, &pixels, &stride) == TERMAGE_STATUS_OK);
     CHECK(pixels[0] == 255 && pixels[1] == 0 && pixels[2] == 0);
-    CHECK(termage_animation_get_frame_pixels(anim, 1, &pixels, &stride) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_pixels(anim, 1, &pixels, &stride) == TERMAGE_STATUS_OK);
     CHECK(pixels[0] == 0 && pixels[2] == 255);
-    CHECK(termage_animation_get_frame_pixels(anim, 2, &pixels, &stride) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_get_frame_pixels(anim, 2, &pixels, &stride) == TERMAGE_STATUS_OK);
     CHECK(pixels[1] == 255);
+
+    {
+        Animation *internal = (Animation *)anim;
+
+        CHECK(internal->sourceBytes != NULL);
+        CHECK(internal->sourceBytes != data);
+        CHECK(internal->sourceSize == size);
+        CHECK(internal->sourceFormat == ImageFormat_Webp);
+        CHECK(internal->sourceLoopCount == internal->loopCount);
+        CHECK(memcmp(internal->sourceBytes, data, size) == 0);
+
+        /* Appending a frame after load invalidates the retained container. */
+        CHECK(termage_animation_feed_frame(anim, pixels, 4U, 4U, stride, 50U) == TERMAGE_STATUS_OK);
+        CHECK(internal->sourceBytes == NULL);
+        CHECK(internal->sourceSize == 0U);
+        CHECK(internal->sourceFormat == ImageFormat_Unknown);
+    }
 
     termage_animation_destroy(anim);
     free(data);
@@ -380,12 +375,9 @@ static int Test_HostLoopVirtualClock(void)
 
     status = termage_animation_create(ctx, &anim);
     CHECK(status == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, red, 1, 1, 4, 10) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, blue, 1, 1, 4, 10) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, green, 1, 1, 4, 10) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, red, 1, 1, 4, 10) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, blue, 1, 1, 4, 10) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, green, 1, 1, 4, 10) == TERMAGE_STATUS_OK);
     CHECK(termage_animation_set_loop(anim, 1) == TERMAGE_STATUS_OK);
 
     status = termage_animation_play(anim, NULL, 1000, &nextDue);
@@ -414,8 +406,7 @@ static int Test_HostLoopVirtualClock(void)
 
         for (i = 0; i < 100; ++i)
         {
-            status = termage_animation_tick(anim, 10000 + (uint64_t)i * 1000u,
-                                            &nextDue);
+            status = termage_animation_tick(anim, 10000 + (uint64_t)i * 1000u, &nextDue);
             CHECK(status == TERMAGE_STATUS_OK);
         }
 
@@ -452,10 +443,8 @@ static int Test_HostLoopNearUint64Max(void)
     status = termage_context_create(&ctx, &config);
     CHECK(status == TERMAGE_STATUS_OK);
     CHECK(termage_animation_create(ctx, &anim) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, red, 1, 1, 4, 10) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, blue, 1, 1, 4, 10) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, red, 1, 1, 4, 10) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, blue, 1, 1, 4, 10) == TERMAGE_STATUS_OK);
     CHECK(termage_animation_set_loop(anim, 0) == TERMAGE_STATUS_OK);
 
     status = termage_animation_play(anim, NULL, UINT64_MAX - 5u, &nextDue);
@@ -464,8 +453,7 @@ static int Test_HostLoopNearUint64Max(void)
 
     internal = (Animation *)anim;
     CHECK(internal->playing);
-    CHECK(termage_animation_tick(anim, UINT64_MAX, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(anim, UINT64_MAX, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(internal->playing);
     CHECK(nextDue == UINT64_MAX);
     CHECK(internal->redrawCount == 2u);
@@ -528,12 +516,9 @@ static int Test_KittyGraphicsProtocolAnimControl(void)
 
     status = termage_animation_create(ctx, &anim);
     CHECK(status == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, red, 2, 2, 8, 40) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, blue, 2, 2, 8, 80) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, red, 2, 2, 8, 40) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, red, 2, 2, 8, 40) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, blue, 2, 2, 8, 80) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, red, 2, 2, 8, 40) == TERMAGE_STATUS_OK);
     CHECK(termage_animation_set_loop(anim, 0) == TERMAGE_STATUS_OK);
 
     CaptureClear(&capture);
@@ -553,8 +538,7 @@ static int Test_KittyGraphicsProtocolAnimControl(void)
 
     CHECK(((Animation *)anim)->renderer != NULL);
     CHECK(((Animation *)anim)->renderer->kittyImageId != 0U);
-    CHECK(((Animation *)anim)->renderer->kittyImageId ==
-          ((Animation *)anim)->kittyGraphicsImageId);
+    CHECK(((Animation *)anim)->renderer->kittyImageId == ((Animation *)anim)->kittyGraphicsImageId);
 
     CaptureClear(&capture);
     CHECK(termage_animation_stop(anim) == TERMAGE_STATUS_OK);
@@ -609,10 +593,8 @@ static int Test_KittyGraphicsBasicOnlyNoAnimControl(void)
 
     status = termage_animation_create(ctx, &anim);
     CHECK(status == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, red, 2, 2, 8, 40) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, blue, 2, 2, 8, 40) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, red, 2, 2, 8, 40) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, blue, 2, 2, 8, 40) == TERMAGE_STATUS_OK);
     CHECK(termage_animation_set_loop(anim, 0) == TERMAGE_STATUS_OK);
 
     CaptureClear(&capture);
@@ -678,8 +660,8 @@ static int Test_KittyGraphicsLiveRootEdit(void)
     for (i = 0U; i < 3U; ++i)
     {
         view = Test_ViewRgba2x2((i % 2U) == 0U ? red : blue);
-        CHECK(termage_animation_push_frame_copy(anim, &view, (uint64_t)i * 10000000ULL,
-                                                10000000ULL) == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_push_frame_copy(anim, &view, (uint64_t)i * 10000000ULL, 10000000ULL)
+              == TERMAGE_STATUS_OK);
     }
 
     CaptureClear(&capture);
@@ -700,8 +682,8 @@ static int Test_KittyGraphicsLiveRootEdit(void)
     for (i = 3U; i < 103U; ++i)
     {
         view = Test_ViewRgba2x2((i % 2U) == 0U ? red : blue);
-        CHECK(termage_animation_push_frame_copy(anim, &view, (uint64_t)i * 10000000ULL,
-                                                10000000ULL) == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_push_frame_copy(anim, &view, (uint64_t)i * 10000000ULL, 10000000ULL)
+              == TERMAGE_STATUS_OK);
         status = termage_animation_tick(anim, nextDue, &nextDue);
         CHECK(status == TERMAGE_STATUS_OK);
         CHECK(internal->renderer->kittyImageId == imageId);
@@ -762,11 +744,10 @@ static int Test_KittyGraphicsLiveStopDeletes(void)
 
     CHECK(termage_animation_create(ctx, &anim) == TERMAGE_STATUS_OK);
     view = Test_ViewRgba2x2(red);
-    CHECK(termage_animation_push_frame_copy(anim, &view, 0U, 10000000ULL) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_push_frame_copy(anim, &view, 0U, 10000000ULL) == TERMAGE_STATUS_OK);
     view = Test_ViewRgba2x2(blue);
-    CHECK(termage_animation_push_frame_copy(anim, &view, 10000000ULL,
-                                             10000000ULL) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_push_frame_copy(anim, &view, 10000000ULL, 10000000ULL)
+          == TERMAGE_STATUS_OK);
 
     CHECK(termage_animation_play(anim, NULL, 0, &nextDue) == TERMAGE_STATUS_OK);
     length = snprintf(deleteNeedle, sizeof deleteNeedle, "a=d,d=i,i=%u",
@@ -793,9 +774,9 @@ static int Test_FeedAndStaticGifStillWorks(void)
     uint32_t w = 0;
     uint32_t h = 0;
 
-    CHECK(Test_ReadPath(k_gifPrefixes,
-                        sizeof k_gifPrefixes / sizeof k_gifPrefixes[0],
-                        "basic.gif", &data, &size) == TERMAGE_STATUS_OK);
+    CHECK(Test_ReadPath(k_gifPrefixes, sizeof k_gifPrefixes / sizeof k_gifPrefixes[0], "basic.gif",
+                        &data, &size)
+          == TERMAGE_STATUS_OK);
     CHECK(termage_image_load_gif(NULL, data, size, &image) == TERMAGE_STATUS_OK);
     CHECK(termage_image_get_size(image, &w, &h) == TERMAGE_STATUS_OK);
     CHECK(w == 8u && h == 8u);
@@ -812,8 +793,7 @@ static int Test_ByteBudgetRejects(void)
     const uint32_t h = 1024u;
     const uint32_t stride = w * 4u; /* 4 MiB per frame */
     const size_t bytes = (size_t)stride * (size_t)h;
-    const uint32_t framesToBudget =
-        (uint32_t)(TERMAGE_ANIMATION_MAX_TOTAL_BYTES / bytes);
+    const uint32_t framesToBudget = (uint32_t)(TERMAGE_ANIMATION_MAX_TOTAL_BYTES / bytes);
     uint32_t i;
     termage_status status;
 
@@ -865,16 +845,13 @@ static int Test_StopAndDestroyAfterWriterError(void)
     raw->metrics.grid_rows = 24U;
     raw->metricsExact = true;
     CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, pixels, 1U, 1U, 4U, 1U) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, secondPixels, 1U, 1U, 4U, 1U) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 1U, 1U, 4U, 1U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, secondPixels, 1U, 1U, 4U, 1U)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
 
     capture.failOnCall = capture.calls + 1;
-    CHECK(termage_animation_tick(animation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_IO);
+    CHECK(termage_animation_tick(animation, nextDue, &nextDue) == TERMAGE_STATUS_IO);
     CHECK(capture.failedCalls == 1);
     capture.failOnCall = 0;
     CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
@@ -884,18 +861,219 @@ static int Test_StopAndDestroyAfterWriterError(void)
     return 0;
 }
 
+static int Test_KittyDecodedAnimationPlayback(void)
+{
+    static const struct
+    {
+        const char *name;
+        int isWebp;
+        const char *loopControl;
+    } k_cases[] = {{"animated.gif", 0, ",s=3,v=1"},
+                   {"animated_disposal3.gif", 0, ",s=3,v=3"},
+                   {"animated.webp", 1, ",s=3,v=1"}};
+    size_t index;
+
+    for (index = 0U; index < sizeof k_cases / sizeof k_cases[0]; ++index)
+    {
+        const char *const *prefixes = k_cases[index].isWebp ? k_webpPrefixes : k_gifPrefixes;
+        size_t prefixCount = k_cases[index].isWebp
+                                 ? sizeof k_webpPrefixes / sizeof k_webpPrefixes[0]
+                                 : sizeof k_gifPrefixes / sizeof k_gifPrefixes[0];
+        uint8_t *data = NULL;
+        size_t size = 0U;
+        termage_config config;
+        termage_context *ctx = NULL;
+        termage_animation *animation = NULL;
+        Capture capture;
+        uint64_t nextDue = 0U;
+
+        memset(&capture, 0, sizeof capture);
+        memset(&config, 0, sizeof config);
+        config.write_fd = -1;
+        config.write_fn = CaptureWrite;
+        config.write_user_data = &capture;
+        config.protocol_override = (int)TERMAGE_PROTOCOL_KITTY_GRAPHICS;
+
+        CHECK(Test_ReadPath(prefixes, prefixCount, k_cases[index].name, &data, &size)
+              == TERMAGE_STATUS_OK);
+        CHECK(termage_context_create(&ctx, &config) == TERMAGE_STATUS_OK);
+        {
+            Context *internal = (Context *)ctx;
+
+            internal->metrics.cell_width_px = 8U;
+            internal->metrics.cell_height_px = 16U;
+            internal->metrics.grid_cols = 80U;
+            internal->metrics.grid_rows = 24U;
+            internal->metricsExact = true;
+        }
+
+        if (k_cases[index].isWebp)
+        {
+            CHECK(termage_animation_load_webp(ctx, data, size, &animation) == TERMAGE_STATUS_OK);
+        }
+        else
+        {
+            CHECK(termage_animation_load_gif(ctx, data, size, &animation) == TERMAGE_STATUS_OK);
+        }
+
+        CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
+        CHECK(((Animation *)animation)->terminalDriven);
+        CHECK(CaptureContainsCString(&capture, "a=T"));
+        CHECK(CaptureContainsCString(&capture, "a=f"));
+        CHECK(CaptureContainsCString(&capture, k_cases[index].loopControl));
+
+        CaptureClear(&capture);
+        CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+        CHECK(CaptureContainsCString(&capture, ",s=1"));
+        CHECK(CaptureContainsCString(&capture, "a=d,d=i"));
+
+        termage_animation_destroy(animation);
+        termage_context_destroy(ctx);
+        free(capture.data);
+        free(data);
+    }
+
+    return 0;
+}
+
+static int Test_KittyOversizedFiniteFallback(void)
+{
+    enum
+    {
+        W = 1100,
+        H = 1100
+    };
+    termage_config config;
+    termage_context *ctx = NULL;
+    termage_animation *animation = NULL;
+    Capture capture;
+    Context *internal;
+    uint64_t nextDue = 0U;
+    uint8_t *frame = NULL;
+    size_t bytes = (size_t)W * (size_t)H * 4U;
+    termage_status status;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_KITTY_GRAPHICS;
+
+    frame = malloc(bytes);
+    CHECK(frame != NULL);
+    memset(frame, 0x20, bytes);
+
+    CHECK(termage_context_create(&ctx, &config) == TERMAGE_STATUS_OK);
+    internal = (Context *)ctx;
+    internal->metrics.cell_width_px = 8U;
+    internal->metrics.cell_height_px = 16U;
+    internal->metrics.grid_cols = 80U;
+    internal->metrics.grid_rows = 24U;
+    internal->metricsExact = true;
+
+    CHECK(termage_animation_create(ctx, &animation) == TERMAGE_STATUS_OK);
+    memset(frame + 4U, 0x40, 8U);
+    CHECK(termage_animation_feed_frame(animation, frame, W, H, W * 4U, 40U) == TERMAGE_STATUS_OK);
+    memset(frame + 100U * 4U, 0x80, 4U);
+    CHECK(termage_animation_feed_frame(animation, frame, W, H, W * 4U, 40U) == TERMAGE_STATUS_OK);
+    CHECK(Animation_SetLastFrameSource((Animation *)animation, 100U, 0U, 1U, 1U, 0U, 0U)
+          == TERMAGE_STATUS_OK);
+    memset(frame + 200U * 4U, 0x90, 4U);
+    CHECK(termage_animation_feed_frame(animation, frame, W, H, W * 4U, 40U) == TERMAGE_STATUS_OK);
+    CHECK(Animation_SetLastFrameSource((Animation *)animation, 200U, 0U, 1U, 1U, 0U, 0U)
+          == TERMAGE_STATUS_OK);
+
+    /* totalBytes now exceeds the 8 MiB preload budget. */
+    CaptureClear(&capture);
+    status = termage_animation_play(animation, NULL, 0U, &nextDue);
+    CHECK(status == TERMAGE_STATUS_OK);
+    CHECK(!((Animation *)animation)->terminalDriven);
+    CHECK(((Animation *)animation)->renderer != NULL);
+    CHECK(((Animation *)animation)->renderer->kittyFiniteHostEdit);
+    CHECK(nextDue > 0U);
+    CHECK(CaptureContainsCString(&capture, "a=T"));
+    CHECK(!CaptureContainsCString(&capture, ",s=3,v="));
+
+    /* Skip frame 1. The edit must include changes from both skipped and
+     * current frames, starting at pixel 100 rather than 200. */
+    internal->capabilities.kittyGraphicsPartialFrames = true;
+    CaptureClear(&capture);
+    status = termage_animation_tick(animation, nextDue + 40U, &nextDue);
+    CHECK(status == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, ",r=1"));
+    CHECK(CaptureContainsCString(&capture, ",x=100,y=0"));
+
+    CaptureClear(&capture);
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=d,d=i"));
+    termage_animation_destroy(animation);
+
+    termage_context_destroy(ctx);
+    free(frame);
+    free(capture.data);
+    return 0;
+}
+
+static int Test_LoopOverrideSuppressesSource(void)
+{
+    uint8_t *data = NULL;
+    size_t size = 0;
+    termage_animation *animation = NULL;
+    termage_config config;
+    termage_context *ctx = NULL;
+    Capture capture;
+    Context *internal;
+    uint64_t nextDue = 0U;
+    termage_status status;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+
+    status = Test_ReadPath(k_webpPrefixes, sizeof k_webpPrefixes / sizeof k_webpPrefixes[0],
+                           "animated.webp", &data, &size);
+    CHECK(status == TERMAGE_STATUS_OK);
+
+    CHECK(termage_context_create(&ctx, &config) == TERMAGE_STATUS_OK);
+    internal = (Context *)ctx;
+
+    /* Container bytes publish when the loop count is untouched. */
+    CHECK(termage_animation_load_webp(ctx, data, size, &animation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(internal->rendererSourceBytes != NULL);
+    CHECK(internal->rendererSourceFormat == ImageFormat_Webp);
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(animation);
+    animation = NULL;
+
+    /* A loop override makes the retained payload unrepresentative. */
+    CHECK(termage_animation_load_webp(ctx, data, size, &animation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_set_loop(animation, 5U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(internal->rendererSourceBytes == NULL);
+    CHECK(internal->rendererSourceFormat == ImageFormat_Unknown);
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(animation);
+
+    termage_context_destroy(ctx);
+    free(capture.data);
+    free(data);
+    return 0;
+}
+
 int main(void)
 {
-    if (Test_GifMultiFrame() != 0 || Test_GifDisposal3() != 0 ||
-        Test_WebpAnim() != 0 || Test_HostLoopVirtualClock() != 0 ||
-        Test_HostLoopNearUint64Max() != 0 ||
-        Test_KittyGraphicsProtocolAnimControl() != 0 ||
-        Test_KittyGraphicsBasicOnlyNoAnimControl() != 0 ||
-        Test_KittyGraphicsLiveRootEdit() != 0 ||
-        Test_KittyGraphicsLiveStopDeletes() != 0 ||
-        Test_FeedAndStaticGifStillWorks() != 0 ||
-        Test_ByteBudgetRejects() != 0 ||
-        Test_StopAndDestroyAfterWriterError() != 0)
+    if (Test_GifMultiFrame() != 0 || Test_GifDisposal3() != 0 || Test_WebpAnim() != 0
+        || Test_KittyDecodedAnimationPlayback() != 0 || Test_KittyOversizedFiniteFallback() != 0
+        || Test_LoopOverrideSuppressesSource() != 0 || Test_HostLoopVirtualClock() != 0
+        || Test_HostLoopNearUint64Max() != 0 || Test_KittyGraphicsProtocolAnimControl() != 0
+        || Test_KittyGraphicsBasicOnlyNoAnimControl() != 0 || Test_KittyGraphicsLiveRootEdit() != 0
+        || Test_KittyGraphicsLiveStopDeletes() != 0 || Test_FeedAndStaticGifStillWorks() != 0
+        || Test_ByteBudgetRejects() != 0 || Test_StopAndDestroyAfterWriterError() != 0)
     {
         return 1;
     }

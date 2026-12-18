@@ -74,7 +74,9 @@ When the separate animation probe succeeds, Termage can preload finite
 animations for terminal-paced playback and edit the root frame for live
 playback. With basic graphics support, Termage keeps playback host-paced. Finite
 sessions can use double buffering with two image IDs. Live sessions can replace
-the complete root image.
+the complete root image. If a finite GIF or WebP animation is too large for one
+bounded preload packet, Termage automatically switches to host-paced root edits
+(`a=T` then `a=f,r=1`) instead of failing the play call.
 
 See [animation in the C API reference](../api.md#animation) for playback and
 cleanup requirements.

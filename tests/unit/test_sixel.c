@@ -1,3 +1,4 @@
+#include "codec/codec.h"
 #include "core.h"
 #include "geometry.h"
 #include "quantize.h"
@@ -151,9 +152,9 @@ static int FindSixelBody(const Capture *capture, size_t *startOut, size_t *endOu
         {
             size_t j = i + 2;
 
-            while (j < capture->count &&
-                   (capture->data[j] == (uint8_t)';' ||
-                    (capture->data[j] >= (uint8_t)'0' && capture->data[j] <= (uint8_t)'9')))
+            while (j < capture->count
+                   && (capture->data[j] == (uint8_t)';'
+                       || (capture->data[j] >= (uint8_t)'0' && capture->data[j] <= (uint8_t)'9')))
             {
                 j += 1;
             }
@@ -270,8 +271,8 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
     {
         if (capture->data[pos] >= (uint8_t)'0' && capture->data[pos] <= (uint8_t)'9')
         {
-            if (rasterCount >= sizeof raster / sizeof raster[0] ||
-                !DecodeSixelNumber(capture, end, &pos, &raster[rasterCount]))
+            if (rasterCount >= sizeof raster / sizeof raster[0]
+                || !DecodeSixelNumber(capture, end, &pos, &raster[rasterCount]))
             {
                 return 0;
             }
@@ -322,8 +323,8 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
                 uint32_t green;
                 uint32_t blue;
 
-                if (pos + 2u >= end - 2u || capture->data[pos + 1u] != '2' ||
-                    capture->data[pos + 2u] != ';')
+                if (pos + 2u >= end - 2u || capture->data[pos + 1u] != '2'
+                    || capture->data[pos + 2u] != ';')
                 {
                     free(decoded->indices);
                     decoded->indices = NULL;
@@ -332,8 +333,8 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
 
                 pos += 3u;
 
-                if (!DecodeSixelNumber(capture, end - 2u, &pos, &red) || pos >= end - 2u ||
-                    capture->data[pos] != ';')
+                if (!DecodeSixelNumber(capture, end - 2u, &pos, &red) || pos >= end - 2u
+                    || capture->data[pos] != ';')
                 {
                     free(decoded->indices);
                     decoded->indices = NULL;
@@ -341,8 +342,8 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
                 }
 
                 pos += 1u;
-                if (!DecodeSixelNumber(capture, end - 2u, &pos, &green) || pos >= end - 2u ||
-                    capture->data[pos] != ';')
+                if (!DecodeSixelNumber(capture, end - 2u, &pos, &green) || pos >= end - 2u
+                    || capture->data[pos] != ';')
                 {
                     free(decoded->indices);
                     decoded->indices = NULL;
@@ -350,8 +351,8 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
                 }
 
                 pos += 1u;
-                if (!DecodeSixelNumber(capture, end - 2u, &pos, &blue) || red > 100u ||
-                    green > 100u || blue > 100u)
+                if (!DecodeSixelNumber(capture, end - 2u, &pos, &blue) || red > 100u || green > 100u
+                    || blue > 100u)
                 {
                     free(decoded->indices);
                     decoded->indices = NULL;
@@ -533,8 +534,8 @@ static int CaptureHasNoTrailingBandLf(const Capture *capture)
     }
 
     /* ST is ESC \; the byte before must not be band LF '-'. */
-    return capture->data[sixelEnd - 2] == 0x1b && capture->data[sixelEnd - 1] == (uint8_t)'\\' &&
-           capture->data[sixelEnd - 3] != (uint8_t)'-';
+    return capture->data[sixelEnd - 2] == 0x1b && capture->data[sixelEnd - 1] == (uint8_t)'\\'
+           && capture->data[sixelEnd - 3] != (uint8_t)'-';
 }
 
 static size_t CaptureCountBandLf(const Capture *capture)
@@ -613,7 +614,8 @@ static int VerifySixelDecode(const Capture *capture, const uint8_t *pixels, uint
     memset(&expected, 0, sizeof expected);
     expected.indices = expectedIndices;
     CHECK(Quantize_Rgba(scaled->pixels, scaled->width, scaled->height, scaled->stride, dither != 0,
-                        &expected) == TERMAGE_STATUS_OK);
+                        &expected)
+          == TERMAGE_STATUS_OK);
     for (uint32_t row = contentHeight; row < rasterHeight; ++row)
     {
         memcpy(expectedIndices + (size_t)row * rasterWidth,
@@ -1198,8 +1200,8 @@ static int TestBandAlignPartialHeights(void)
             termage_image *image = NULL;
             termage_placement placement;
 
-            CHECK(termage_image_create_rgba(context, pixels, width, height, width * 4u, &image) ==
-                  TERMAGE_STATUS_OK);
+            CHECK(termage_image_create_rgba(context, pixels, width, height, width * 4u, &image)
+                  == TERMAGE_STATUS_OK);
             memset(&placement, 0, sizeof placement);
             placement.cols = width;
             placement.rows = height;
@@ -1229,8 +1231,8 @@ static int TestBandAlignPartialHeights(void)
             for (x = 0u; x < rasterW; ++x)
             {
                 uint8_t idx = decoded.indices[(size_t)bottomY * (size_t)rasterW + (size_t)x];
-                if (decoded.palette[idx][0] != 0u || decoded.palette[idx][1] != 0u ||
-                    decoded.palette[idx][2] != 0u)
+                if (decoded.palette[idx][0] != 0u || decoded.palette[idx][1] != 0u
+                    || decoded.palette[idx][2] != 0u)
                 {
                     nonBlackBottom = 1;
                 }
@@ -1305,8 +1307,8 @@ static int TestNearLimitBandAlign(void)
     ctx->metrics.grid_rows = (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION;
     vtable = Sixel_GetVTable();
 
-    CHECK(termage_image_create_rgba(context, pixels, width, height, width * 4u, &image) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_create_rgba(context, pixels, width, height, width * 4u, &image)
+          == TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
     placement.cols = width;
@@ -1502,7 +1504,8 @@ static int TestSurfacePortraitFramePlacement(void)
     frame.format = TERMAGE_PIXFMT_RGBA32;
     CHECK(termage_surface_present(surface, &frame) == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
-    CHECK(CaptureContainsCString(&capture, "\x1b[?2026h\x1b" "7\x1b[3;9H"));
+    CHECK(CaptureContainsCString(&capture, "\x1b[?2026h\x1b"
+                                           "7\x1b[3;9H"));
     CHECK(CaptureContainsCString(&capture, "\" 1 ; 1 ; 88 ; 156"));
 
     CHECK(termage_surface_destroy(surface) == TERMAGE_STATUS_OK);
@@ -1608,10 +1611,10 @@ static int TestPreparedSessionStableFrames(void)
     context->windowGridRows = 10U;
     context->sixelPolicy = SixelPolicy_Balanced;
     CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 4U, 6U, 16U, 10U) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 4U, 6U, 16U, 10U) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 4U, 6U, 16U, 10U)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 4U, 6U, 16U, 10U)
+          == TERMAGE_STATUS_OK);
     memset(&placement, 0, sizeof placement);
     placement.cols = 10U;
     placement.rows = 10U;
@@ -1713,18 +1716,18 @@ static int TestPreparedSessionSchedulingRates(void)
         context->sixelPolicy = SixelPolicy_Fast;
         CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
         animation = (Animation *)publicAnimation;
-        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U, 8U, delay) ==
-              TERMAGE_STATUS_OK);
-        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U, 8U, delay) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U, 8U, delay)
+              == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U, 8U, delay)
+              == TERMAGE_STATUS_OK);
         memset(&placement, 0, sizeof placement);
         placement.cols = 2U;
         placement.rows = 2U;
         placement.preserve_aspect = 0;
         placement.halign = -1;
         placement.valign = -1;
-        CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue)
+              == TERMAGE_STATUS_OK);
         CHECK(nextDue == (uint64_t)delay);
         CHECK(animation->redrawCount == 1U);
         CHECK(context->emitBuffer.count == 0U);
@@ -1752,9 +1755,162 @@ static int TestPreparedSessionSchedulingRates(void)
     return 0;
 }
 
+static int TestGifWebpStillAndAnimation(void)
+{
+    static const char *const k_prefixes[] = {"tests/fixtures/", "../tests/fixtures/",
+                                             "../../tests/fixtures/"};
+    static const char *const k_stills[] = {"gif/basic.gif", "gif/transparent.gif",
+                                           "webp/one_pixel_lossless.webp", "webp/lossy_alpha.webp"};
+    size_t index;
+    termage_config config;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_SIXEL;
+
+    for (index = 0U; index < sizeof k_stills / sizeof k_stills[0]; ++index)
+    {
+        Capture capture = {0};
+        uint8_t *data = NULL;
+        size_t size = 0U;
+        int loaded = -1;
+        size_t prefix;
+        termage_context *context = NULL;
+        termage_image *image = NULL;
+        termage_placement placement;
+        Context *ctx;
+        DecodedSixel decoded;
+
+        config.write_user_data = &capture;
+
+        for (prefix = 0U; prefix < sizeof k_prefixes / sizeof k_prefixes[0]; ++prefix)
+        {
+            char path[256];
+            int length = snprintf(path, sizeof path, "%s%s", k_prefixes[prefix], k_stills[index]);
+
+            if (length > 0 && (size_t)length < sizeof path
+                && File_Read(path, &data, &size) == TERMAGE_STATUS_OK)
+            {
+                loaded = 0;
+                break;
+            }
+        }
+
+        CHECK(loaded == 0);
+        CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+        ctx = (Context *)context;
+        ctx->metrics.cell_width_px = 8U;
+        ctx->metrics.cell_height_px = 16U;
+        ctx->metrics.grid_cols = 80U;
+        ctx->metrics.grid_rows = 24U;
+        ctx->metricsExact = true;
+        CHECK(termage_image_load(context, data, size, &image) == TERMAGE_STATUS_OK);
+        memset(&placement, 0, sizeof placement);
+        placement.cols = 2U;
+        placement.rows = 2U;
+        placement.preserve_aspect = 1;
+        CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+        CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+        CHECK(CaptureContainsCString(&capture, "\x1bP"));
+        CHECK(DecodeSixel(&capture, &decoded));
+        CHECK(decoded.width > 0U && decoded.height > 0U);
+        free(decoded.indices);
+        termage_image_destroy(image);
+        termage_context_destroy(context);
+        CaptureFree(&capture);
+        free(data);
+    }
+
+    {
+        static const char *const k_anims[] = {"gif/animated.gif", "gif/animated_disposal3.gif",
+                                              "webp/animated.webp"};
+
+        for (index = 0U; index < sizeof k_anims / sizeof k_anims[0]; ++index)
+        {
+            Capture capture = {0};
+            uint8_t *data = NULL;
+            size_t size = 0U;
+            int loaded = -1;
+            size_t prefix;
+            termage_context *context = NULL;
+            termage_animation *animation = NULL;
+            Context *ctx;
+            uint64_t now = 0U;
+            uint64_t nextDue = 0U;
+            int isWebp = strstr(k_anims[index], ".webp") != NULL;
+            int ticks;
+
+            config.write_user_data = &capture;
+
+            for (prefix = 0U; prefix < sizeof k_prefixes / sizeof k_prefixes[0]; ++prefix)
+            {
+                char path[256];
+                int length =
+                    snprintf(path, sizeof path, "%s%s", k_prefixes[prefix], k_anims[index]);
+
+                if (length > 0 && (size_t)length < sizeof path
+                    && File_Read(path, &data, &size) == TERMAGE_STATUS_OK)
+                {
+                    loaded = 0;
+                    break;
+                }
+            }
+
+            CHECK(loaded == 0);
+            CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+            ctx = (Context *)context;
+            ctx->metrics.cell_width_px = 8U;
+            ctx->metrics.cell_height_px = 16U;
+            ctx->metrics.grid_cols = 80U;
+            ctx->metrics.grid_rows = 24U;
+            ctx->metricsExact = true;
+
+            if (isWebp)
+            {
+                CHECK(termage_animation_load_webp(context, data, size, &animation)
+                      == TERMAGE_STATUS_OK);
+            }
+            else
+            {
+                CHECK(termage_animation_load_gif(context, data, size, &animation)
+                      == TERMAGE_STATUS_OK);
+            }
+
+            CHECK(termage_animation_play(animation, NULL, now, &nextDue) == TERMAGE_STATUS_OK);
+            CHECK(CaptureContainsCString(&capture, "\x1bP"));
+
+            /* Advance until finite animations stop and infinite ones tick. */
+            for (ticks = 0; ticks < 64 && ((Animation *)animation)->playing; ++ticks)
+            {
+                now = nextDue;
+                CHECK(termage_animation_tick(animation, now, &nextDue) == TERMAGE_STATUS_OK);
+                if (strstr(k_anims[index], "disposal3") != NULL
+                    && !((Animation *)animation)->playing)
+                {
+                    break;
+                }
+            }
+
+            CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+            termage_animation_destroy(animation);
+            termage_context_destroy(context);
+            CaptureFree(&capture);
+            free(data);
+        }
+    }
+
+    return 0;
+}
+
 int main(void)
 {
     if (TestDitherConfig() != 0)
+    {
+        return 1;
+    }
+
+    if (TestGifWebpStillAndAnimation() != 0)
     {
         return 1;
     }

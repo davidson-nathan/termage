@@ -382,19 +382,36 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
             && CellCommon_CellEqual(cell, &context->blockfitPreviousCells[index]))
             continue;
         /* Adjacent changed cells form one run. Restart after any gap or wrap. */
-        if ((session || context->embedded)
-            && (!context->embedded || index != nextCell || index % cols == 0U))
+        if ((session || context->embedded) && (index != nextCell || index % cols == 0U))
         {
-            char move[48];
-            int length =
-                snprintf(move, sizeof move, "\x1b[%u;%uH", originRow + (uint32_t)(index / cols),
-                         originCol + (uint32_t)(index % cols));
-            if (length < 0 || (size_t)length >= sizeof move
-                || !Buffer_Append(&context->blockfitFrame, move, (size_t)length))
+            if (context->embedded)
             {
-                status = TERMAGE_STATUS_OUT_OF_MEMORY;
-                goto done;
+                char move[48];
+                int length =
+                    snprintf(move, sizeof move, "\x1b[%u;%uH", originRow + (uint32_t)(index / cols),
+                             originCol + (uint32_t)(index % cols));
+
+                if (length < 0 || (size_t)length >= sizeof move
+                    || !Buffer_Append(&context->blockfitFrame, move, (size_t)length))
+                {
+                    status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                    goto done;
+                }
             }
+            else
+            {
+                /* Standalone sessions return via DECRC, so anchor with the
+                 * shared relative cursor move instead of absolute CUP. */
+                status = CellCommon_AppendMove(&context->blockfitFrame,
+                                               originRow + (uint32_t)(index / cols),
+                                               originCol + (uint32_t)(index % cols));
+
+                if (status != TERMAGE_STATUS_OK)
+                {
+                    goto done;
+                }
+            }
+
             haveSgr = false;
         }
         if (Blockfit_Depth(context) == 256)

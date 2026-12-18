@@ -112,6 +112,10 @@ extern "C"
          * Animation; these fields mirror the first-frame view only. */
         uint32_t frameCount;
         uint32_t delayMs;
+        /* True when the encoded input is a multi-frame GIF or WebP container
+         * even though decode returned only frame 0. Lets backends avoid
+         * emitting raw container bytes that would animate unexpectedly. */
+        bool sourceAnimated;
     } Image;
 
     termage_status Image_CheckLimits(uint32_t width, uint32_t height, uint32_t stride);
@@ -396,8 +400,7 @@ extern "C"
         Buffer iterm2Osc;
         int iterm2PngCompressionLevel;
         bool iterm2SessionPrepared;
-        bool iterm2GifPassthrough;
-        bool iterm2GifSubmitted;
+        bool iterm2SourceSubmitted;
         uint64_t iterm2FrameCount;
         size_t iterm2LastPngBytes;
         size_t iterm2LastOutputBytes;
@@ -549,6 +552,10 @@ extern "C"
         uint8_t *sourceBytes;
         size_t sourceSize;
         ImageFormat sourceFormat;
+        /* Container loop count captured at source attachment. A later
+         * termage_animation_set_loop override makes retained bytes
+         * unrepresentative, so backends must not replay them. */
+        uint32_t sourceLoopCount;
 
         /* Cumulative bytes of frame pixel storage (every frame is a full-canvas
          * RGBA copy). Tracked so Animation_FeedFrame can reject a hostile
@@ -630,6 +637,11 @@ extern "C"
         uint32_t kittyDbImageIds[2];
         uint32_t kittyDbPlacementIds[2]; /* 0 when kittyPlacementIds is false */
         bool kittyDbSlotLive[2];         /* terminal still holds this slot's image */
+
+        /* Finite host-paced fallback for animation-capable Kitty when the
+         * terminal-driven preload would exceed the writer packet budget.
+         * Frames are edited into one root image via a=T then a=f,r=1. */
+        bool kittyFiniteHostEdit;
     } AnimationRenderer;
 
     termage_status AnimationRenderer_Prepare(Animation *animation);
@@ -678,6 +690,10 @@ extern "C"
      * renderer session identity (kittyImageId + placement). Live streaming
      * edits the root frame in place without a=a control commands. */
     termage_status KittyGraphicsAnim_Play(Animation *animation);
+    /* Internal preload attempt. Sets *outTooLarge when the bounded writer
+     * budget would be exceeded before any byte is emitted, so the caller can
+     * fall back to host-paced root edits. */
+    termage_status KittyGraphicsAnim_TryPlay(Animation *animation, bool *outTooLarge);
     termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation);
     termage_status KittyGraphicsAnim_DeleteImage(Context *context, uint32_t imageId);
     termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation);

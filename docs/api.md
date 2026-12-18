@@ -663,11 +663,15 @@ foreground/background SGR colors. `cell_resolution` selects the sampling grid;
 `cell_dither` and `color_depth_hint` control dithering and color output. The
 renderer requires a font with suitable Braille glyphs.
 
-**iTerm2 / OSC 1337:** an image loaded from PNG or JPEG bytes is sent with those
-original encoded bytes, base64-encoded exactly once. This avoids a local
-decode/re-encode round trip. GIF and WebP images, images created with
-`termage_image_create_rgba`, QOI images, SVG images, and any other image without
-a supported retained source fall back to the existing scaled, composited PNG
+**iTerm2 / OSC 1337:** an image loaded from PNG, JPEG, single-frame GIF, or
+single-frame WebP bytes is sent with those original encoded bytes,
+base64-encoded exactly once. An unmodified GIF or WebP animation is sent once
+through the same path, letting the terminal drive playback; later ticks emit no
+additional payload until the session stops. Multi-frame containers loaded
+through the still API, images created with `termage_image_create_rgba`, QOI
+images, SVG images, resized or offset placements, oversized payloads,
+loop-count overrides, post-load frame mutations, and any other image without a
+supported retained source fall back to the existing scaled, composited PNG
 encoder. Original-byte passthrough also means post-decode transforms (for
 example JPEG EXIF orientation) are not applied to that iTerm2 payload.
 
@@ -848,13 +852,17 @@ destroys the animation handle. NULL-safe destroy. Frames copied on feed/load.
 
 - **Kitty graphics protocol:** for a non-streaming animation with verified Kitty
   animation capability, `play` transmits frames and starts terminal-driven
-  animation; `tick` is a no-op and `next_due_ms` is zero. Kitty basic playback
-  and streaming playback use host pacing instead. In those cases, `tick`
-  advances playback using `next_due_ms`; `stop` halts and destroy deletes the
-  image id.
-- **SIXEL / half-block / iTerm2:** host-driven. `play` draws frame 0 and returns
-  `next_due_ms`. Host calls `tick` when the clock reaches that time. Late ticks
-  skip frames (never queue unbounded).
+  animation; `tick` is a no-op and `next_due_ms` is zero. When the aggregate
+  preload would exceed the writer packet budget, playback automatically falls
+  back to host-paced root edits (`a=T` followed by `a=f,r=1`). Kitty basic
+  playback and streaming playback use host pacing instead. In those cases,
+  `tick` advances playback using `next_due_ms`; `stop` halts and destroy deletes
+  the image id.
+- **SIXEL / half-block / BlockFit / Dot-cell / iTerm2 fallback:** host-driven.
+  `play` draws frame 0 and returns `next_due_ms`. Host calls `tick` when the
+  clock reaches that time. Late ticks skip frames (never queue unbounded).
+  Standalone text-cell sessions redraw in place through a DECRC-relative cursor
+  anchor.
 
 `loop_count` 0 = infinite. `delay_ms` 0 on feed is stored as 100 ms.
 

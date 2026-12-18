@@ -22,7 +22,7 @@ Applications can also set `termage_config.protocol_override`.
 | wezTerm | 202402+ | yes | yes | yes | yes | yes | yes | Prefers Kitty graphics protocol when advertised |
 | foot | 1.14+ | — | — | yes | yes | yes | yes | Sixel primary |
 | xterm | 369+ | — | — | yes\* | yes | yes | yes | `*vt340` / sixel enabled in termcap; verify `DECSDM` |
-| iTerm2 | 3.5+ | — | yes | — | yes | yes | yes | Original PNG/JPEG bytes; GIF and WebP inputs use generated PNG fallback |
+| iTerm2 | 3.5+ | — | yes | — | yes | yes | yes | Original PNG/JPEG/single-frame GIF/WebP bytes; unmodified GIF/WebP animations use original-byte passthrough; otherwise generated PNG fallback |
 | mintty | 3.6+ | — | yes | yes | yes | yes | yes | Windows terminal under POSIX builds is out of scope; mintty on Cygwin/MSYS is best-effort |
 | Konsole | 22.12+ | yes | yes | yes | yes | yes | yes | Detected as supporting the Kitty graphics protocol (env: `TERM_PROGRAM=konsole` / `KONSOLE_VERSION`); SIXEL support varies by build flags |
 | tmux (outer) | 3.2+ | passthrough | passthrough | passthrough | yes | yes | yes | Requires `allow-passthrough on` (or equivalent) for graphics APCs/OSC |
@@ -66,9 +66,13 @@ Termage keeps the `t=s` shared-memory transport disabled.
 
 ## Transport selection
 
-- iTerm2 receives original encoded PNG and JPEG bytes when the image came from
-  an encoded loader. GIF, WebP, pixel-created images, QOI, and other unsupported
-  source forms are scaled/composited and encoded as PNG.
+- iTerm2 receives original encoded PNG, JPEG, single-frame GIF, and
+  single-frame WebP bytes when the image came from an encoded loader. It passes
+  an unmodified GIF or WebP animation through once as an original-byte payload.
+  Multi-frame containers loaded through the still API, pixel-created images,
+  QOI, SVG, resized or offset placements, oversized payloads, loop-count
+  overrides, and post-load frame mutations are scaled/composited and encoded as
+  PNG.
 - Kitty uses `t=f,f=100` only on Kitty or Ghostty hosts, for a retained PNG path
   that is revalidated as a readable regular local file at draw time. The path is
   never used on Konsole, unknown terminals, or when `SSH_TTY`, `SSH_CONNECTION`,

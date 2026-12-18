@@ -1,4 +1,5 @@
 #include "backends/blockfit.h"
+#include "codec/codec.h"
 #include "core.h"
 
 #include <stdio.h>
@@ -50,6 +51,21 @@ static int CaptureWrite(void *userData, const void *data, size_t size)
         return 1;
     memcpy(capture->data + capture->count, data, size);
     capture->count += size;
+    return 0;
+}
+
+static int CaptureContainsCString(const Capture *capture, const char *text)
+{
+    size_t needle = strlen(text);
+    size_t i;
+
+    if (needle == 0U || needle > capture->count)
+        return 0;
+    for (i = 0U; i + needle <= capture->count; ++i)
+    {
+        if (memcmp(capture->data + i, text, needle) == 0)
+            return 1;
+    }
     return 0;
 }
 
@@ -359,6 +375,156 @@ static int TestOneShotPreservesPreparedSession(void)
     return 0;
 }
 
+static int TestGifWebpFixtures(void)
+{
+    static const char *const k_prefixes[] = {"tests/fixtures/", "../tests/fixtures/",
+                                             "../../tests/fixtures/"};
+    static const char *const k_stills[] = {"gif/basic.gif", "gif/transparent.gif",
+                                           "webp/one_pixel_lossless.webp", "webp/lossy_alpha.webp"};
+    size_t index;
+
+    for (index = 0U; index < sizeof k_stills / sizeof k_stills[0]; ++index)
+    {
+        Capture capture;
+        uint8_t *data = NULL;
+        size_t size = 0U;
+        size_t prefix;
+        int loaded = -1;
+        termage_config config;
+        termage_context *context = NULL;
+        termage_image *image = NULL;
+        termage_placement placement;
+
+        memset(&capture, 0, sizeof capture);
+        memset(&config, 0, sizeof config);
+        config.write_fd = -1;
+        config.write_fn = CaptureWrite;
+        config.write_user_data = &capture;
+        config.protocol_override = (int)TERMAGE_PROTOCOL_BLOCKFIT;
+        config.color_depth_hint = 24;
+        config.background_rgba = 0xFF000000u;
+
+        for (prefix = 0U; prefix < sizeof k_prefixes / sizeof k_prefixes[0]; ++prefix)
+        {
+            char path[256];
+            int length = snprintf(path, sizeof path, "%s%s", k_prefixes[prefix], k_stills[index]);
+
+            if (length > 0 && (size_t)length < sizeof path
+                && File_Read(path, &data, &size) == TERMAGE_STATUS_OK)
+            {
+                loaded = 0;
+                break;
+            }
+        }
+
+        CHECK(loaded == 0);
+        CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+        {
+            Context *ctx = (Context *)context;
+
+            ctx->metrics.cell_width_px = 1U;
+            ctx->metrics.cell_height_px = 2U;
+            ctx->metrics.grid_cols = 80U;
+            ctx->metrics.grid_rows = 24U;
+            ctx->metricsExact = true;
+        }
+        CHECK(termage_image_load(context, data, size, &image) == TERMAGE_STATUS_OK);
+        memset(&placement, 0, sizeof placement);
+        placement.cols = 1U;
+        placement.rows = 1U;
+        placement.halign = -1;
+        placement.valign = -1;
+        CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+        CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+        CHECK(capture.count > 0U);
+        CHECK(CaptureContainsCString(&capture, "\x1b["));
+        termage_image_destroy(image);
+        termage_context_destroy(context);
+        free(data);
+    }
+
+    {
+        static const char *const k_anims[] = {"gif/animated.gif", "webp/animated.webp"};
+
+        for (index = 0U; index < sizeof k_anims / sizeof k_anims[0]; ++index)
+        {
+            Capture capture;
+            uint8_t *data = NULL;
+            size_t size = 0U;
+            size_t prefix;
+            int loaded = -1;
+            termage_config config;
+            termage_context *context = NULL;
+            termage_animation *animation = NULL;
+            termage_placement placement;
+            uint64_t nextDue = 0U;
+            int isWebp = strstr(k_anims[index], ".webp") != NULL;
+
+            memset(&capture, 0, sizeof capture);
+            memset(&config, 0, sizeof config);
+            config.write_fd = -1;
+            config.write_fn = CaptureWrite;
+            config.write_user_data = &capture;
+            config.protocol_override = (int)TERMAGE_PROTOCOL_BLOCKFIT;
+            config.color_depth_hint = 24;
+            config.background_rgba = 0xFF000000u;
+
+            for (prefix = 0U; prefix < sizeof k_prefixes / sizeof k_prefixes[0]; ++prefix)
+            {
+                char path[256];
+                int length =
+                    snprintf(path, sizeof path, "%s%s", k_prefixes[prefix], k_anims[index]);
+
+                if (length > 0 && (size_t)length < sizeof path
+                    && File_Read(path, &data, &size) == TERMAGE_STATUS_OK)
+                {
+                    loaded = 0;
+                    break;
+                }
+            }
+
+            CHECK(loaded == 0);
+            CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+            {
+                Context *ctx = (Context *)context;
+
+                ctx->metrics.cell_width_px = 1U;
+                ctx->metrics.cell_height_px = 2U;
+                ctx->metrics.grid_cols = 80U;
+                ctx->metrics.grid_rows = 24U;
+                ctx->metricsExact = true;
+            }
+            if (isWebp)
+            {
+                CHECK(termage_animation_load_webp(context, data, size, &animation)
+                      == TERMAGE_STATUS_OK);
+            }
+            else
+            {
+                CHECK(termage_animation_load_gif(context, data, size, &animation)
+                      == TERMAGE_STATUS_OK);
+            }
+            memset(&placement, 0, sizeof placement);
+            placement.cols = 2U;
+            placement.rows = 2U;
+            placement.halign = -1;
+            placement.valign = -1;
+            CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
+            CHECK(capture.count > 0U);
+            CHECK(CaptureContainsCString(&capture, "\x1b"
+                                                   "8"));
+            CHECK(!CaptureContainsCString(&capture, "\x1b[1;1H"));
+            CHECK(termage_animation_tick(animation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
+            CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+            termage_animation_destroy(animation);
+            termage_context_destroy(context);
+            free(data);
+        }
+    }
+
+    return 0;
+}
+
 int main(void)
 {
     CHECK(TestCandidates() == 0);
@@ -367,5 +533,6 @@ int main(void)
     CHECK(TestGridTwoMatchesHalfblockAndLimits() == 0);
     CHECK(TestSessionStableFrame() == 0);
     CHECK(TestOneShotPreservesPreparedSession() == 0);
+    CHECK(TestGifWebpFixtures() == 0);
     return 0;
 }

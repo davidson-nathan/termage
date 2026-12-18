@@ -194,11 +194,20 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
         context->rendererSubmitting ? context->rendererTargetCellCol - 1U : context->origin.col;
     uint32_t top =
         context->rendererSubmitting ? context->rendererTargetCellRow - 1U : context->origin.row;
+    /* Standalone host-paced frames return via DECRC, so each row must be
+     * anchored with a relative move and must never scroll the terminal. */
+    bool anchorRows = context->rendererSubmitting && !context->embedded;
     for (uint32_t row = 0U; row < result.cellRows; ++row)
     {
         bool haveSgr = false;
         CellColorSpec previousFg = {0};
         CellColorSpec previousBg = {0};
+        if (anchorRows)
+        {
+            status = CellCommon_AppendMove(&frame, top + row + 1U, left + 1U);
+            if (status != TERMAGE_STATUS_OK)
+                goto done;
+        }
         for (uint32_t col = 0U; col < result.cellCols; ++col)
         {
             uint8_t background[3];
@@ -254,13 +263,13 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
                     goto done;
                 }
             }
-            else
+            else if (!anchorRows)
                 status = CellCommon_AppendNextRow(&frame, result.cellCols);
             if (status != TERMAGE_STATUS_OK)
                 goto done;
         }
     }
-    if (!Buffer_AppendCString(&frame, context->embedded ? "\x1b[0m" : "\x1b[0m\n"))
+    if (!Buffer_AppendCString(&frame, context->embedded || anchorRows ? "\x1b[0m" : "\x1b[0m\n"))
     {
         status = TERMAGE_STATUS_OUT_OF_MEMORY;
         goto done;

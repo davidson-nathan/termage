@@ -75,7 +75,8 @@ func openVideo(ctx *termage.Context) (*termage.Surface, error) {
         Origin: termage.Origin{Col: 4, Row: 2, PreserveCursor: true},
         Placement: termage.Placement{
             Cols: 60, Rows: 16, PreserveAspect: true,
-            Layer: termage.BehindBackground(0),
+            Layer:   termage.BehindBackground(0),
+            Padding: termage.CellPaddingSymmetric(1, 2),
         },
     })
 }
@@ -93,7 +94,10 @@ func openVideo(ctx *termage.Context) (*termage.Surface, error) {
   `Animation.Play` and `Tick` API on a context anchored with `SetOrigin`.
 - Call `video.Configure(options)` to clear and reposition, `video.Clear()`
   to hide, and `video.Close()` to release. Check errors on each call.
-  `video.Stats()` reports submissions and writer activity.
+  `video.Stats()` reports submissions and writer activity. `Placement.Padding`
+  takes a `CellPadding`: `CellPaddingAll(n)` or `CellPaddingSymmetric(vertical,
+  horizontal)`; each padded axis needs an explicit size larger than its
+  padding.
 - Use `video.SetOcclusions(rects...)` on cell backends for menus and toasts.
   Clear it with `video.ClearOcclusions()` and present another frame. On Kitty,
   a non-empty set is accepted only while the layer is `BehindBackground`;

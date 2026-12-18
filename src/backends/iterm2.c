@@ -181,7 +181,15 @@ static bool Iterm2_CanPassthrough(const Context *context, const Image *image,
         return false;
     }
 
-    if (image->sourceFormat == ImageFormat_Png || image->sourceFormat == ImageFormat_Jpeg)
+    /* Multi-frame containers loaded through the still API must render their
+     * decoded frame 0, not animate the retained container on iTerm2. */
+    if (image->sourceAnimated)
+    {
+        return false;
+    }
+
+    if (image->sourceFormat == ImageFormat_Png || image->sourceFormat == ImageFormat_Jpeg
+        || image->sourceFormat == ImageFormat_Gif || image->sourceFormat == ImageFormat_Webp)
     {
         return Iterm2_OscFits(context, placeOut, placement, image->sourceSize);
     }
@@ -201,7 +209,7 @@ static void Iterm2_StopSession(Context *context)
     Buffer_Destroy(&context->iterm2Base64);
     Buffer_Destroy(&context->iterm2Osc);
     context->iterm2SessionPrepared = false;
-    context->iterm2GifSubmitted = false;
+    context->iterm2SourceSubmitted = false;
     context->iterm2FrameCount = 0U;
     context->iterm2LastPngBytes = 0U;
     context->iterm2LastOutputBytes = 0U;
@@ -261,7 +269,7 @@ static termage_status Iterm2_PrepareSession(Context *context)
 
     context->iterm2PngCompressionLevel = compressionLevel;
     context->iterm2SessionPrepared = true;
-    context->iterm2GifSubmitted = false;
+    context->iterm2SourceSubmitted = false;
     context->iterm2FrameCount = 0U;
     context->iterm2LastPngBytes = 0U;
     context->iterm2LastOutputBytes = 0U;
@@ -274,7 +282,7 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
 {
     const uint8_t *payload;
     size_t payloadSize;
-    bool useGif;
+    bool usePassthrough;
     size_t pixelCount;
     Image scaled;
     termage_status status;
@@ -285,7 +293,7 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (context->iterm2GifSubmitted)
+    if (context->iterm2SourceSubmitted)
     {
         context->iterm2FrameCount += 1U;
         context->iterm2LastPngBytes = 0U;
@@ -293,20 +301,21 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         return TERMAGE_STATUS_OK;
     }
 
-    useGif = Iterm2_TargetGateProven(context) && context->iterm2GifPassthrough
-             && context->rendererSourceFinite && context->rendererSourceFormat == ImageFormat_Gif
-             && context->rendererSourceBytes != NULL && context->rendererSourceSize > 0U
-             && context->rendererSourceWidth == image->width
-             && context->rendererSourceHeight == image->height && placeOut->outWpx == image->width
-             && placeOut->outHpx == image->height && placement->offset_x_px == 0U
-             && placement->offset_y_px == 0U
-             && Iterm2_OscFits(context, placeOut, placement, context->rendererSourceSize);
+    usePassthrough = Iterm2_TargetGateProven(context) && context->rendererSourceFinite
+                     && (context->rendererSourceFormat == ImageFormat_Gif
+                         || context->rendererSourceFormat == ImageFormat_Webp)
+                     && context->rendererSourceBytes != NULL && context->rendererSourceSize > 0U
+                     && context->rendererSourceWidth == image->width
+                     && context->rendererSourceHeight == image->height
+                     && placeOut->outWpx == image->width && placeOut->outHpx == image->height
+                     && placement->offset_x_px == 0U && placement->offset_y_px == 0U
+                     && Iterm2_OscFits(context, placeOut, placement, context->rendererSourceSize);
 
-    if (useGif)
+    if (usePassthrough)
     {
         payload = context->rendererSourceBytes;
         payloadSize = context->rendererSourceSize;
-        context->iterm2GifSubmitted = true;
+        context->iterm2SourceSubmitted = true;
         context->iterm2LastPngBytes = 0U;
     }
     else

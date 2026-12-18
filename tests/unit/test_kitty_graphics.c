@@ -1755,6 +1755,73 @@ static int TestStreamingSessionImageLifetime(void)
     return 0;
 }
 
+static int TestStillGifWebpDecoded(void)
+{
+    static const char *const k_paths[] = {"tests/fixtures/", "../tests/fixtures/",
+                                          "../../tests/fixtures/"};
+    static const struct
+    {
+        const char *relative;
+        const char *control;
+    } k_cases[] = {{"gif/basic.gif", "f=24"},
+                   {"gif/transparent.gif", "f=32"},
+                   {"webp/one_pixel_lossless.webp", "f=24"},
+                   {"webp/lossy_alpha.webp", "f=32"}};
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    termage_placement placement;
+    Capture capture;
+    size_t index;
+    size_t prefix;
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 2;
+    placement.rows = 2;
+    placement.preserve_aspect = 1;
+    placement.halign = -1;
+    placement.valign = -1;
+
+    for (index = 0U; index < sizeof k_cases / sizeof k_cases[0]; ++index)
+    {
+        uint8_t *data = NULL;
+        size_t size = 0U;
+        int loaded = -1;
+
+        for (prefix = 0U; prefix < sizeof k_paths / sizeof k_paths[0]; ++prefix)
+        {
+            char path[256];
+            int length =
+                snprintf(path, sizeof path, "%s%s", k_paths[prefix], k_cases[index].relative);
+
+            if (length > 0 && (size_t)length < sizeof path
+                && File_Read(path, &data, &size) == TERMAGE_STATUS_OK)
+            {
+                loaded = 0;
+                break;
+            }
+        }
+
+        CHECK(loaded == 0);
+        ForceRawPath();
+        CHECK(SetupCtx(&context, &capture) == 0);
+        CHECK(termage_image_load(context, data, size, &image) == TERMAGE_STATUS_OK);
+        CaptureClear(&capture);
+        CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+        CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+        CHECK(CaptureContainsCString(&capture, k_cases[index].control));
+        CHECK(!CaptureContainsCString(&capture, "t=f"));
+        CHECK(!CaptureContainsCString(&capture, "f=100"));
+        termage_image_destroy(image);
+        image = NULL;
+        termage_context_destroy(context);
+        context = NULL;
+        CaptureFree(&capture);
+        free(data);
+    }
+
+    return 0;
+}
+
 int main(void)
 {
     if (TestRegistryWiresKittyGraphics() != 0)
@@ -1773,6 +1840,11 @@ int main(void)
     }
 
     if (TestDrawSmallRgba() != 0)
+    {
+        return 1;
+    }
+
+    if (TestStillGifWebpDecoded() != 0)
     {
         return 1;
     }

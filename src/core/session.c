@@ -121,8 +121,8 @@ static void AnimationRenderer_ClearKittyImageId(AnimationRenderer *renderer, Ani
         animation->kittyGraphicsImageId = 0U;
     }
 
-    if (imageId != 0U && renderer->context != NULL &&
-        Context_KittyGraphics_HasId(renderer->context, imageId))
+    if (imageId != 0U && renderer->context != NULL
+        && Context_KittyGraphics_HasId(renderer->context, imageId))
     {
         Context_KittyGraphics_UnregisterId(renderer->context, imageId);
     }
@@ -174,8 +174,8 @@ static termage_status AnimationRenderer_BindKittyImageId(AnimationRenderer *rend
         return TERMAGE_STATUS_OK;
     }
 
-    if (animation->kittyGraphicsImageId != 0U &&
-        Context_KittyGraphics_HasId(renderer->context, animation->kittyGraphicsImageId))
+    if (animation->kittyGraphicsImageId != 0U
+        && Context_KittyGraphics_HasId(renderer->context, animation->kittyGraphicsImageId))
     {
         renderer->kittyImageId = animation->kittyGraphicsImageId;
         return TERMAGE_STATUS_OK;
@@ -241,8 +241,8 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     input.windowGridRows = renderer->context->windowGridRows;
     /* Embedded SIXEL and its erase operation must use the same cell size.
      * Window pixels may include margins outside the text grid. */
-    if (renderer->context->embedded && renderer->context->metricsExact &&
-        renderer->context->protocol == TERMAGE_PROTOCOL_SIXEL)
+    if (renderer->context->embedded && renderer->context->metricsExact
+        && renderer->context->protocol == TERMAGE_PROTOCOL_SIXEL)
     {
         input.windowPixelWidth = 0U;
         input.windowPixelHeight = 0U;
@@ -275,9 +275,9 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     renderer->context->rendererTargetCellCols = result.cellCols;
     renderer->context->rendererTargetCellRows = result.cellRows;
     renderer->context->rendererTargetValid = true;
-    renderer->context->rendererTargetExactStretch = renderer->placement.cols != 0U &&
-                                                    renderer->placement.rows != 0U &&
-                                                    renderer->placement.preserve_aspect == 0;
+    renderer->context->rendererTargetExactStretch = renderer->placement.cols != 0U
+                                                    && renderer->placement.rows != 0U
+                                                    && renderer->placement.preserve_aspect == 0;
     return TERMAGE_STATUS_OK;
 }
 
@@ -286,14 +286,14 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     AnimationRenderer *renderer;
     termage_status status;
 
-    if (animation == NULL || animation->context == NULL || animation->context->backend == NULL ||
-        (animation->frameCount == 0U && !animation->streaming))
+    if (animation == NULL || animation->context == NULL || animation->context->backend == NULL
+        || (animation->frameCount == 0U && !animation->streaming))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (animation->context->rendererSessionActive &&
-        (animation->renderer == NULL || !animation->renderer->prepared))
+    if (animation->context->rendererSessionActive
+        && (animation->renderer == NULL || !animation->renderer->prepared))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -356,10 +356,14 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     renderer->originCaptured = true;
     renderer->context->rendererSessionActive = true;
 
-    renderer->context->rendererSourceBytes = animation->streaming ? NULL : animation->sourceBytes;
-    renderer->context->rendererSourceSize = animation->streaming ? 0U : animation->sourceSize;
-    renderer->context->rendererSourceFormat =
-        animation->streaming ? ImageFormat_Unknown : animation->sourceFormat;
+    {
+        bool publishSource = !animation->streaming && animation->sourceBytes != NULL
+                             && animation->loopCount == animation->sourceLoopCount;
+        renderer->context->rendererSourceBytes = publishSource ? animation->sourceBytes : NULL;
+        renderer->context->rendererSourceSize = publishSource ? animation->sourceSize : 0U;
+        renderer->context->rendererSourceFormat =
+            publishSource ? animation->sourceFormat : ImageFormat_Unknown;
+    }
     renderer->context->rendererSourceWidth = animation->width;
     renderer->context->rendererSourceHeight = animation->height;
     renderer->context->rendererSourceFinite = !animation->streaming;
@@ -444,8 +448,8 @@ termage_status AnimationRenderer_Submit(Animation *animation)
     size_t start;
     termage_status status;
 
-    if (animation == NULL || animation->renderer == NULL || animation->context == NULL ||
-        (animation->frameCount == 0U && !animation->streaming))
+    if (animation == NULL || animation->renderer == NULL || animation->context == NULL
+        || (animation->frameCount == 0U && !animation->streaming))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -480,9 +484,8 @@ termage_status AnimationRenderer_Submit(Animation *animation)
     start = renderer->context->emitBuffer.count;
     Buffer_Clear(&renderer->scratch);
 
-    status = renderer->backend->capabilities.cellText
-                 ? TERMAGE_STATUS_OK
-                 : Writer_EmitCursorRestore(renderer->context);
+    status = renderer->backend->capabilities.cellText ? TERMAGE_STATUS_OK
+                                                      : Writer_EmitCursorRestore(renderer->context);
 
     if (status == TERMAGE_STATUS_OK)
     {
@@ -556,8 +559,8 @@ termage_status AnimationRenderer_Stop(Animation *animation)
         return TERMAGE_STATUS_OK;
     }
 
-    if (renderer->terminalDriven && animation->context != NULL &&
-        animation->kittyGraphicsImageId != 0U)
+    if (renderer->terminalDriven && animation->context != NULL
+        && animation->kittyGraphicsImageId != 0U)
     {
         status = KittyGraphicsAnim_Stop(animation->context, animation);
     }

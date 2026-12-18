@@ -2,8 +2,7 @@
 
 #include <stdlib.h>
 
-termage_status Image_CheckLimits(uint32_t width, uint32_t height,
-                                 uint32_t stride)
+termage_status Image_CheckLimits(uint32_t width, uint32_t height, uint32_t stride)
 {
     uint64_t totalPixels;
     uint64_t needed;
@@ -13,8 +12,7 @@ termage_status Image_CheckLimits(uint32_t width, uint32_t height,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        height > TERMAGE_MAX_IMAGE_DIMENSION)
+    if (width > TERMAGE_MAX_IMAGE_DIMENSION || height > TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -46,8 +44,7 @@ termage_status Image_CheckLimits(uint32_t width, uint32_t height,
     return TERMAGE_STATUS_OK;
 }
 
-static bool Image_IsOpaque(const uint8_t *pixels, uint32_t width,
-                           uint32_t height, uint32_t stride)
+static bool Image_IsOpaque(const uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride)
 {
     const uint8_t *row;
     uint32_t y;
@@ -102,8 +99,7 @@ char *Image_DuplicatePath(const char *path)
     return copy;
 }
 
-termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
-                                 uint32_t width, uint32_t height,
+termage_status Image_CreateOwned(Image **out, uint8_t *pixels, uint32_t width, uint32_t height,
                                  uint32_t stride, bool isOpaque)
 {
     Image *image;
@@ -143,6 +139,7 @@ termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
     image->kittyGraphicsBindings = NULL;
     image->frameCount = 1U;
     image->delayMs = 0U;
+    image->sourceAnimated = false;
 
     if (isOpaque)
     {
@@ -158,13 +155,12 @@ termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
     return TERMAGE_STATUS_OK;
 }
 
-termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes,
-                                      size_t size, ImageFormat format)
+termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes, size_t size,
+                                      ImageFormat format)
 {
     uint8_t *copy = NULL;
 
-    if (image == NULL || (size > 0U && bytes == NULL) ||
-        format == ImageFormat_Unknown)
+    if (image == NULL || (size > 0U && bytes == NULL) || format == ImageFormat_Unknown)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -190,8 +186,8 @@ termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes,
     return TERMAGE_STATUS_OK;
 }
 
-void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size,
-                             ImageFormat format, char *pathOwned)
+void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size, ImageFormat format,
+                             char *pathOwned)
 {
     if (size > (size_t)TERMAGE_MAX_SOURCE_BYTES)
     {
@@ -222,8 +218,8 @@ void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size,
 void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
                                     const struct stat *fileStat)
 {
-    if (image == NULL || absolutePathOwned == NULL || fileStat == NULL ||
-        !S_ISREG(fileStat->st_mode))
+    if (image == NULL || absolutePathOwned == NULL || fileStat == NULL
+        || !S_ISREG(fileStat->st_mode))
     {
         free(absolutePathOwned);
         return;
@@ -235,8 +231,7 @@ void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
     image->sourceFileStatValid = true;
 }
 
-termage_status Image_CreateRgba(Image **out, const uint8_t *pixels,
-                                uint32_t width, uint32_t height,
+termage_status Image_CreateRgba(Image **out, const uint8_t *pixels, uint32_t width, uint32_t height,
                                 uint32_t stride)
 {
     termage_status status;

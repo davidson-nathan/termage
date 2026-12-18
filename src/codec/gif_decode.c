@@ -23,10 +23,10 @@
 /* Graphic Control Extension disposal methods (GIF89a). */
 enum
 {
-    GifDisposal_None = 0,       /* no disposal specified */
+    GifDisposal_None = 0,         /* no disposal specified */
     GifDisposal_DoNotDispose = 1, /* leave in place */
-    GifDisposal_Background = 2, /* restore to background */
-    GifDisposal_Previous = 3    /* restore to previous */
+    GifDisposal_Background = 2,   /* restore to background */
+    GifDisposal_Previous = 3      /* restore to previous */
 };
 
 typedef struct GifReader
@@ -123,8 +123,7 @@ static termage_status Gif_SkipSubBlocks(GifReader *reader)
     return TERMAGE_STATUS_DECODE;
 }
 
-static termage_status Gif_ReadColorTable(GifReader *reader, uint32_t entryCount,
-                                         GifColor *table)
+static termage_status Gif_ReadColorTable(GifReader *reader, uint32_t entryCount, GifColor *table)
 {
     size_t bytes;
 
@@ -221,6 +220,55 @@ static termage_status Gif_SkipExtension(GifReader *reader, uint8_t label)
     return Gif_SkipSubBlocks(reader);
 }
 
+/* Header-only scan used by the static loader after frame 0 has decoded.
+ * Reports whether another image descriptor appears before the trailer.
+ * Malformed trailing data is treated as multi-frame so callers fall back to
+ * a generated raster rather than trusting a partial container. Never fails an
+ * already valid first frame. */
+static bool Gif_StaticHasSecondFrame(const GifReader *reader)
+{
+    GifReader scan = *reader;
+
+    while (Gif_Remaining(&scan, 1u))
+    {
+        uint8_t introducer = scan.data[scan.position];
+
+        scan.position += 1u;
+
+        if (introducer == 0x3Bu)
+        {
+            return false;
+        }
+
+        if (introducer == 0x21u)
+        {
+            if (!Gif_Remaining(&scan, 1u))
+            {
+                return true;
+            }
+
+            scan.position += 1u; /* extension label; content is sub-blocks */
+
+            if (Gif_SkipSubBlocks(&scan) != TERMAGE_STATUS_OK)
+            {
+                return true;
+            }
+
+            continue;
+        }
+
+        if (introducer == 0x2Cu)
+        {
+            return true;
+        }
+
+        /* Unknown introducer: assume more frames for a safe fallback. */
+        return true;
+    }
+
+    return true;
+}
+
 static void Gif_LzwResetTable(GifLzw *lzw)
 {
     uint32_t code;
@@ -297,8 +345,8 @@ static termage_status Gif_LzwRefill(GifLzw *lzw, GifReader *reader)
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Gif_LzwReadBits(GifLzw *lzw, GifReader *reader,
-                                      uint32_t bitCount, uint32_t *outCode)
+static termage_status Gif_LzwReadBits(GifLzw *lzw, GifReader *reader, uint32_t bitCount,
+                                      uint32_t *outCode)
 {
     if (bitCount == 0u || bitCount > GIF_MAX_CODE_SIZE)
     {
@@ -334,9 +382,8 @@ static termage_status Gif_LzwReadBits(GifLzw *lzw, GifReader *reader,
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Gif_LzwOutputCode(GifLzw *lzw, uint32_t code,
-                                        uint8_t *output, size_t outputCap,
-                                        size_t *outputCount)
+static termage_status Gif_LzwOutputCode(GifLzw *lzw, uint32_t code, uint8_t *output,
+                                        size_t outputCap, size_t *outputCount)
 {
     uint32_t stackTop = 0u;
     uint32_t walk = code;
@@ -386,8 +433,8 @@ static termage_status Gif_LzwOutputCode(GifLzw *lzw, uint32_t code,
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize,
-                                    uint8_t *output, size_t outputCap)
+static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize, uint8_t *output,
+                                    size_t outputCap)
 {
     GifLzw lzw;
     termage_status status;
@@ -458,8 +505,7 @@ static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize,
                 return TERMAGE_STATUS_DECODE;
             }
 
-            status = Gif_LzwOutputCode(&lzw, code, output, outputCap,
-                                       &outputCount);
+            status = Gif_LzwOutputCode(&lzw, code, output, outputCap, &outputCount);
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -503,8 +549,7 @@ static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize,
                 return TERMAGE_STATUS_DECODE;
             }
 
-            status = Gif_LzwOutputCode(&lzw, emitCode, output, outputCap,
-                                       &outputCount);
+            status = Gif_LzwOutputCode(&lzw, emitCode, output, outputCap, &outputCount);
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -553,8 +598,7 @@ static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize,
 
                 /* Early-change: grow code size when nextCode reaches the
                  * current max, before reading the next code (except at 12). */
-                if (lzw.nextCode == lzw.maxCodePlusOne &&
-                    lzw.codeSize < GIF_MAX_CODE_SIZE)
+                if (lzw.nextCode == lzw.maxCodePlusOne && lzw.codeSize < GIF_MAX_CODE_SIZE)
                 {
                     lzw.codeSize += 1u;
                     lzw.maxCodePlusOne = 1u << lzw.codeSize;
@@ -578,8 +622,7 @@ static termage_status Gif_LzwDecode(GifReader *reader, uint32_t minCodeSize,
     }
 }
 
-static termage_status Gif_Deinterlace(uint8_t *indices, uint32_t width,
-                                      uint32_t height)
+static termage_status Gif_Deinterlace(uint8_t *indices, uint32_t width, uint32_t height)
 {
     uint8_t *temp;
     size_t rowBytes;
@@ -594,8 +637,8 @@ static termage_status Gif_Deinterlace(uint8_t *indices, uint32_t width,
 
     rowBytes = (size_t)width;
 
-    if (!Termage_SizeMul(rowBytes, (size_t)height, &total) ||
-        total > (size_t)TERMAGE_MAX_IMAGE_PIXELS)
+    if (!Termage_SizeMul(rowBytes, (size_t)height, &total)
+        || total > (size_t)TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -613,29 +656,25 @@ static termage_status Gif_Deinterlace(uint8_t *indices, uint32_t width,
 
     for (destRow = 0u; destRow < height; destRow += 8u)
     {
-        memcpy(indices + (size_t)destRow * rowBytes,
-               temp + (size_t)sourceRow * rowBytes, rowBytes);
+        memcpy(indices + (size_t)destRow * rowBytes, temp + (size_t)sourceRow * rowBytes, rowBytes);
         sourceRow += 1u;
     }
 
     for (destRow = 4u; destRow < height; destRow += 8u)
     {
-        memcpy(indices + (size_t)destRow * rowBytes,
-               temp + (size_t)sourceRow * rowBytes, rowBytes);
+        memcpy(indices + (size_t)destRow * rowBytes, temp + (size_t)sourceRow * rowBytes, rowBytes);
         sourceRow += 1u;
     }
 
     for (destRow = 2u; destRow < height; destRow += 4u)
     {
-        memcpy(indices + (size_t)destRow * rowBytes,
-               temp + (size_t)sourceRow * rowBytes, rowBytes);
+        memcpy(indices + (size_t)destRow * rowBytes, temp + (size_t)sourceRow * rowBytes, rowBytes);
         sourceRow += 1u;
     }
 
     for (destRow = 1u; destRow < height; destRow += 2u)
     {
-        memcpy(indices + (size_t)destRow * rowBytes,
-               temp + (size_t)sourceRow * rowBytes, rowBytes);
+        memcpy(indices + (size_t)destRow * rowBytes, temp + (size_t)sourceRow * rowBytes, rowBytes);
         sourceRow += 1u;
     }
 
@@ -665,11 +704,10 @@ static termage_status Gif_LzwDrain(GifLzw *lzw, GifReader *reader)
     return TERMAGE_STATUS_OK;
 }
 
-static void Gif_BlitFrame(uint8_t *canvas, uint32_t canvasWidth,
-                          uint32_t canvasHeight, const uint8_t *indices,
-                          uint16_t left, uint16_t top, uint16_t frameWidth,
-                          uint16_t frameHeight, const GifColor *palette,
-                          uint32_t paletteEntries, int transparentIndex)
+static void Gif_BlitFrame(uint8_t *canvas, uint32_t canvasWidth, uint32_t canvasHeight,
+                          const uint8_t *indices, uint16_t left, uint16_t top, uint16_t frameWidth,
+                          uint16_t frameHeight, const GifColor *palette, uint32_t paletteEntries,
+                          int transparentIndex)
 {
     uint32_t y;
 
@@ -707,9 +745,7 @@ static void Gif_BlitFrame(uint8_t *canvas, uint32_t canvasWidth,
                 continue;
             }
 
-            pixel = canvas + ((size_t)canvasY * (size_t)canvasWidth +
-                              (size_t)canvasX) *
-                                 4u;
+            pixel = canvas + ((size_t)canvasY * (size_t)canvasWidth + (size_t)canvasX) * 4u;
             pixel[0] = palette[index].red;
             pixel[1] = palette[index].green;
             pixel[2] = palette[index].blue;
@@ -718,11 +754,9 @@ static void Gif_BlitFrame(uint8_t *canvas, uint32_t canvasWidth,
     }
 }
 
-static void Gif_FillRect(uint8_t *canvas, uint32_t canvasWidth,
-                         uint32_t canvasHeight, uint16_t left, uint16_t top,
-                         uint16_t frameWidth, uint16_t frameHeight,
-                         uint8_t red, uint8_t green, uint8_t blue,
-                         uint8_t alpha)
+static void Gif_FillRect(uint8_t *canvas, uint32_t canvasWidth, uint32_t canvasHeight,
+                         uint16_t left, uint16_t top, uint16_t frameWidth, uint16_t frameHeight,
+                         uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
 {
     uint32_t y;
 
@@ -746,9 +780,7 @@ static void Gif_FillRect(uint8_t *canvas, uint32_t canvasWidth,
                 break;
             }
 
-            pixel = canvas + ((size_t)canvasY * (size_t)canvasWidth +
-                              (size_t)canvasX) *
-                                 4u;
+            pixel = canvas + ((size_t)canvasY * (size_t)canvasWidth + (size_t)canvasX) * 4u;
             pixel[0] = red;
             pixel[1] = green;
             pixel[2] = blue;
@@ -768,8 +800,7 @@ static uint32_t Gif_DelayMsFromCs(uint16_t delayCs)
     return (uint32_t)delayCs * 10u;
 }
 
-static termage_status Gif_ParseNetscapeLoop(GifReader *reader,
-                                            uint32_t *loopCount)
+static termage_status Gif_ParseNetscapeLoop(GifReader *reader, uint32_t *loopCount)
 {
     /* After label 0xFF: application name block then data sub-blocks.
      * NETSCAPE2.0: 0x0B "NETSCAPE2.0" 0x03 0x01 lo hi 0x00 */
@@ -803,8 +834,7 @@ static termage_status Gif_ParseNetscapeLoop(GifReader *reader,
     name = reader->data + reader->position;
     reader->position += 11u;
 
-    if (memcmp(name, "NETSCAPE2.0", 11) == 0 ||
-        memcmp(name, "ANIMEXTS1.0", 11) == 0)
+    if (memcmp(name, "NETSCAPE2.0", 11) == 0 || memcmp(name, "ANIMEXTS1.0", 11) == 0)
     {
         if (!Gif_Remaining(reader, 1u))
         {
@@ -818,9 +848,8 @@ static termage_status Gif_ParseNetscapeLoop(GifReader *reader,
         {
             if (reader->data[reader->position] == 0x01u)
             {
-                *loopCount = (uint32_t)reader->data[reader->position + 1u] |
-                             ((uint32_t)reader->data[reader->position + 2u]
-                              << 8u);
+                *loopCount = (uint32_t)reader->data[reader->position + 1u]
+                             | ((uint32_t)reader->data[reader->position + 2u] << 8u);
             }
 
             reader->position += (size_t)blockSize;
@@ -856,8 +885,7 @@ static termage_status Gif_DecodeImageData(GifReader *reader, uint16_t frameWidth
 
     pixelCount64 = (uint64_t)frameWidth * (uint64_t)frameHeight;
 
-    if (pixelCount64 == 0u || pixelCount64 > TERMAGE_MAX_IMAGE_PIXELS ||
-        pixelCount64 > SIZE_MAX)
+    if (pixelCount64 == 0u || pixelCount64 > TERMAGE_MAX_IMAGE_PIXELS || pixelCount64 > SIZE_MAX)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -880,8 +908,7 @@ static termage_status Gif_DecodeImageData(GifReader *reader, uint16_t frameWidth
 
     if (interlace)
     {
-        status = Gif_Deinterlace(indices, (uint32_t)frameWidth,
-                                 (uint32_t)frameHeight);
+        status = Gif_Deinterlace(indices, (uint32_t)frameWidth, (uint32_t)frameHeight);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -898,9 +925,8 @@ static termage_status Gif_DecodeImageData(GifReader *reader, uint16_t frameWidth
  * disposal 0–3 into a full-canvas Animation. When outImage != NULL, returns
  * only the first composited frame as a static Image (existing ABI). Exactly
  * one of outImage/outAnimation must be non-NULL. */
-static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
-                                         size_t size, Image **outImage,
-                                         Animation **outAnimation)
+static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data, size_t size,
+                                         Image **outImage, Animation **outAnimation)
 {
     static const uint8_t k_gif87[] = {'G', 'I', 'F', '8', '7', 'a'};
     static const uint8_t k_gif89[] = {'G', 'I', 'F', '8', '9', 'a'};
@@ -939,8 +965,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
 
     (void)context;
 
-    if ((outImage == NULL && outAnimation == NULL) ||
-        (outImage != NULL && outAnimation != NULL))
+    if ((outImage == NULL && outAnimation == NULL) || (outImage != NULL && outAnimation != NULL))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -967,8 +992,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
         return TERMAGE_STATUS_DECODE;
     }
 
-    if (memcmp(data, k_gif87, sizeof k_gif87) != 0 &&
-        memcmp(data, k_gif89, sizeof k_gif89) != 0)
+    if (memcmp(data, k_gif87, sizeof k_gif87) != 0 && memcmp(data, k_gif89, sizeof k_gif89) != 0)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -983,9 +1007,9 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
     backgroundIndex = data[11];
     reader.position = 13u;
 
-    if (canvasWidth == 0u || canvasHeight == 0u ||
-        canvasWidth > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION ||
-        canvasHeight > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION)
+    if (canvasWidth == 0u || canvasHeight == 0u
+        || canvasWidth > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION
+        || canvasHeight > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -1137,16 +1161,15 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
                 goto fail;
             }
 
-            if ((uint32_t)left + (uint32_t)frameWidth > canvasWidth ||
-                (uint32_t)top + (uint32_t)frameHeight > canvasHeight)
+            if ((uint32_t)left + (uint32_t)frameWidth > canvasWidth
+                || (uint32_t)top + (uint32_t)frameHeight > canvasHeight)
             {
                 status = TERMAGE_STATUS_DECODE;
                 goto fail;
             }
 
             {
-                uint64_t framePixels =
-                    (uint64_t)frameWidth * (uint64_t)frameHeight;
+                uint64_t framePixels = (uint64_t)frameWidth * (uint64_t)frameHeight;
 
                 if (framePixels > TERMAGE_MAX_IMAGE_PIXELS)
                 {
@@ -1161,8 +1184,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
             if (hasLocal)
             {
                 localEntries = 1u << ((imagePacked & 0x07u) + 1u);
-                status =
-                    Gif_ReadColorTable(&reader, localEntries, localPalette);
+                status = Gif_ReadColorTable(&reader, localEntries, localPalette);
 
                 if (status != TERMAGE_STATUS_OK)
                 {
@@ -1189,8 +1211,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
             meta.width = frameWidth;
             meta.height = frameHeight;
             meta.delayCs = gce.present ? gce.delayCs : 0u;
-            meta.disposal =
-                gce.present ? gce.disposal : (uint8_t)GifDisposal_None;
+            meta.disposal = gce.present ? gce.disposal : (uint8_t)GifDisposal_None;
             meta.transparentIndex = gce.present ? gce.transparentIndex : -1;
             meta.interlace = interlace;
             disposal = meta.disposal;
@@ -1201,8 +1222,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
                 disposal = (uint8_t)GifDisposal_None;
             }
 
-            status = Gif_DecodeImageData(&reader, frameWidth, frameHeight,
-                                         interlace, &indices);
+            status = Gif_DecodeImageData(&reader, frameWidth, frameHeight, interlace, &indices);
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -1214,12 +1234,10 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
             {
                 if (prevDisposal == (uint8_t)GifDisposal_Background)
                 {
-                    Gif_FillRect(canvas, canvasWidth, canvasHeight, prevLeft,
-                                 prevTop, prevWidth, prevHeight, bgRed, bgGreen,
-                                 bgBlue, bgAlpha);
+                    Gif_FillRect(canvas, canvasWidth, canvasHeight, prevLeft, prevTop, prevWidth,
+                                 prevHeight, bgRed, bgGreen, bgBlue, bgAlpha);
                 }
-                else if (prevDisposal == (uint8_t)GifDisposal_Previous &&
-                         savedPrevious != NULL)
+                else if (prevDisposal == (uint8_t)GifDisposal_Previous && savedPrevious != NULL)
                 {
                     memcpy(canvas, savedPrevious, canvasBytes);
                 }
@@ -1243,9 +1261,8 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
                 memcpy(savedPrevious, canvas, canvasBytes);
             }
 
-            Gif_BlitFrame(canvas, canvasWidth, canvasHeight, indices, left, top,
-                          frameWidth, frameHeight, palette, paletteEntries,
-                          meta.transparentIndex);
+            Gif_BlitFrame(canvas, canvasWidth, canvasHeight, indices, left, top, frameWidth,
+                          frameHeight, palette, paletteEntries, meta.transparentIndex);
             free(indices);
             indices = NULL;
 
@@ -1258,9 +1275,8 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
                     /* Static path: first frame only. */
                     free(previous);
                     free(savedPrevious);
-                    status = Image_CreateOwned(&image, canvas, canvasWidth,
-                                               canvasHeight, canvasWidth * 4u,
-                                               false);
+                    status = Image_CreateOwned(&image, canvas, canvasWidth, canvasHeight,
+                                               canvasWidth * 4u, false);
 
                     if (status != TERMAGE_STATUS_OK)
                     {
@@ -1270,6 +1286,7 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
 
                     image->frameCount = 1u;
                     image->delayMs = Gif_DelayMsFromCs(meta.delayCs);
+                    image->sourceAnimated = Gif_StaticHasSecondFrame(&reader);
                     *outImage = image;
                     return TERMAGE_STATUS_OK;
                 }
@@ -1277,18 +1294,17 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
 
             if (wantAll)
             {
-                status = Animation_FeedFrame(animation, canvas, canvasWidth,
-                                             canvasHeight, canvasWidth * 4u,
-                                             Gif_DelayMsFromCs(meta.delayCs));
+                status = Animation_FeedFrame(animation, canvas, canvasWidth, canvasHeight,
+                                             canvasWidth * 4u, Gif_DelayMsFromCs(meta.delayCs));
 
                 if (status != TERMAGE_STATUS_OK)
                 {
                     goto fail;
                 }
 
-                status = Animation_SetLastFrameSource(
-                    animation, (uint32_t)left, (uint32_t)top,
-                    (uint32_t)frameWidth, (uint32_t)frameHeight, disposal, 0u);
+                status = Animation_SetLastFrameSource(animation, (uint32_t)left, (uint32_t)top,
+                                                      (uint32_t)frameWidth, (uint32_t)frameHeight,
+                                                      disposal, 0u);
 
                 if (status != TERMAGE_STATUS_OK)
                 {
@@ -1352,8 +1368,7 @@ fail:
     return status;
 }
 
-termage_status Gif_Decode(Context *context, const uint8_t *data, size_t size,
-                          Image **out)
+termage_status Gif_Decode(Context *context, const uint8_t *data, size_t size, Image **out)
 {
     Image *image = NULL;
     termage_status status;
@@ -1374,8 +1389,8 @@ termage_status Gif_Decode(Context *context, const uint8_t *data, size_t size,
     return status;
 }
 
-termage_status Gif_DecodeAnimation(Context *context, const uint8_t *data,
-                                   size_t size, Animation **out)
+termage_status Gif_DecodeAnimation(Context *context, const uint8_t *data, size_t size,
+                                   Animation **out)
 {
     Animation *animation = NULL;
     termage_status status;

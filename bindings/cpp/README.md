@@ -53,5 +53,12 @@ native context. Use `Surface::Present` for a `termage_frame_view` or
 `Surface::Draw` for an existing image. `SurfaceOptions` combines an `Origin`
 with a `Placement`; `SurfaceStats` reports submission and writer totals. Calls
 sharing a terminal writer should be serialized.
+
+`Placement` takes a `Layer` via `Placement::SetLayer` and a `CellPadding` via
+`Placement::Padding`. Build layers with `Layer::AboveText`, `Layer::BehindText`,
+or `Layer::BehindBackground`. `Context::GetLayerCapabilities` returns the
+`termage_layer_cap` bitmask for the resolved backend; `Surface::SetOcclusions`
+and `Surface::ClearOcclusions` mask cell-rendered popups, and
+`Surface::SetLayer` restacks without clearing the surface.
 See the [embedding guide](../../docs/embedding.md#embedded-images-video-and-animations)
 for placement, compositor and cleanup guidance.

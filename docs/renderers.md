@@ -64,7 +64,11 @@ images. Builds with optional SVG support can also display static SVG. See
 Kitty graphics supports
 [image layering](protocols/kitty-graphics.md#text-overlays) and
 [animation](protocols/kitty-graphics.md#animation-capabilities-and-fallbacks).
-iTerm2 can reuse retained PNG and JPEG bytes, and encodes other sources as PNG.
+iTerm2 can reuse retained PNG, JPEG, and single-frame GIF/WebP bytes, passes
+unmodified GIF/WebP animations through as one original-byte payload, and
+encodes other sources as PNG. SIXEL and the three text-cell renderers play GIF
+and WebP animations host-paced; BlockFit and Dot-cell redraw in place through a
+saved-cursor anchor.
 With SIXEL, pass `--dither` to the viewer or set `termage_config.sixel_dither`
 in an application to enable Floyd–Steinberg palette dithering.
 

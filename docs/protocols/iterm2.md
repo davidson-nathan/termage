@@ -1,7 +1,11 @@
 # iTerm2 inline images and OSC 1337
 
-Termage draws inline images using OSC 1337. File-loaded PNG and JPEG can reuse
-the original bytes. GIF and WebP use a generated PNG. For supported hosts and
+Termage draws inline images using OSC 1337. PNG, JPEG, single-frame GIF, and
+single-frame WebP can reuse the original encoded bytes. Unmodified GIF and
+WebP animations are sent once through the same original-byte path, so the
+terminal drives playback. Multi-frame containers loaded through the still API,
+resized or offset placements, oversized payloads, loop-count overrides, and
+post-load frame mutations fall back to a generated PNG. For supported hosts and
 required terminal settings, see [Terminal compatibility](../terminals.md).
 
 ## Placement and image clearing

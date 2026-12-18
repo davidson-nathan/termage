@@ -291,8 +291,8 @@ static int ParseDeclaredSize(const Capture *capture, uint32_t *sizeOut)
             uint32_t value = 0U;
             int haveDigit = 0;
 
-            while (cursor < capture->count && capture->data[cursor] >= '0' &&
-                   capture->data[cursor] <= '9')
+            while (cursor < capture->count && capture->data[cursor] >= '0'
+                   && capture->data[cursor] <= '9')
             {
                 uint32_t digit = (uint32_t)(capture->data[cursor] - (uint8_t)'0');
 
@@ -391,8 +391,8 @@ static int TestDrawEmitsAndRoundTrips(void)
     CHECK(ParseDeclaredSize(&capture, &declaredSize) == 0);
     CHECK(b64Len >= 4);
     /* Base64 alphabet starts with plausible chars (PNG encodes to many). */
-    CHECK((b64[0] >= 'A' && b64[0] <= 'Z') || (b64[0] >= 'a' && b64[0] <= 'z') ||
-          (b64[0] >= '0' && b64[0] <= '9') || b64[0] == '+' || b64[0] == '/');
+    CHECK((b64[0] >= 'A' && b64[0] <= 'Z') || (b64[0] >= 'a' && b64[0] <= 'z')
+          || (b64[0] >= '0' && b64[0] <= '9') || b64[0] == '+' || b64[0] == '/');
 
     CHECK(B64Decode(b64, b64Len, &pngBytes, &pngSize) == 0);
     CHECK(declaredSize == pngSize);
@@ -491,8 +491,10 @@ static int TestOriginalBytePassthrough(void)
         int passthrough;
     } k_cases[] = {{"png/rgb_gradient.png", ImageFormat_Png, 1},
                    {"jpeg/one_by_one.jpg", ImageFormat_Jpeg, 1},
-                   {"gif/basic.gif", ImageFormat_Gif, 0},
-                   {"webp/one_pixel_lossless.webp", ImageFormat_Webp, 0}};
+                   {"gif/basic.gif", ImageFormat_Gif, 1},
+                   {"webp/one_pixel_lossless.webp", ImageFormat_Webp, 1},
+                   {"gif/animated.gif", ImageFormat_Gif, 0},
+                   {"webp/animated.webp", ImageFormat_Webp, 0}};
     termage_config config;
     termage_context *context = NULL;
     termage_placement placement;
@@ -547,8 +549,8 @@ static int TestOriginalBytePassthrough(void)
         else
         {
             CHECK(encodedSize >= 8U);
-            CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU &&
-                  encoded[3] == 0x47U);
+            CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU
+                  && encoded[3] == 0x47U);
         }
 
         free(encoded);
@@ -784,10 +786,10 @@ static int TestPreparedSessionReuse(void)
     context->windowGridRows = 10U;
     context->iterm2PngCompressionLevel = 1;
     CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 2U, 2U, 8U, 10U) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 2U, 2U, 8U, 10U) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 2U, 2U, 8U, 10U)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 2U, 2U, 8U, 10U)
+          == TERMAGE_STATUS_OK);
     memset(&placement, 0, sizeof placement);
     placement.cols = 10U;
     placement.rows = 10U;
@@ -858,18 +860,18 @@ static int TestPreparedSessionSchedulingRates(void)
         context->iterm2PngCompressionLevel = 1;
         CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
         animation = (Animation *)publicAnimation;
-        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U, 8U, delay) ==
-              TERMAGE_STATUS_OK);
-        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U, 8U, delay) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U, 8U, delay)
+              == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U, 8U, delay)
+              == TERMAGE_STATUS_OK);
         memset(&placement, 0, sizeof placement);
         placement.cols = 2U;
         placement.rows = 2U;
         placement.preserve_aspect = 0;
         placement.halign = -1;
         placement.valign = -1;
-        CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue)
+              == TERMAGE_STATUS_OK);
         CHECK(nextDue == (uint64_t)delay);
         CHECK(animation->redrawCount == 1U);
         CHECK(context->emitBuffer.count == 0U);
@@ -909,7 +911,6 @@ static int TestAnimatedGifPassthroughGate(void)
     termage_context *publicContext = NULL;
     termage_animation *publicAnimation = NULL;
     termage_animation *oversizedAnimation = NULL;
-    Context *context;
     Capture capture;
     uint64_t nextDue = 0U;
     uint8_t *oversizedSource = NULL;
@@ -921,11 +922,9 @@ static int TestAnimatedGifPassthroughGate(void)
     config.write_user_data = &capture;
     config.protocol_override = (int)TERMAGE_PROTOCOL_ITERM2;
     CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
-    context = (Context *)publicContext;
-    context->iterm2GifPassthrough = true;
     CHECK(ReadGolden("gif/animated.gif", &source, &sourceSize) == 0);
-    CHECK(termage_animation_load_gif(publicContext, source, sourceSize, &publicAnimation) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_load_gif(publicContext, source, sourceSize, &publicAnimation)
+          == TERMAGE_STATUS_OK);
     CHECK(((Animation *)publicAnimation)->sourceBytes != source);
     CHECK(((Animation *)publicAnimation)->sourceSize == sourceSize);
     CHECK(termage_animation_play(publicAnimation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
@@ -944,8 +943,8 @@ static int TestAnimatedGifPassthroughGate(void)
     termage_animation_destroy(publicAnimation);
 
     CaptureClear(&capture);
-    CHECK(termage_animation_load_gif(publicContext, source, sourceSize, &oversizedAnimation) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_load_gif(publicContext, source, sourceSize, &oversizedAnimation)
+          == TERMAGE_STATUS_OK);
     oversizedSource = malloc((size_t)TERMAGE_WRITER_MAX_PACKET_BYTES);
     CHECK(oversizedSource != NULL);
     memset(oversizedSource, 0xA5, (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES);
@@ -1014,6 +1013,96 @@ static int TestClearRegion(void)
     return 0;
 }
 
+static int TestAnimatedWebpPassthrough(void)
+{
+    uint8_t *source = NULL;
+    size_t sourceSize = 0U;
+    const uint8_t *b64 = NULL;
+    size_t b64Size = 0U;
+    uint8_t *encoded = NULL;
+    size_t encodedSize = 0U;
+    termage_config config;
+    termage_context *publicContext = NULL;
+    termage_animation *animation = NULL;
+    Capture capture;
+    uint64_t nextDue = 0U;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_ITERM2;
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    CHECK(ReadGolden("webp/animated.webp", &source, &sourceSize) == 0);
+
+    CHECK(termage_animation_load_webp(publicContext, source, sourceSize, &animation)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(CaptureCountCString(&capture, "\x1b]1337;File=") == 1U);
+    CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
+    CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
+    CHECK(encodedSize == sourceSize);
+    CHECK(memcmp(encoded, source, sourceSize) == 0);
+    free(encoded);
+    encoded = NULL;
+    CHECK(termage_animation_tick(animation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(CaptureCountCString(&capture, "\x1b]1337;File=") == 1U);
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+
+    /* A new session re-emits instead of staying latched. */
+    CaptureClear(&capture);
+    CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(CaptureCountCString(&capture, "\x1b]1337;File=") == 1U);
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(animation);
+
+    termage_context_destroy(publicContext);
+    free(source);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int TestAnimatedWebpLoopOverrideFallback(void)
+{
+    uint8_t *source = NULL;
+    size_t sourceSize = 0U;
+    const uint8_t *b64 = NULL;
+    size_t b64Size = 0U;
+    uint8_t *encoded = NULL;
+    size_t encodedSize = 0U;
+    termage_config config;
+    termage_context *publicContext = NULL;
+    termage_animation *animation = NULL;
+    Capture capture;
+    uint64_t nextDue = 0U;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_ITERM2;
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    CHECK(ReadGolden("webp/animated.webp", &source, &sourceSize) == 0);
+    CHECK(termage_animation_load_webp(publicContext, source, sourceSize, &animation)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_set_loop(animation, 3U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
+    CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
+    CHECK(encodedSize >= 8U);
+    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU && encoded[3] == 0x47U);
+    free(encoded);
+    encoded = NULL;
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(animation);
+    termage_context_destroy(publicContext);
+    free(source);
+    CaptureFree(&capture);
+    return 0;
+}
+
 int main(void)
 {
     if (TestDrawEmitsAndRoundTrips() != 0)
@@ -1057,6 +1146,16 @@ int main(void)
     }
 
     if (TestAnimatedGifPassthroughGate() != 0)
+    {
+        return 1;
+    }
+
+    if (TestAnimatedWebpPassthrough() != 0)
+    {
+        return 1;
+    }
+
+    if (TestAnimatedWebpLoopOverrideFallback() != 0)
     {
         return 1;
     }

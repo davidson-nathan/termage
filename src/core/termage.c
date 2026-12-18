@@ -603,8 +603,32 @@ termage_status termage_animation_load_gif(termage_context *context, const void *
 termage_status termage_animation_load_webp(termage_context *context, const void *data, size_t size,
                                            termage_animation **animation)
 {
-    return Webp_DecodeAnimation((Context *)context, (const uint8_t *)data, size,
-                                (Animation **)animation);
+    Animation *decoded = NULL;
+    termage_status status;
+
+    if (animation == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    status = Webp_DecodeAnimation((Context *)context, (const uint8_t *)data, size,
+                                  (Animation **)&decoded);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+
+    status = Animation_AttachSourceCopy(decoded, (const uint8_t *)data, size, ImageFormat_Webp);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        Animation_Destroy(decoded);
+        return status;
+    }
+
+    *animation = (termage_animation *)decoded;
+    return TERMAGE_STATUS_OK;
 }
 
 termage_status termage_animation_get_frame_count(const termage_animation *animation,

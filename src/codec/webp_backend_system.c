@@ -14,24 +14,27 @@ struct WebpBackendDecoder
     WebPAnimDecoder *decoder;
 };
 
-int Webp_Backend_GetFeatures(const uint8_t *data, size_t size, int *width,
-                             int *height)
+int Webp_Backend_GetFeatures(const uint8_t *data, size_t size, int *width, int *height,
+                             int *hasAnimation)
 {
     WebPBitstreamFeatures features;
 
-    if (data == NULL || width == NULL || height == NULL || size == 0u ||
-        WebPGetFeatures(data, size, &features) != VP8_STATUS_OK)
+    if (data == NULL || width == NULL || height == NULL || size == 0u
+        || WebPGetFeatures(data, size, &features) != VP8_STATUS_OK)
     {
         return 0;
     }
 
     *width = features.width;
     *height = features.height;
+    if (hasAnimation != NULL)
+    {
+        *hasAnimation = features.has_animation ? 1 : 0;
+    }
     return 1;
 }
 
-uint8_t *Webp_Backend_DecodeRgba(const uint8_t *data, size_t size, int *width,
-                                 int *height)
+uint8_t *Webp_Backend_DecodeRgba(const uint8_t *data, size_t size, int *width, int *height)
 {
     if (data == NULL || width == NULL || height == NULL)
     {
@@ -83,13 +86,12 @@ WebpBackendDecoder *Webp_Backend_AnimNew(const uint8_t *data, size_t size)
     return backend;
 }
 
-int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder,
-                             WebpBackendAnimInfo *info)
+int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder, WebpBackendAnimInfo *info)
 {
     WebPAnimInfo backendInfo;
 
-    if (decoder == NULL || decoder->decoder == NULL || info == NULL ||
-        !WebPAnimDecoderGetInfo(decoder->decoder, &backendInfo))
+    if (decoder == NULL || decoder->decoder == NULL || info == NULL
+        || !WebPAnimDecoderGetInfo(decoder->decoder, &backendInfo))
     {
         return 0;
     }
@@ -103,15 +105,13 @@ int Webp_Backend_AnimGetInfo(WebpBackendDecoder *decoder,
 
 int Webp_Backend_AnimHasMoreFrames(WebpBackendDecoder *decoder)
 {
-    return decoder != NULL && decoder->decoder != NULL &&
-           WebPAnimDecoderHasMoreFrames(decoder->decoder) != 0;
+    return decoder != NULL && decoder->decoder != NULL
+           && WebPAnimDecoderHasMoreFrames(decoder->decoder) != 0;
 }
 
-int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels,
-                             int *timestamp)
+int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels, int *timestamp)
 {
-    if (decoder == NULL || decoder->decoder == NULL || pixels == NULL ||
-        timestamp == NULL)
+    if (decoder == NULL || decoder->decoder == NULL || pixels == NULL || timestamp == NULL)
     {
         return 0;
     }
@@ -119,8 +119,7 @@ int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels,
     return WebPAnimDecoderGetNext(decoder->decoder, pixels, timestamp);
 }
 
-int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
-                                  uint32_t frameNumber,
+int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder, uint32_t frameNumber,
                                   WebpBackendFrameMeta *meta)
 {
     const WebPDemuxer *demux;
@@ -134,8 +133,8 @@ int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
 
     memset(meta, 0, sizeof *meta);
 
-    if (decoder == NULL || decoder->decoder == NULL || frameNumber == 0U ||
-        frameNumber > (uint32_t)INT_MAX)
+    if (decoder == NULL || decoder->decoder == NULL || frameNumber == 0U
+        || frameNumber > (uint32_t)INT_MAX)
     {
         return 0;
     }
@@ -159,11 +158,8 @@ int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
     meta->y = iter.y_offset < 0 ? 0U : (uint32_t)iter.y_offset;
     meta->width = iter.width < 0 ? 0U : (uint32_t)iter.width;
     meta->height = iter.height < 0 ? 0U : (uint32_t)iter.height;
-    meta->dispose = (uint8_t)(iter.dispose_method == WEBP_MUX_DISPOSE_BACKGROUND
-                                 ? 1
-                                 : 0);
-    meta->blend =
-        (uint8_t)(iter.blend_method == WEBP_MUX_NO_BLEND ? 1 : 0);
+    meta->dispose = (uint8_t)(iter.dispose_method == WEBP_MUX_DISPOSE_BACKGROUND ? 1 : 0);
+    meta->blend = (uint8_t)(iter.blend_method == WEBP_MUX_NO_BLEND ? 1 : 0);
     meta->valid = true;
     WebPDemuxReleaseIterator(&iter);
     return 1;
