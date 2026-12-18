@@ -40,8 +40,7 @@ static void PngEncode_InitCrcTable(void)
     s_crcTableReady = true;
 }
 
-static uint32_t PngEncode_CrcUpdate(uint32_t crc, const uint8_t *data,
-                                    size_t size)
+static uint32_t PngEncode_CrcUpdate(uint32_t crc, const uint8_t *data, size_t size)
 {
     size_t index;
 
@@ -55,8 +54,7 @@ static uint32_t PngEncode_CrcUpdate(uint32_t crc, const uint8_t *data,
     return crc;
 }
 
-static uint32_t PngEncode_Crc(const uint8_t *type, const uint8_t *chunkData,
-                              size_t chunkSize)
+static uint32_t PngEncode_Crc(const uint8_t *type, const uint8_t *chunkData, size_t chunkSize)
 {
     uint32_t crc = 0xFFFFFFFFu;
 
@@ -78,8 +76,8 @@ static void PngEncode_WriteU32Be(uint8_t *dst, uint32_t value)
     dst[3] = (uint8_t)(value & 0xFFU);
 }
 
-static bool PngEncode_AppendChunk(Buffer *out, const char *type,
-                                  const uint8_t *chunkData, size_t chunkSize)
+static bool PngEncode_AppendChunk(Buffer *out, const char *type, const uint8_t *chunkData,
+                                  size_t chunkSize)
 {
     uint8_t lengthBe[4];
     uint8_t crcBe[4];
@@ -143,15 +141,13 @@ static uint64_t PngEncode_FilterScore(const uint8_t *filtered, size_t size)
     return score;
 }
 
-static void PngEncode_ApplyNone(const uint8_t *row, uint32_t rowBytes,
-                                uint8_t *out)
+static void PngEncode_ApplyNone(const uint8_t *row, uint32_t rowBytes, uint8_t *out)
 {
     out[0] = 0; /* filter type None */
     memcpy(out + 1U, row, rowBytes);
 }
 
-static void PngEncode_ApplySub(const uint8_t *row, uint32_t rowBytes,
-                               uint8_t *out)
+static void PngEncode_ApplySub(const uint8_t *row, uint32_t rowBytes, uint8_t *out)
 {
     uint32_t index;
 
@@ -170,8 +166,8 @@ static void PngEncode_ApplySub(const uint8_t *row, uint32_t rowBytes,
     }
 }
 
-static void PngEncode_ApplyUp(const uint8_t *row, const uint8_t *prev,
-                              uint32_t rowBytes, uint8_t *out)
+static void PngEncode_ApplyUp(const uint8_t *row, const uint8_t *prev, uint32_t rowBytes,
+                              uint8_t *out)
 {
     uint32_t index;
 
@@ -185,9 +181,43 @@ static void PngEncode_ApplyUp(const uint8_t *row, const uint8_t *prev,
     }
 }
 
-static bool PngEncode_FilterRows(const uint8_t *rgba, uint32_t width,
-                                 uint32_t height, uint32_t stride,
-                                 uint8_t *filtered)
+static uint64_t PngEncode_FilterCandidateScore(const uint8_t *row, const uint8_t *prev,
+                                               uint32_t rowBytes, uint8_t filter)
+{
+    uint64_t score = filter;
+    uint32_t index;
+
+    for (index = 0U; index < rowBytes; ++index)
+    {
+        uint8_t predictor = 0U;
+        int8_t signedByte;
+        int absValue;
+
+        if (filter == 1U && index >= 4U)
+        {
+            predictor = row[index - 4U];
+        }
+        else if (filter == 2U && prev != NULL)
+        {
+            predictor = prev[index];
+        }
+
+        signedByte = (int8_t)(uint8_t)(row[index] - predictor);
+        absValue = (int)signedByte;
+
+        if (absValue < 0)
+        {
+            absValue = -absValue;
+        }
+
+        score += (uint64_t)(unsigned)absValue;
+    }
+
+    return score;
+}
+
+static bool PngEncode_FilterRows(const uint8_t *rgba, uint32_t width, uint32_t height,
+                                 uint32_t stride, uint8_t *filtered, bool fixedSub)
 {
     uint32_t rowBytes = width * 4U;
     uint32_t y;
@@ -197,26 +227,49 @@ static bool PngEncode_FilterRows(const uint8_t *rgba, uint32_t width,
     size_t candSize = (size_t)rowBytes + 1U;
     bool ok = false;
 
-    candNone = malloc(candSize);
-    candSub = malloc(candSize);
-    candUp = malloc(candSize);
-
-    if (candNone == NULL || candSub == NULL || candUp == NULL)
+    if (!fixedSub)
     {
-        goto cleanup;
+        candNone = malloc(candSize);
+        candSub = malloc(candSize);
+        candUp = malloc(candSize);
+
+        if (candNone == NULL || candSub == NULL || candUp == NULL)
+        {
+            goto cleanup;
+        }
     }
 
     for (y = 0; y < height; ++y)
     {
         const uint8_t *row = rgba + (size_t)y * (size_t)stride;
-        const uint8_t *prev =
-            (y > 0U) ? (rgba + (size_t)(y - 1U) * (size_t)stride) : NULL;
+        const uint8_t *prev = (y > 0U) ? (rgba + (size_t)(y - 1U) * (size_t)stride) : NULL;
         uint8_t *dest = filtered + (size_t)y * candSize;
         uint64_t scoreNone;
         uint64_t scoreSub;
         uint64_t scoreUp;
         uint64_t bestScore;
         const uint8_t *best;
+
+        if (fixedSub)
+        {
+            scoreNone = PngEncode_FilterCandidateScore(row, prev, rowBytes, 0U);
+            scoreSub = PngEncode_FilterCandidateScore(row, prev, rowBytes, 1U);
+            scoreUp = PngEncode_FilterCandidateScore(row, prev, rowBytes, 2U);
+
+            if (scoreSub < scoreNone && scoreSub <= scoreUp)
+            {
+                PngEncode_ApplySub(row, rowBytes, dest);
+            }
+            else if (scoreUp < scoreNone)
+            {
+                PngEncode_ApplyUp(row, prev, rowBytes, dest);
+            }
+            else
+            {
+                PngEncode_ApplyNone(row, rowBytes, dest);
+            }
+            continue;
+        }
 
         PngEncode_ApplyNone(row, rowBytes, candNone);
         PngEncode_ApplySub(row, rowBytes, candSub);
@@ -252,13 +305,11 @@ cleanup:
     return ok;
 }
 
-termage_status PngEncode_RgbaToPngLevel(const uint8_t *rgba, uint32_t width,
-                                        uint32_t height, uint32_t stride,
-                                        int compressionLevel, Buffer *out)
+static termage_status PngEncode_Encode(const uint8_t *rgba, uint32_t width, uint32_t height,
+                                       uint32_t stride, int compressionLevel, bool fixedSub,
+                                       Buffer *out)
 {
-    static const uint8_t s_signature[8] = {
-        0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au
-    };
+    static const uint8_t s_signature[8] = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
     size_t savedCount;
     uint32_t rowBytes;
     size_t filteredSize;
@@ -284,15 +335,13 @@ termage_status PngEncode_RgbaToPngLevel(const uint8_t *rgba, uint32_t width,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        height > TERMAGE_MAX_IMAGE_DIMENSION ||
-        (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
+    if (width > TERMAGE_MAX_IMAGE_DIMENSION || height > TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_ENCODE;
     }
 
-    if (width > UINT32_MAX / 4U ||
-        (uint64_t)stride < (uint64_t)width * 4ULL)
+    if (width > UINT32_MAX / 4U || (uint64_t)stride < (uint64_t)width * 4ULL)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -318,22 +367,21 @@ termage_status PngEncode_RgbaToPngLevel(const uint8_t *rgba, uint32_t width,
         return TERMAGE_STATUS_ENCODE;
     }
 
-    if (!PngEncode_FilterRows(rgba, width, height, stride, filtered))
+    if (!PngEncode_FilterRows(rgba, width, height, stride, filtered, fixedSub))
     {
         free(filtered);
         return TERMAGE_STATUS_ENCODE;
     }
 
     /* zlib-wrapped deflate at the caller-selected level. */
-    flags = (int)tdefl_create_comp_flags_from_zip_params(
-        compressionLevel, MZ_DEFAULT_WINDOW_BITS, MZ_DEFAULT_STRATEGY);
-    compressed =
-        tdefl_compress_mem_to_heap(filtered, filteredSize, &compressedSize, flags);
+    flags = (int)tdefl_create_comp_flags_from_zip_params(compressionLevel, MZ_DEFAULT_WINDOW_BITS,
+                                                         MZ_DEFAULT_STRATEGY);
+    compressed = tdefl_compress_mem_to_heap(filtered, filteredSize, &compressedSize, flags);
     free(filtered);
     filtered = NULL;
 
-    if (compressed == NULL || compressedSize == 0 ||
-        compressedSize > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
+    if (compressed == NULL || compressedSize == 0
+        || compressedSize > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
     {
         free(compressed);
         return TERMAGE_STATUS_ENCODE;
@@ -359,8 +407,7 @@ termage_status PngEncode_RgbaToPngLevel(const uint8_t *rgba, uint32_t width,
         goto fail_rollback;
     }
 
-    if (!PngEncode_AppendChunk(out, "IDAT", (const uint8_t *)compressed,
-                               compressedSize))
+    if (!PngEncode_AppendChunk(out, "IDAT", (const uint8_t *)compressed, compressedSize))
     {
         goto fail_rollback;
     }
@@ -379,9 +426,20 @@ fail_rollback:
     return status;
 }
 
-termage_status PngEncode_RgbaToPng(const uint8_t *rgba, uint32_t width,
-                                    uint32_t height, uint32_t stride,
-                                    Buffer *out)
+termage_status PngEncode_RgbaToPngLevel(const uint8_t *rgba, uint32_t width, uint32_t height,
+                                        uint32_t stride, int compressionLevel, Buffer *out)
+{
+    return PngEncode_Encode(rgba, width, height, stride, compressionLevel, false, out);
+}
+
+termage_status PngEncode_RgbaToPng(const uint8_t *rgba, uint32_t width, uint32_t height,
+                                   uint32_t stride, Buffer *out)
 {
     return PngEncode_RgbaToPngLevel(rgba, width, height, stride, 6, out);
+}
+
+termage_status PngEncode_RgbaToPngFast(const uint8_t *rgba, uint32_t width, uint32_t height,
+                                       uint32_t stride, Buffer *out)
+{
+    return PngEncode_Encode(rgba, width, height, stride, 1, true, out);
 }

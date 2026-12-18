@@ -186,7 +186,7 @@ typedef struct termage_config {
 | `protocol_override` | 0 = auto | `termage_protocol` value |
 | `color_depth_hint` | 0 = auto | 24 / 256 / 16 |
 | `background_rgba` | opaque black | Alpha composite target |
-| `sixel_dither` | 0 off | 1 on |
+| `sixel_dither` | 0 = 32-color, no dither | 1 = 256-color, Floyd–Steinberg |
 | `cell_resolution` | `TERMAGE_CELL_RESOLUTION_AUTO` (0) | Preset: LOW, MEDIUM, HIGH, or EXTRA; default HIGH |
 | `cell_dither` | `TERMAGE_CELL_DITHER_INHERIT` (0) | OFF or FS; inherit allows the resolution preset or `TERMAGE_DITHER` |
 | `blockfit_grid` | 0 inherit | 2, 4, or 8 samples per cell dimension |
@@ -197,6 +197,16 @@ The cell renderer environment variables are `TERMAGE_RES`, `TERMAGE_DITHER`,
 Explicit non-inherit configuration values take precedence over environment
 values. Presets supply inherited grid, glyph-set, and dithering defaults. See
 [Cell renderers](renderers.md) for accepted values and preset details.
+
+Kitty payload and animation compression use separate variables:
+`TERMAGE_KITTY_GRAPHICS_PAYLOAD` (`raw`, `png`, or `auto`) is resolved when the
+context is created, and `TERMAGE_KITTY_ANIM_ZLIB_LEVEL` (`1` through `9`)
+overrides the animation deflate level for that session. See
+[Kitty payload selection](protocols/kitty-graphics.md#payload-selection).
+
+With `sixel_dither` 0, SIXEL uses a 32-color palette without dithering. With 1,
+it uses a 256-color palette with Floyd–Steinberg dithering. Values outside 0 and
+1 are rejected at context creation.
 
 The config grew by appending these four fields. Consumers that allocate and
 initialize `termage_config` should compile against the matching public header;
@@ -676,13 +686,18 @@ encoder. Original-byte passthrough also means post-decode transforms (for
 example JPEG EXIF orientation) are not applied to that iTerm2 payload.
 
 **Kitty graphics:** retained PNGs use `t=f` only on Kitty or Ghostty hosts when
-the retained path is a readable regular local file and no SSH environment is
-present. Konsole and unknown terminals always use inline `t=d,f=100`. The path
+the retained path is a readable regular local file and no non-empty SSH variable
+is set. Konsole and unknown terminals always use inline `t=d,f=100`. The path
 is base64-encoded as required by Kitty. Over SSH, after a path validation
 failure, or when no path is retained, termage falls back to direct `t=d,f=100`
-PNG bytes (and preserves the existing raw/PNG selection for pixel-created and
-non-PNG images). All transmit commands are built before they are appended to the
-context emit buffer.
+PNG bytes. For pixel-created and other non-retained-PNG sources,
+`TERMAGE_KITTY_GRAPHICS_PAYLOAD` selects raw or PNG payloads: `auto` (default)
+is raw locally and PNG when an SSH variable is non-empty, `raw` and `png` force
+the form, and `TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD=0` maps to `raw` for
+compatibility. A repeated still draw at the same raster size and format may
+emit a placement-only `a=p` command with no payload on safe local hosts; reuse
+is disabled when an SSH variable is non-empty. All transmit commands are built
+before they are appended to the context emit buffer.
 
 ______________________________________________________________________
 
@@ -866,6 +881,16 @@ destroys the animation handle. NULL-safe destroy. Frames copied on feed/load.
 
 `loop_count` 0 = infinite. `delay_ms` 0 on feed is stored as 100 ms.
 
+Kitty animation payloads are compressed with deflate level 1 when the animation
+is streaming, including the streaming double-buffer fallback, and level 6 for
+finite preload (non-streaming playback).
+`TERMAGE_KITTY_ANIM_ZLIB_LEVEL` (`1` through `9`) overrides either default for
+the session; an invalid value warns and uses the mode default. Compression is
+used only when the terminal advertises `o=z` and the compressed payload plus the
+`,o=z` overhead is strictly smaller than raw. Each submitted frame is encoded at
+most once per candidate rectangle, and the selected measurement is transmitted
+without re-encoding.
+
 ### Streaming frame types
 
 Streaming frames use versioned, caller-initialized structures. The `struct_size`
@@ -904,6 +929,15 @@ When the bounded queue is full, `DROP_OLDEST` releases its oldest frame,
 `DROP_UNTIL_DUE` releases due frames until space is available, and
 `BACKPRESSURE` returns `TERMAGE_STATUS_WOULD_BLOCK`. `DROP_UNTIL_DUE` also
 returns `WOULD_BLOCK` when no due frame can be released.
+
+| Policy | Full-queue behavior | Best for |
+| --- | --- | --- |
+| `DROP_OLDEST` | Discards the oldest queued frame | Low latency and the freshest content |
+| `DROP_UNTIL_DUE` | Discards only frames whose due time has passed | Keeping not-yet-due frames without blocking on future frames |
+| `BACKPRESSURE` | Never discards; the producer retries | Preserving every frame |
+
+A deeper queue absorbs bursts but increases latency and working memory; a
+shallow queue favors freshness. The default depth is 3.
 
 #### `termage_color_info`
 

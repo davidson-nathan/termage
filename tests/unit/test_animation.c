@@ -475,6 +475,7 @@ static int Test_KittyGraphicsProtocolAnimControl(void)
     uint8_t red[16];
     uint8_t blue[16];
     int i;
+    KittyAnimEncodeCounters encodeCounters;
 
     memset(&capture, 0, sizeof capture);
     memset(&config, 0, sizeof config);
@@ -524,6 +525,10 @@ static int Test_KittyGraphicsProtocolAnimControl(void)
     CaptureClear(&capture);
     status = termage_animation_play(anim, NULL, 0, &nextDue);
     CHECK(status == TERMAGE_STATUS_OK);
+    encodeCounters = KittyGraphicsAnim_DebugGetEncodeCounters(((Animation *)anim)->renderer);
+    CHECK(encodeCounters.opaqueScans == 3U);
+    CHECK(encodeCounters.packs == 3U);
+    CHECK(encodeCounters.compressions == 3U);
     CHECK(nextDue == 0); /* terminal-driven */
 
     /* Root transmit */

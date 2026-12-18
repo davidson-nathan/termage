@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "core.h"
 #include "termage.h"
 
@@ -7,14 +9,14 @@
 #include <string.h>
 #include <unistd.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 static int CaptureWrite(void *userData, const void *data, size_t size)
@@ -33,8 +35,7 @@ static int ExpectInvalid(const termage_config *config)
     status = termage_context_create(&context, config);
     if (status != TERMAGE_STATUS_INVALID_ARGUMENT)
     {
-        fprintf(stderr, "FAIL: expected INVALID_ARGUMENT, got %s\n",
-                termage_status_string(status));
+        fprintf(stderr, "FAIL: expected INVALID_ARGUMENT, got %s\n", termage_status_string(status));
         if (context != NULL && context != (termage_context *)0x1)
         {
             termage_context_destroy(context);
@@ -84,9 +85,9 @@ static int TestFlushRetainsOnlyUnwrittenBytes(void)
     CHECK(status == TERMAGE_STATUS_IO);
     CHECK(context->emitBuffer.count > 0U);
     CHECK(context->emitBuffer.count < payloadSize);
-    CHECK(memcmp(context->emitBuffer.data, payload +
-                 (payloadSize - context->emitBuffer.count),
-                 context->emitBuffer.count) == 0);
+    CHECK(memcmp(context->emitBuffer.data, payload + (payloadSize - context->emitBuffer.count),
+                 context->emitBuffer.count)
+          == 0);
 
     flags = fcntl(pipeFds[0], F_GETFL, 0);
     CHECK(flags >= 0);
@@ -114,6 +115,173 @@ static int TestFlushRetainsOnlyUnwrittenBytes(void)
     return 0;
 }
 
+static int TestSixelScrollerContextPolicy(void)
+{
+    termage_context *context = NULL;
+
+    CHECK(setenv("TERM", "screen-256color", 1) == 0);
+    CHECK(unsetenv("TMUX") == 0);
+    CHECK(unsetenv("STY") == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->sixelIsScroller);
+    CHECK(setenv("TERM", "xterm-256color", 1) == 0);
+    CHECK(((Context *)context)->sixelIsScroller);
+    termage_context_destroy(context);
+
+    context = NULL;
+    CHECK(setenv("TERM", "xterm-256color", 1) == 0);
+    CHECK(setenv("TMUX", "present", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->sixelIsScroller);
+    termage_context_destroy(context);
+
+    CHECK(setenv("TERM", "xterm-256color", 1) == 0);
+    CHECK(setenv("TMUX", "", 1) == 0);
+    CHECK(setenv("STY", "present", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->sixelIsScroller);
+    termage_context_destroy(context);
+
+    CHECK(setenv("TERM", "xterm-256color", 1) == 0);
+    CHECK(unsetenv("TMUX") == 0);
+    CHECK(unsetenv("STY") == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(!((Context *)context)->sixelIsScroller);
+    termage_context_destroy(context);
+    return 0;
+}
+
+static int TestKittyContextPolicy(void)
+{
+    termage_context *context = NULL;
+    FILE *warningFile;
+    int savedStderr;
+    char warning[256];
+    size_t warningLength;
+
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
+    unsetenv("SSH_TTY");
+    unsetenv("SSH_CONNECTION");
+    unsetenv("SSH_CLIENT");
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Auto);
+    CHECK(!((Context *)context)->kittySessionRemote);
+    termage_context_destroy(context);
+
+    CHECK(setenv("SSH_TTY", "", 1) == 0);
+    CHECK(setenv("SSH_CONNECTION", "", 1) == 0);
+    CHECK(setenv("SSH_CLIENT", "", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(!((Context *)context)->kittySessionRemote);
+    termage_context_destroy(context);
+    unsetenv("SSH_TTY");
+    unsetenv("SSH_CONNECTION");
+    unsetenv("SSH_CLIENT");
+
+    CHECK(setenv("SSH_TTY", "present", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->kittySessionRemote);
+    termage_context_destroy(context);
+    unsetenv("SSH_TTY");
+    CHECK(setenv("SSH_CONNECTION", "present", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->kittySessionRemote);
+    termage_context_destroy(context);
+    unsetenv("SSH_CONNECTION");
+    CHECK(setenv("SSH_CLIENT", "present", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->kittySessionRemote);
+    termage_context_destroy(context);
+    unsetenv("SSH_CLIENT");
+
+    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "RaW", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Raw);
+    termage_context_destroy(context);
+    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "PNG", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Png);
+    termage_context_destroy(context);
+    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "AuTo", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Auto);
+    termage_context_destroy(context);
+
+    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "invalid", 1) == 0);
+    warningFile = tmpfile();
+    CHECK(warningFile != NULL);
+    savedStderr = dup(STDERR_FILENO);
+    CHECK(savedStderr >= 0);
+    CHECK(dup2(fileno(warningFile), STDERR_FILENO) >= 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(fflush(stderr) == 0);
+    CHECK(dup2(savedStderr, STDERR_FILENO) >= 0);
+    close(savedStderr);
+    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Auto);
+    termage_context_destroy(context);
+    CHECK(fflush(warningFile) == 0);
+    CHECK(fseek(warningFile, 0L, SEEK_SET) == 0);
+    warningLength = fread(warning, 1U, sizeof warning - 1U, warningFile);
+    warning[warningLength] = '\0';
+    CHECK(strstr(warning, "invalid TERMAGE_KITTY_GRAPHICS_PAYLOAD") != NULL);
+    fclose(warningFile);
+
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
+    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD", "0", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Raw);
+    termage_context_destroy(context);
+    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "png", 1) == 0);
+    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Png);
+    termage_context_destroy(context);
+
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
+    return 0;
+}
+
+static int TestKittyGraphicsStampLifecycle(void)
+{
+    Context first;
+    Context second;
+    Image image;
+    KittyGraphicsLiveId *entry;
+
+    memset(&first, 0, sizeof first);
+    memset(&second, 0, sizeof second);
+    memset(&image, 0, sizeof image);
+    CHECK(Context_KittyGraphics_RegisterId(&first, 1U, &image) == TERMAGE_STATUS_OK);
+    CHECK(Context_KittyGraphics_RegisterId(&second, 1U, &image) == TERMAGE_STATUS_OK);
+
+    first.kittyGraphicsLiveIds->transmittedWidth = 12U;
+    first.kittyGraphicsLiveIds->transmittedHeight = 18U;
+    first.kittyGraphicsLiveIds->transmittedFormat = 32U;
+    first.kittyGraphicsLiveIds->transmittedValid = true;
+    second.kittyGraphicsLiveIds->transmittedWidth = 24U;
+    second.kittyGraphicsLiveIds->transmittedHeight = 36U;
+    second.kittyGraphicsLiveIds->transmittedFormat = 24U;
+    second.kittyGraphicsLiveIds->transmittedValid = true;
+
+    Context_KittyGraphics_InvalidateStamps(&first);
+    CHECK(!first.kittyGraphicsLiveIds->transmittedValid);
+    CHECK(first.kittyGraphicsLiveIds->transmittedWidth == 0U);
+    CHECK(second.kittyGraphicsLiveIds->transmittedValid);
+    CHECK(second.kittyGraphicsLiveIds->transmittedWidth == 24U);
+
+    Context_KittyGraphics_DetachImage(&image);
+    entry = first.kittyGraphicsLiveIds;
+    CHECK(entry != NULL && entry->image == NULL);
+    CHECK(!entry->transmittedValid);
+    CHECK(entry->transmittedWidth == 0U && entry->transmittedHeight == 0U
+          && entry->transmittedFormat == 0U);
+    CHECK(second.kittyGraphicsLiveIds != NULL && second.kittyGraphicsLiveIds->image == NULL);
+    Context_KittyGraphics_ClearIds(&first);
+    Context_KittyGraphics_ClearIds(&second);
+    return 0;
+}
+
 int main(void)
 {
     termage_context *context = NULL;
@@ -125,11 +293,9 @@ int main(void)
     status = termage_context_create(&context, NULL);
     CHECK(status == TERMAGE_STATUS_OK);
     CHECK(context != NULL);
-    CHECK(termage_context_get_protocol(context, &protocol) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_context_get_protocol(context, &protocol) == TERMAGE_STATUS_OK);
     CHECK(protocol == TERMAGE_PROTOCOL_NONE);
-    CHECK(((Context *)context)->probeTimeoutMs ==
-          TERMAGE_DEFAULT_PROBE_TIMEOUT_MS);
+    CHECK(((Context *)context)->probeTimeoutMs == TERMAGE_DEFAULT_PROBE_TIMEOUT_MS);
     CHECK(((Context *)context)->probeTimeoutMs == 200);
     CHECK(((Context *)context)->backgroundRgba == TERMAGE_DEFAULT_BG_RGBA);
     CHECK(((Context *)context)->backgroundRgba == 0xFF000000u);
@@ -143,8 +309,7 @@ int main(void)
     status = termage_context_create(&context, &config);
     CHECK(status == TERMAGE_STATUS_OK);
     CHECK(context != NULL);
-    CHECK(termage_context_get_protocol(context, &protocol) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_context_get_protocol(context, &protocol) == TERMAGE_STATUS_OK);
     CHECK(protocol == TERMAGE_PROTOCOL_NONE);
     CHECK(((Context *)context)->probeTimeoutMs == 200);
     CHECK(((Context *)context)->backgroundRgba == 0xFF000000u);
@@ -152,6 +317,8 @@ int main(void)
     context = NULL;
 
     CHECK(TestFlushRetainsOnlyUnwrittenBytes() == 0);
+    CHECK(TestSixelScrollerContextPolicy() == 0);
+    CHECK(TestKittyContextPolicy() == 0);
 
     /* invalid: protocol_override=99 */
     memset(&config, 0, sizeof config);
@@ -193,5 +360,6 @@ int main(void)
     CHECK(context != NULL);
     termage_context_destroy(context);
 
+    CHECK(TestKittyGraphicsStampLifecycle() == 0);
     return 0;
 }

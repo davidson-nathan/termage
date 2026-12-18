@@ -763,7 +763,7 @@ static int TestPreparedSessionReuse(void)
     Capture capture;
     Context *context;
     uint8_t *pngAddress;
-    uint8_t *base64Address;
+    uint8_t *oscAddress;
     uint64_t nextDue = 0U;
 
     memset(&capture, 0, sizeof capture);
@@ -798,16 +798,17 @@ static int TestPreparedSessionReuse(void)
     placement.valign = -1;
     CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     pngAddress = context->iterm2Png.data;
-    base64Address = context->iterm2Base64.data;
+    oscAddress = context->iterm2Osc.data;
     CHECK(context->iterm2PngCompressionLevel == 1);
     CHECK(context->iterm2FrameCount == 1U);
     CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(context->iterm2FrameCount == 2U);
     CHECK(context->iterm2Png.data == pngAddress);
-    CHECK(context->iterm2Base64.data == base64Address);
+    CHECK(context->iterm2Osc.data == oscAddress);
     CHECK(CaptureContainsCString(&capture, "width=10;height=10;"));
     CHECK(CaptureContainsCString(&capture, "preserveAspectRatio=0"));
     CHECK(CaptureCountCString(&capture, "\x1b]1337;File=") == 2U);
+    CHECK(CaptureContains(&capture, context->iterm2Osc.data, context->iterm2Osc.count));
 
     CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
     termage_animation_destroy(publicAnimation);

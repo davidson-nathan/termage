@@ -114,6 +114,20 @@ static int CaptureContainsFrom(const Capture *capture, size_t start, const char 
     return CaptureContainsCString(&suffix, text);
 }
 
+static uint64_t CaptureFnv1a64(const Capture *capture)
+{
+    uint64_t hash = UINT64_C(14695981039346656037);
+    size_t index;
+
+    for (index = 0U; index < capture->count; ++index)
+    {
+        hash ^= capture->data[index];
+        hash *= UINT64_C(1099511628211);
+    }
+
+    return hash;
+}
+
 static void CaptureClear(Capture *capture)
 {
     capture->count = 0;
@@ -132,12 +146,14 @@ static void CaptureFree(Capture *capture)
 static void ForceRawPath(void)
 {
     /* Disable f=100 so tests can assert on t=d f=24/32 chunking. */
-    setenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD", "0", 1);
+    setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "raw", 1);
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
     unsetenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
 }
 
 static void AllowPngPath(void)
 {
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
     unsetenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
     unsetenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
 }
@@ -145,6 +161,7 @@ static void AllowPngPath(void)
 typedef struct FileTransportEnv
 {
     char *pngThreshold;
+    char *payloadPolicy;
     char *verbose;
     char *kittyWindowId;
     char *term;
@@ -154,6 +171,7 @@ typedef struct FileTransportEnv
     char *sshTty;
     char *sshConnection;
     char *sshClient;
+    char *tmux;
 } FileTransportEnv;
 
 static char *DupEnvOrNull(const char *name)
@@ -171,6 +189,7 @@ static char *DupEnvOrNull(const char *name)
 static void FileTransportEnv_Capture(FileTransportEnv *env)
 {
     env->pngThreshold = DupEnvOrNull("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
+    env->payloadPolicy = DupEnvOrNull("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
     env->verbose = DupEnvOrNull("TERMAGE_KITTY_GRAPHICS_VERBOSE");
     env->kittyWindowId = DupEnvOrNull("KITTY_WINDOW_ID");
     env->term = DupEnvOrNull("TERM");
@@ -180,6 +199,7 @@ static void FileTransportEnv_Capture(FileTransportEnv *env)
     env->sshTty = DupEnvOrNull("SSH_TTY");
     env->sshConnection = DupEnvOrNull("SSH_CONNECTION");
     env->sshClient = DupEnvOrNull("SSH_CLIENT");
+    env->tmux = DupEnvOrNull("TMUX");
 }
 
 static void FileTransportEnv_RestoreOne(const char *name, char *saved)
@@ -198,6 +218,7 @@ static void FileTransportEnv_RestoreOne(const char *name, char *saved)
 static void FileTransportEnv_Restore(FileTransportEnv *env)
 {
     FileTransportEnv_RestoreOne("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD", env->pngThreshold);
+    FileTransportEnv_RestoreOne("TERMAGE_KITTY_GRAPHICS_PAYLOAD", env->payloadPolicy);
     FileTransportEnv_RestoreOne("TERMAGE_KITTY_GRAPHICS_VERBOSE", env->verbose);
     FileTransportEnv_RestoreOne("KITTY_WINDOW_ID", env->kittyWindowId);
     FileTransportEnv_RestoreOne("TERM", env->term);
@@ -207,11 +228,13 @@ static void FileTransportEnv_Restore(FileTransportEnv *env)
     FileTransportEnv_RestoreOne("SSH_TTY", env->sshTty);
     FileTransportEnv_RestoreOne("SSH_CONNECTION", env->sshConnection);
     FileTransportEnv_RestoreOne("SSH_CLIENT", env->sshClient);
+    FileTransportEnv_RestoreOne("TMUX", env->tmux);
     memset(env, 0, sizeof *env);
 }
 
 static void FileTransportEnv_ClearMarkers(void)
 {
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
     unsetenv("KITTY_WINDOW_ID");
     unsetenv("TERM");
     unsetenv("TERM_PROGRAM");
@@ -494,11 +517,10 @@ static int CollectAllPayloads(const Capture *capture, uint8_t **outB64, size_t *
     return 0;
 }
 
-static int SetupCtx(termage_context **context, Capture *capture)
+static int SetupCtxInitialized(termage_context **context, Capture *capture)
 {
     termage_config config;
 
-    memset(capture, 0, sizeof *capture);
     memset(&config, 0, sizeof config);
     config.write_fd = -1;
     config.write_fn = CaptureWrite;
@@ -525,6 +547,12 @@ static int SetupCtx(termage_context **context, Capture *capture)
     }
 
     return 0;
+}
+
+static int SetupCtx(termage_context **context, Capture *capture)
+{
+    memset(capture, 0, sizeof *capture);
+    return SetupCtxInitialized(context, capture);
 }
 
 static int ReadGoldenPng(uint8_t **data, size_t *size)
@@ -785,6 +813,7 @@ static int TestDrawOpaqueRgb(void)
     const BackendVTable *vtable;
     Context *ctx;
     Image *img;
+    KittyGraphicsLiveId *entry;
     termage_status status;
     uint8_t pixels[2 * 2 * 4] = {
         255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255,
@@ -811,6 +840,21 @@ static int TestDrawOpaqueRgb(void)
     CHECK(status == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
     CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+
+    {
+        entry = ctx->kittyGraphicsLiveIds;
+        CHECK(entry != NULL);
+        uint32_t deletedId = entry->id;
+
+        Context_KittyGraphics_UnregisterId(ctx, deletedId);
+        CaptureClear(&capture);
+        CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+        CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+        CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+        CHECK(((Image *)image)->kittyGraphicsId != deletedId);
+        entry = ctx->kittyGraphicsLiveIds;
+        CHECK(entry != NULL && entry->id != deletedId && entry->transmittedValid);
+    }
 
     termage_image_destroy(image);
     termage_context_destroy(context);
@@ -915,6 +959,76 @@ static int TestChunkBoundaries(void)
     return 0;
 }
 
+static int TestRgbMultiChunkStreamHash(void)
+{
+    FileTransportEnv savedEnv;
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    termage_placement placement;
+    Capture capture;
+    const BackendVTable *vtable;
+    Context *ctx;
+    uint8_t pixels[64U * 64U * 4U];
+    uint8_t *b64 = NULL;
+    size_t b64Len = 0U;
+    uint8_t *raw = NULL;
+    size_t rawLen = 0U;
+    uint64_t firstHash;
+    uint64_t secondHash;
+    size_t index;
+
+    FileTransportEnv_Capture(&savedEnv);
+    FileTransportEnv_ClearMarkers();
+    unsetenv("TMUX");
+    ForceRawPath();
+    CHECK(SetupCtx(&context, &capture) == 0);
+
+    for (index = 0U; index < sizeof pixels; index += 4U)
+    {
+        pixels[index] = (uint8_t)(index & 0xFFU);
+        pixels[index + 1U] = (uint8_t)((index >> 3U) & 0xFFU);
+        pixels[index + 2U] = (uint8_t)((index >> 7U) & 0xFFU);
+        pixels[index + 3U] = 255U;
+    }
+
+    CHECK(termage_image_create_rgba(context, pixels, 64U, 64U, 64U * 4U, &image)
+          == TERMAGE_STATUS_OK);
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 8U;
+    placement.rows = 4U;
+    placement.halign = -1;
+    placement.valign = -1;
+    vtable = KittyGraphics_GetVTable();
+    ctx = (Context *)context;
+
+    CHECK(vtable->Draw(ctx, (Image *)image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+    CHECK(CollectAllPayloads(&capture, &b64, &b64Len) == 0);
+    CHECK(B64Decode(b64, b64Len, &raw, &rawLen) == 0);
+    CHECK(rawLen == 64U * 64U * 3U);
+    CHECK(rawLen > TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW);
+    free(raw);
+    free(b64);
+    raw = NULL;
+    b64 = NULL;
+    firstHash = CaptureFnv1a64(&capture);
+
+    CaptureClear(&capture);
+    CHECK(vtable->Draw(ctx, (Image *)image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+    secondHash = CaptureFnv1a64(&capture);
+    CHECK(secondHash == firstHash);
+
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    FileTransportEnv_Restore(&savedEnv);
+    return 0;
+}
+
 static int TestOddPayloadTail(void)
 {
     termage_context *context = NULL;
@@ -1009,6 +1123,135 @@ static int TestClearScreenAndRegion(void)
     return 0;
 }
 
+static int TestStaticPlacementReuse(void)
+{
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    Capture capture;
+    FileTransportEnv savedEnv;
+    Context *ctx;
+    KittyGraphicsLiveId *entry;
+    termage_placement placement;
+    uint8_t pixel[4] = {10U, 20U, 30U, 255U};
+    size_t frames;
+    size_t maxPayload;
+
+    FileTransportEnv_Capture(&savedEnv);
+    FileTransportEnv_ClearMarkers();
+    CHECK(setenv("TERM", "xterm-kitty", 1) == 0);
+    ForceRawPath();
+    CHECK(SetupCtx(&context, &capture) == 0);
+    ctx = (Context *)context;
+    ctx->capabilities = KittyGraphics_GetVTable()->capabilities;
+    CHECK(termage_image_create_rgba(context, pixel, 1U, 1U, 4U, &image) == TERMAGE_STATUS_OK);
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 1U;
+    placement.rows = 1U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    entry = ctx->kittyGraphicsLiveIds;
+    CHECK(entry != NULL && entry->transmittedValid);
+    CHECK(entry->transmittedWidth == 8U && entry->transmittedHeight == 16U);
+    CHECK(entry->transmittedFormat == 24U);
+
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(InspectApcFrames(&capture, &frames, &maxPayload, NULL) == 0);
+    CHECK(frames == 1U && maxPayload == 0U);
+    CHECK(CaptureContainsCString(&capture, "a=p,i=1"));
+    CHECK(!CaptureContainsCString(&capture, "f="));
+    CHECK(!CaptureContainsCString(&capture, "s="));
+    CHECK(!CaptureContainsCString(&capture, "v="));
+    CHECK(!CaptureContainsCString(&capture, "t="));
+    CHECK(!CaptureContainsCString(&capture, "m="));
+
+    placement.offset_x_px = 2U;
+    placement.offset_y_px = 3U;
+    placement.layer = (termage_layer){TERMAGE_LAYER_ABOVE_TEXT, 1};
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=p,i=1"));
+    CHECK(CaptureContainsCString(&capture, ",x=2,y=3,z="));
+    CHECK(InspectApcFrames(&capture, &frames, &maxPayload, NULL) == 0);
+    CHECK(frames == 1U && maxPayload == 0U);
+
+    placement.cols = 2U;
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+    CHECK(entry->transmittedWidth == 16U && entry->transmittedHeight == 16U);
+
+    CaptureClear(&capture);
+    CHECK(KittyGraphics_GetVTable()->ClearRegion(ctx, 1U, 1U, 1U, 1U) == TERMAGE_STATUS_OK);
+    CHECK(!entry->transmittedValid);
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+
+    ctx->embedded = true;
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=p,i=1"));
+    CHECK(CaptureContainsCString(&capture, ",C=1"));
+
+    ctx->rendererSubmitting = true;
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+    CHECK(!CaptureContainsCString(&capture, "a=p,"));
+    ctx->rendererSubmitting = false;
+
+    CHECK(setenv("TERM", "xterm-unknown", 1) == 0);
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+    CHECK(!CaptureContainsCString(&capture, "a=p,"));
+    CHECK(setenv("KONSOLE_VERSION", "24.12", 1) == 0);
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+    unsetenv("KONSOLE_VERSION");
+    CHECK(setenv("SSH_TTY", "present", 1) == 0);
+    ctx->kittySessionRemote = true;
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+    ctx->kittySessionRemote = false;
+    unsetenv("SSH_TTY");
+    ctx->tmuxWrap = true;
+    CaptureClear(&capture);
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
+
+    termage_image_destroy(image);
+    CHECK(!entry->transmittedValid);
+    CHECK(KittyGraphics_GetVTable()->ClearScreen(ctx) == TERMAGE_STATUS_OK);
+    CHECK(ctx->kittyGraphicsLiveIds == NULL);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    FileTransportEnv_Restore(&savedEnv);
+    return 0;
+}
+
 static int TestIdAllocationMany(void)
 {
     termage_context *context = NULL;
@@ -1073,7 +1316,8 @@ static int TestPngFastPath(void)
     FileTransportEnv savedEnv;
 
     FileTransportEnv_Capture(&savedEnv);
-    AllowPngPath();
+    setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "png", 1);
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
     CHECK(SetupCtx(&context, &capture) == 0);
 
     pixelBytes = (size_t)w * (size_t)h * 4U;
@@ -1151,7 +1395,8 @@ static int TestOversizedRetainedPng(void)
     FileTransportEnv savedEnv;
 
     FileTransportEnv_Capture(&savedEnv);
-    AllowPngPath();
+    setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "png", 1);
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
     CHECK(SetupCtx(&context, &capture) == 0);
     CHECK(Buffer_Init(&png, 0U));
 
@@ -1193,6 +1438,77 @@ static int TestOversizedRetainedPng(void)
     Buffer_Destroy(&png);
     FileTransportEnv_Restore(&savedEnv);
     CaptureFree(&capture);
+    return 0;
+}
+
+static int TestPayloadPolicyDrawCase(const char *policy, const char *sshName,
+                                     const char *legacyThreshold, int expectPng)
+{
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    termage_placement placement;
+    Capture capture;
+    uint8_t pixels[64U * 64U * 4U];
+    size_t index;
+    FileTransportEnv savedEnv;
+
+    FileTransportEnv_Capture(&savedEnv);
+    FileTransportEnv_ClearMarkers();
+    unsetenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
+    unsetenv("SSH_TTY");
+    unsetenv("SSH_CONNECTION");
+    unsetenv("SSH_CLIENT");
+    if (policy != NULL)
+    {
+        setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", policy, 1);
+    }
+    if (sshName != NULL)
+    {
+        setenv(sshName, "session", 1);
+    }
+    if (legacyThreshold != NULL)
+    {
+        setenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD", legacyThreshold, 1);
+    }
+
+    for (index = 0U; index < sizeof pixels; index += 4U)
+    {
+        pixels[index] = 40U;
+        pixels[index + 1U] = 80U;
+        pixels[index + 2U] = 120U;
+        pixels[index + 3U] = 255U;
+    }
+
+    CHECK(SetupCtx(&context, &capture) == 0);
+    CHECK(termage_image_create_rgba(context, pixels, 64U, 64U, 64U * 4U, &image)
+          == TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 8U;
+    placement.rows = 4U;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "f=100") == expectPng);
+    if (expectPng == 0)
+    {
+        CHECK(CaptureContainsCString(&capture, "f=24") || CaptureContainsCString(&capture, "f=32"));
+    }
+
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    FileTransportEnv_Restore(&savedEnv);
+    return 0;
+}
+
+static int TestPayloadPolicyDraw(void)
+{
+    CHECK(TestPayloadPolicyDrawCase(NULL, NULL, NULL, 0) == 0);
+    CHECK(TestPayloadPolicyDrawCase(NULL, "SSH_TTY", NULL, 1) == 0);
+    CHECK(TestPayloadPolicyDrawCase("png", NULL, NULL, 1) == 0);
+    CHECK(TestPayloadPolicyDrawCase(NULL, NULL, "0", 0) == 0);
+    CHECK(TestPayloadPolicyDrawCase("raw", "SSH_TTY", NULL, 0) == 0);
     return 0;
 }
 
@@ -1334,14 +1650,25 @@ static int TestLocalFilePathAndFallbacks(void)
     CaptureClear(&capture);
     Buffer_Clear(&ctx->emitBuffer);
     setenv("SSH_TTY", "/dev/pts/termage-test", 1);
+    termage_context_destroy(context);
+    context = NULL;
+    termage_image_destroy(image);
+    image = NULL;
+    descriptor = open(path, O_WRONLY | O_TRUNC);
+    CHECK(descriptor >= 0);
+    CHECK(WriteAll(descriptor, source, sourceSize) == 0);
+    CHECK(close(descriptor) == 0);
+    descriptor = -1;
+    CaptureClear(&capture);
+    CHECK(SetupCtxInitialized(&context, &capture) == 0);
+    ctx = (Context *)context;
+    CHECK(termage_image_load_png_file(context, path, &image) == TERMAGE_STATUS_OK);
     CHECK(vtable->Draw(ctx, (Image *)image, &placement) == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
     CHECK(CaptureContainsCString(&capture, "a=T,f=100"));
     CHECK(CaptureContainsCString(&capture, "s=8,v=6"));
     CHECK(CaptureContainsCString(&capture, "t=d"));
     CHECK(!CaptureContainsCString(&capture, "t=f"));
-    unsetenv("SSH_TTY");
-
     /* A path race / deletion also falls back to the retained source bytes. */
     CaptureClear(&capture);
     Buffer_Clear(&ctx->emitBuffer);
@@ -1859,12 +2186,22 @@ int main(void)
         return 1;
     }
 
+    if (TestRgbMultiChunkStreamHash() != 0)
+    {
+        return 1;
+    }
+
     if (TestOddPayloadTail() != 0)
     {
         return 1;
     }
 
     if (TestClearScreenAndRegion() != 0)
+    {
+        return 1;
+    }
+
+    if (TestStaticPlacementReuse() != 0)
     {
         return 1;
     }
@@ -1880,6 +2217,11 @@ int main(void)
     }
 
     if (TestOversizedRetainedPng() != 0)
+    {
+        return 1;
+    }
+
+    if (TestPayloadPolicyDraw() != 0)
     {
         return 1;
     }

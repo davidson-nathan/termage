@@ -2,12 +2,31 @@
 
 #include "geometry.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 
-enum
+static int AnimationRenderer_ResolveZlibLevel(bool streaming)
 {
-    ANIMATION_RENDERER_MAX_CHUNK_B64 = ((TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW + 2U) / 3U) * 4U
-};
+    const char *value = getenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL");
+    int defaultLevel = streaming ? 1 : 6;
+    char *end = NULL;
+    long parsed;
+
+    if (value == NULL)
+    {
+        return defaultLevel;
+    }
+
+    parsed = strtol(value, &end, 10);
+    if (value[0] == '\0' || end == value || *end != '\0' || parsed < 1L || parsed > 9L)
+    {
+        (void)fprintf(stderr,
+                      "termage: invalid TERMAGE_KITTY_ANIM_ZLIB_LEVEL; using mode default\n");
+        return defaultLevel;
+    }
+
+    return (int)parsed;
+}
 
 static void AnimationRenderer_DestroySessionImage(AnimationRenderer *renderer)
 {
@@ -32,9 +51,10 @@ static void AnimationRenderer_DestroyBuffers(AnimationRenderer *renderer)
     }
 
     Buffer_Destroy(&renderer->scratch);
-    Buffer_Destroy(&renderer->payloadBuf);
-    Buffer_Destroy(&renderer->compressedBuf);
-    Buffer_Destroy(&renderer->b64Buf);
+    Buffer_Destroy(&renderer->payloadSlots[0].payload);
+    Buffer_Destroy(&renderer->payloadSlots[0].compressed);
+    Buffer_Destroy(&renderer->payloadSlots[1].payload);
+    Buffer_Destroy(&renderer->payloadSlots[1].compressed);
     Buffer_Destroy(&renderer->previousFrame);
     renderer->previousWidth = 0U;
     renderer->previousHeight = 0U;
@@ -67,33 +87,29 @@ static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->payloadBuf, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&renderer->payloadSlots[0].payload, 4096U,
+                            TERMAGE_WRITER_MAX_PACKET_BYTES)
+        || !Buffer_InitLimited(&renderer->payloadSlots[0].compressed, 4096U,
+                               TERMAGE_WRITER_MAX_PACKET_BYTES)
+        || !Buffer_InitLimited(&renderer->payloadSlots[1].payload, 4096U,
+                               TERMAGE_WRITER_MAX_PACKET_BYTES)
+        || !Buffer_InitLimited(&renderer->payloadSlots[1].compressed, 4096U,
+                               TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
-        Buffer_Destroy(&renderer->scratch);
-        return false;
-    }
-
-    if (!Buffer_InitLimited(&renderer->compressedBuf, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
-    {
-        Buffer_Destroy(&renderer->payloadBuf);
-        Buffer_Destroy(&renderer->scratch);
-        return false;
-    }
-
-    if (!Buffer_InitLimited(&renderer->b64Buf, ANIMATION_RENDERER_MAX_CHUNK_B64 + 16U,
-                            ANIMATION_RENDERER_MAX_CHUNK_B64 + 16U))
-    {
-        Buffer_Destroy(&renderer->compressedBuf);
-        Buffer_Destroy(&renderer->payloadBuf);
+        Buffer_Destroy(&renderer->payloadSlots[0].payload);
+        Buffer_Destroy(&renderer->payloadSlots[0].compressed);
+        Buffer_Destroy(&renderer->payloadSlots[1].payload);
+        Buffer_Destroy(&renderer->payloadSlots[1].compressed);
         Buffer_Destroy(&renderer->scratch);
         return false;
     }
 
     if (!Buffer_InitLimited(&renderer->previousFrame, 0U, TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES))
     {
-        Buffer_Destroy(&renderer->b64Buf);
-        Buffer_Destroy(&renderer->compressedBuf);
-        Buffer_Destroy(&renderer->payloadBuf);
+        Buffer_Destroy(&renderer->payloadSlots[0].payload);
+        Buffer_Destroy(&renderer->payloadSlots[0].compressed);
+        Buffer_Destroy(&renderer->payloadSlots[1].payload);
+        Buffer_Destroy(&renderer->payloadSlots[1].compressed);
         Buffer_Destroy(&renderer->scratch);
         return false;
     }
@@ -312,6 +328,9 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     renderer->context = animation->context;
     renderer->backend = animation->context->backend;
     renderer->placement = animation->placement;
+    renderer->kittyQuietMode = KittyGraphicsAnim_QuietMode();
+    renderer->kittyZlibLevel = AnimationRenderer_ResolveZlibLevel(animation->streaming);
+    animation->context->rendererKittyQuietMode = renderer->kittyQuietMode;
     renderer->sessionImage = calloc(1U, sizeof *renderer->sessionImage);
 
     if (renderer->sessionImage == NULL)

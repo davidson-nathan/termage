@@ -206,7 +206,6 @@ static void Iterm2_StopSession(Context *context)
 
     Buffer_Destroy(&context->iterm2Scaled);
     Buffer_Destroy(&context->iterm2Png);
-    Buffer_Destroy(&context->iterm2Base64);
     Buffer_Destroy(&context->iterm2Osc);
     context->iterm2SessionPrepared = false;
     context->iterm2SourceSubmitted = false;
@@ -248,7 +247,6 @@ static termage_status Iterm2_PrepareSession(Context *context)
     if (!Buffer_InitLimited(&context->iterm2Scaled, (size_t)scaledBytes,
                             TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
         || !Buffer_InitLimited(&context->iterm2Png, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES)
-        || !Buffer_InitLimited(&context->iterm2Base64, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES)
         || !Buffer_InitLimited(&context->iterm2Osc, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Iterm2_StopSession(context);
@@ -367,13 +365,6 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         context->iterm2LastPngBytes = payloadSize;
     }
 
-    Buffer_Clear(&context->iterm2Base64);
-
-    if (!Base64_Encode(&context->iterm2Base64, payload, payloadSize))
-    {
-        return TERMAGE_STATUS_ENCODE;
-    }
-
     Buffer_Clear(&context->iterm2Osc);
 
     if (!Buffer_AppendCString(&context->iterm2Osc, "\x1b]1337;File=name=termage;size=")
@@ -391,8 +382,7 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
     if (!Buffer_AppendCString(&context->iterm2Osc, placement->preserve_aspect != 0
                                                        ? "preserveAspectRatio=1:"
                                                        : "preserveAspectRatio=0:")
-        || !Buffer_Append(&context->iterm2Osc, context->iterm2Base64.data,
-                          context->iterm2Base64.count)
+        || !Base64_Encode(&context->iterm2Osc, payload, payloadSize)
         || !Buffer_AppendCString(&context->iterm2Osc, "\x1b\\"))
     {
         return TERMAGE_STATUS_ENCODE;
@@ -418,12 +408,10 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     termage_status status;
     Image *scaled = NULL;
     Buffer pngBuffer;
-    Buffer b64Buffer;
     Buffer oscBuffer;
     uint32_t cellW;
     uint32_t cellH;
     bool pngReady = false;
-    bool b64Ready = false;
     bool oscReady = false;
     bool useOriginal;
     const uint8_t *payload = NULL;
@@ -533,20 +521,6 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         payloadSize = pngBuffer.count;
     }
 
-    if (!Buffer_InitLimited(&b64Buffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
-    {
-        status = TERMAGE_STATUS_ENCODE;
-        goto cleanup;
-    }
-
-    b64Ready = true;
-
-    if (!Base64_Encode(&b64Buffer, payload, payloadSize))
-    {
-        status = TERMAGE_STATUS_ENCODE;
-        goto cleanup;
-    }
-
     if (!Buffer_InitLimited(&oscBuffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         status = TERMAGE_STATUS_ENCODE;
@@ -598,7 +572,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         goto cleanup;
     }
 
-    if (!Buffer_Append(&oscBuffer, b64Buffer.data, b64Buffer.count))
+    if (!Base64_Encode(&oscBuffer, payload, payloadSize))
     {
         status = TERMAGE_STATUS_ENCODE;
         goto cleanup;
@@ -622,11 +596,6 @@ cleanup:
     if (oscReady)
     {
         Buffer_Destroy(&oscBuffer);
-    }
-
-    if (b64Ready)
-    {
-        Buffer_Destroy(&b64Buffer);
     }
 
     if (pngReady)

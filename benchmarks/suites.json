@@ -1,0 +1,10 @@
+{
+  "quick": {
+    "cols": 80, "rows": 24, "frames": 3, "warmup": 1, "repetitions": 2,
+    "cases": [["still", "photo"], ["anim", "localized"]]
+  },
+  "standard": {
+    "cols": 80, "rows": 24, "frames": 10, "warmup": 3, "repetitions": 5,
+    "cases": [["still", "photo"], ["still", "gradient"], ["still", "localized"], ["anim", "photo"], ["anim", "localized"]]
+  }
+}

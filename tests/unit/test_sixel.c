@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "codec/codec.h"
 #include "core.h"
 #include "geometry.h"
@@ -1133,6 +1135,32 @@ static int TestDitherConfig(void)
     return 0;
 }
 
+static int TestScrollerContextCache(void)
+{
+    termage_config config;
+    termage_context *context = NULL;
+    Context *internal;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_SIXEL;
+    CHECK(setenv("TERM", "tmux-256color", 1) == 0);
+    CHECK(unsetenv("TMUX") == 0);
+    CHECK(unsetenv("STY") == 0);
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    internal = (Context *)context;
+    CHECK(internal->sixelIsScroller);
+    CHECK(setenv("TERM", "xterm-256color", 1) == 0);
+    CHECK(setenv("TMUX", "", 1) == 0);
+    CHECK(internal->sixelIsScroller);
+    termage_context_destroy(context);
+    CHECK(setenv("TERM", "xterm-256color", 1) == 0);
+    CHECK(unsetenv("TMUX") == 0);
+    CHECK(unsetenv("STY") == 0);
+    return 0;
+}
+
 /* Exact stretch keeps all content and fills the final band with edge color. */
 static int TestBandAlignPartialHeights(void)
 {
@@ -1905,6 +1933,16 @@ static int TestGifWebpStillAndAnimation(void)
 
 int main(void)
 {
+    if (setenv("TERM", "xterm-256color", 1) != 0 || unsetenv("TMUX") != 0 || unsetenv("STY") != 0)
+    {
+        return 1;
+    }
+
+    if (TestScrollerContextCache() != 0)
+    {
+        return 1;
+    }
+
     if (TestDitherConfig() != 0)
     {
         return 1;

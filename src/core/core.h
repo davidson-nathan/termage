@@ -69,6 +69,13 @@ extern "C"
         SixelPolicy_Quality = 2
     } SixelPolicy;
 
+    typedef enum KittyPayloadPolicy
+    {
+        KittyPayloadPolicy_Auto = 0,
+        KittyPayloadPolicy_Raw,
+        KittyPayloadPolicy_Png
+    } KittyPayloadPolicy;
+
     /* ------------------------------- image -------------------------------- */
 
     /* Internal source format metadata.  This is deliberately not part of the
@@ -266,6 +273,7 @@ extern "C"
         bool colorDepthExplicit;
         uint32_t backgroundRgba;
         int sixelDither;
+        bool sixelIsScroller;
         termage_cell_resolution cellResolution;
         termage_cell_dither cellDither;
         uint32_t blockfitGrid;
@@ -306,6 +314,8 @@ extern "C"
         uint32_t nextKittyGraphicsId;
         KittyGraphicsLiveId *kittyGraphicsLiveIds;
         size_t kittyGraphicsLiveCount;
+        KittyPayloadPolicy kittyPayloadPolicy;
+        bool kittySessionRemote;
 
         /* probe state (filled by detection) */
         struct RespParser *probeParser;
@@ -343,6 +353,7 @@ extern "C"
         bool embedded;
         termage_origin origin;
         bool rendererSessionActive;
+        int rendererKittyQuietMode;
         bool rendererSubmitting;
         bool rendererTargetValid;
         bool rendererTargetExactStretch;
@@ -376,6 +387,18 @@ extern "C"
         uint64_t halfblockChangedCells;
         size_t halfblockLastOutputBytes;
 
+        /* Prepared Dot-cell session state. */
+        termage_cell *dotCellCurrentCells;
+        termage_cell *dotCellPreviousCells;
+        size_t dotCellCellCount;
+        Buffer dotCellScaled;
+        Buffer dotCellFrame;
+        uint32_t dotCellSampleWidth;
+        uint32_t dotCellSampleHeight;
+        bool dotCellSessionPrepared;
+        bool dotCellPreviousValid;
+        size_t dotCellLastOutputBytes;
+
         /* Prepared SIXEL workspace and session metrics. */
         Buffer sixelScaled;
         Buffer sixelIndices;
@@ -396,7 +419,6 @@ extern "C"
         /* Prepared iTerm2 workspace and finite-source passthrough state. */
         Buffer iterm2Scaled;
         Buffer iterm2Png;
-        Buffer iterm2Base64;
         Buffer iterm2Osc;
         int iterm2PngCompressionLevel;
         bool iterm2SessionPrepared;
@@ -410,10 +432,25 @@ extern "C"
         size_t blockfitCellCount;
         Buffer blockfitScaled;
         Buffer blockfitFrame;
+        uint8_t *blockfitPreviousSamples;
+        uint8_t *blockfitPreviousSampleCells;
+        size_t blockfitPreviousSampleBytes;
         uint32_t blockfitSampleWidth;
         uint32_t blockfitSampleHeight;
+        uint32_t blockfitPreviousSampleWidth;
+        uint32_t blockfitPreviousSampleHeight;
+        uint32_t blockfitPreviousTargetCols;
+        uint32_t blockfitPreviousTargetRows;
+        uint32_t blockfitPreviousGrid;
+        int blockfitPreviousDepth;
+        termage_blockfit_glyphs blockfitPreviousGlyphs;
+        termage_cell_dither blockfitPreviousDither;
         bool blockfitSessionPrepared;
         bool blockfitPreviousValid;
+        bool blockfitPreviousSamplesValid;
+        uint64_t blockfitFittedCells;
+        uint64_t blockfitSkippedProtectedCells;
+        uint64_t blockfitReusedCells;
 
         /* Retained bytes associated with a finite animation session. The source
          * remains owned by Animation while the renderer is active. */
@@ -444,6 +481,10 @@ extern "C"
     struct KittyGraphicsLiveId
     {
         uint32_t id;
+        uint32_t transmittedWidth;
+        uint32_t transmittedHeight;
+        uint32_t transmittedFormat;
+        bool transmittedValid;
         Context *context;
         Image *image; /* nullable for Kitty animation ids */
         KittyGraphicsLiveId *nextContext;
@@ -454,6 +495,11 @@ extern "C"
     void Context_Deinit(Context *context);
     termage_status Context_Emit(Context *context, const void *data, size_t size);
     termage_status Context_Flush(Context *context);
+#ifdef TERMAGE_BENCH_INSTRUMENT
+    void BenchTiming_Reset(void);
+    double BenchTiming_ScaleCompositeMs(void);
+    void BenchTiming_RecordScaleComposite(double milliseconds);
+#endif
     termage_status Context_ResolveBackend(Context *context);
     /* Copy backend->capabilities onto the context, then gate Kitty animation on
      * a positive PROBE_RESOLVED_KITTY_ANIMATION bit when any Kitty probe bit is
@@ -467,6 +513,7 @@ extern "C"
     void Context_KittyGraphics_UnregisterId(Context *context, uint32_t id);
     void Context_KittyGraphics_DetachImage(Image *image);
     void Context_KittyGraphics_ClearIds(Context *context);
+    void Context_KittyGraphics_InvalidateStamps(Context *context);
     termage_status KittyGraphics_DestroyImage(Context *context, Image *image);
 
     /* Private serialized writer. The public write callback remains an
@@ -524,6 +571,34 @@ extern "C"
     } KittyAnimDirtyRect;
 
     typedef struct AnimationFrameRef AnimationFrameRef;
+
+    typedef struct KittyAnimPayloadSlot
+    {
+        Buffer payload;
+        Buffer compressed;
+    } KittyAnimPayloadSlot;
+
+    typedef struct KittyAnimMeasuredStamp
+    {
+        bool valid;
+        uint8_t slotIndex;
+        bool useRgb;
+        bool useZlib;
+        uint32_t format;
+        uint32_t canvasWidth;
+        uint32_t canvasHeight;
+        uint32_t x;
+        uint32_t y;
+        uint32_t width;
+        uint32_t height;
+    } KittyAnimMeasuredStamp;
+
+    typedef struct KittyAnimEncodeCounters
+    {
+        uint64_t opaqueScans;
+        uint64_t packs;
+        uint64_t compressions;
+    } KittyAnimEncodeCounters;
 
     struct AnimationFrameRef
     {
@@ -590,6 +665,7 @@ extern "C"
         uint64_t streamLastNowNs;
         uint64_t streamWorkingBytes;
         uint64_t streamPeakWorkingBytes;
+        uint64_t streamDroppedFrames;
         AnimationFrameRef **streamQueue;
         uint32_t streamQueueDepth;
         uint32_t streamQueueCount;
@@ -615,13 +691,15 @@ extern "C"
         uint32_t targetCellRow;
         uint32_t targetCellCols;
         uint32_t targetCellRows;
-        Buffer scratch;       /* reused packet stream for Kitty anim transmit */
-        Buffer payloadBuf;    /* packed RGB24/RGBA32 frame payload */
-        Buffer compressedBuf; /* optional zlib (o=z) working buffer */
-        Buffer b64Buf;        /* per-chunk Base64 encode scratch */
+        Buffer scratch; /* reused packet stream for Kitty anim transmit */
+        KittyAnimPayloadSlot payloadSlots[2];
+        KittyAnimMeasuredStamp measuredStamp;
+        KittyAnimEncodeCounters encodeCounters;
         Buffer previousFrame; /* last live-submitted RGBA8 canvas (dirty analyzer) */
         uint32_t previousWidth;
         uint32_t previousHeight;
+        int kittyQuietMode;
+        int kittyZlibLevel;
         Image *sessionImage;   /* heap-owned; stable while a backend session draws */
         uint32_t kittyImageId; /* 0 = unallocated; session-owned Kitty identity */
         bool prepared;
@@ -696,6 +774,7 @@ extern "C"
     termage_status KittyGraphicsAnim_TryPlay(Animation *animation, bool *outTooLarge);
     termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation);
     termage_status KittyGraphicsAnim_DeleteImage(Context *context, uint32_t imageId);
+    int KittyGraphicsAnim_QuietMode(void);
     termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation);
     termage_status KittyGraphicsAnim_LivePrepare(Animation *animation);
     termage_status KittyGraphicsAnim_LiveSubmit(Animation *animation);
@@ -706,6 +785,9 @@ extern "C"
      * AnimationRenderer_Submit path. Never enables t=s or file transport. */
     termage_status KittyGraphicsAnim_DoubleBufferPrepare(Animation *animation);
     termage_status KittyGraphicsAnim_DoubleBufferSubmit(Animation *animation);
+    void KittyGraphicsAnim_DebugResetEncodeCounters(AnimationRenderer *renderer);
+    KittyAnimEncodeCounters
+    KittyGraphicsAnim_DebugGetEncodeCounters(const AnimationRenderer *renderer);
     termage_status KittyGraphicsAnim_DoubleBufferStop(Animation *animation);
 
     /* Test-only: next N double-buffer uploads fail before encoding so the old

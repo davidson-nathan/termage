@@ -1,26 +1,31 @@
+#ifdef TERMAGE_BENCH_INSTRUMENT
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "geometry.h"
 
 #include <stdlib.h>
-
-#if defined(__GNUC__) || defined(__clang__)
-#    if defined(__x86_64__) || defined(__i386__)
-#        include <immintrin.h>
-#    endif
-#    if defined(__aarch64__) || defined(__ARM_NEON)
-#        include <arm_neon.h>
-#    endif
+#ifdef TERMAGE_BENCH_INSTRUMENT
+#include <time.h>
 #endif
 
-static void Scale_SampleNearest(const Image *src, uint32_t dstW, uint32_t dstH,
-                                uint8_t *dst)
+#if defined(__GNUC__) || defined(__clang__)
+#if defined(__x86_64__) || defined(__i386__)
+#include <immintrin.h>
+#endif
+#if defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+#endif
+
+static void Scale_SampleNearest(const Image *src, uint32_t dstW, uint32_t dstH, uint8_t *dst)
 {
     uint32_t y;
     uint32_t dstStride = dstW * 4U;
 
     for (y = 0U; y < dstH; ++y)
     {
-        uint32_t srcY = (uint32_t)(((uint64_t)y * (uint64_t)src->height) /
-                                   (uint64_t)dstH);
+        uint32_t srcY = (uint32_t)(((uint64_t)y * (uint64_t)src->height) / (uint64_t)dstH);
         const uint8_t *srcRow = src->pixels + (size_t)srcY * (size_t)src->stride;
         uint8_t *dstRow = dst + (size_t)y * (size_t)dstStride;
         uint32_t x;
@@ -33,8 +38,7 @@ static void Scale_SampleNearest(const Image *src, uint32_t dstW, uint32_t dstH,
 
         for (x = 0U; x < dstW; ++x)
         {
-            uint32_t srcX = (uint32_t)(((uint64_t)x * (uint64_t)src->width) /
-                                       (uint64_t)dstW);
+            uint32_t srcX = (uint32_t)(((uint64_t)x * (uint64_t)src->width) / (uint64_t)dstW);
             const uint8_t *sp;
             uint8_t *dp = dstRow + (size_t)x * 4U;
 
@@ -52,18 +56,15 @@ static void Scale_SampleNearest(const Image *src, uint32_t dstW, uint32_t dstH,
     }
 }
 
-static void Scale_SampleBox(const Image *src, uint32_t dstW, uint32_t dstH,
-                            uint8_t *dst)
+static void Scale_SampleBox(const Image *src, uint32_t dstW, uint32_t dstH, uint8_t *dst)
 {
     uint32_t y;
     uint32_t dstStride = dstW * 4U;
 
     for (y = 0U; y < dstH; ++y)
     {
-        uint32_t y0 =
-            (uint32_t)(((uint64_t)y * (uint64_t)src->height) / (uint64_t)dstH);
-        uint32_t y1 = (uint32_t)(((uint64_t)(y + 1U) * (uint64_t)src->height) /
-                                 (uint64_t)dstH);
+        uint32_t y0 = (uint32_t)(((uint64_t)y * (uint64_t)src->height) / (uint64_t)dstH);
+        uint32_t y1 = (uint32_t)(((uint64_t)(y + 1U) * (uint64_t)src->height) / (uint64_t)dstH);
         uint8_t *dstRow = dst + (size_t)y * (size_t)dstStride;
         uint32_t x;
 
@@ -79,11 +80,8 @@ static void Scale_SampleBox(const Image *src, uint32_t dstW, uint32_t dstH,
 
         for (x = 0U; x < dstW; ++x)
         {
-            uint32_t x0 =
-                (uint32_t)(((uint64_t)x * (uint64_t)src->width) / (uint64_t)dstW);
-            uint32_t x1 =
-                (uint32_t)(((uint64_t)(x + 1U) * (uint64_t)src->width) /
-                           (uint64_t)dstW);
+            uint32_t x0 = (uint32_t)(((uint64_t)x * (uint64_t)src->width) / (uint64_t)dstW);
+            uint32_t x1 = (uint32_t)(((uint64_t)(x + 1U) * (uint64_t)src->width) / (uint64_t)dstW);
             uint64_t sumR = 0;
             uint64_t sumG = 0;
             uint64_t sumB = 0;
@@ -104,8 +102,7 @@ static void Scale_SampleBox(const Image *src, uint32_t dstW, uint32_t dstH,
 
             for (sy = y0; sy < y1; ++sy)
             {
-                const uint8_t *srcRow =
-                    src->pixels + (size_t)sy * (size_t)src->stride;
+                const uint8_t *srcRow = src->pixels + (size_t)sy * (size_t)src->stride;
                 uint32_t sx;
 
                 for (sx = x0; sx < x1; ++sx)
@@ -141,15 +138,16 @@ static void Scale_SampleBox(const Image *src, uint32_t dstW, uint32_t dstH,
 
 #if defined(__GNUC__) || defined(__clang__)
 
-#    if defined(__x86_64__) || defined(__i386__)
+#if defined(__x86_64__) || defined(__i386__)
 
 /* Horizontal box sum over [x0, x1) on one row. Accumulates into 8x u32 lanes
  * holding two interleaved RGBA pixels (R G B A R G B A), then reduces. Per-row
  * u32 is safe: width <= TERMAGE_MAX_IMAGE_DIMENSION keeps channel sums in range.
  * Tail (width not a multiple of 8) is scalar. */
-__attribute__((target("avx2"))) static void
-Scale_AccRowAvx2(const uint8_t *row, uint32_t x0, uint32_t x1, uint64_t *sumR,
-                 uint64_t *sumG, uint64_t *sumB, uint64_t *sumA)
+__attribute__((target("avx2"))) static void Scale_AccRowAvx2(const uint8_t *row, uint32_t x0,
+                                                             uint32_t x1, uint64_t *sumR,
+                                                             uint64_t *sumG, uint64_t *sumB,
+                                                             uint64_t *sumA)
 {
     uint32_t sx = x0;
     uint32_t x1v = x0 + ((x1 - x0) & ~7U);
@@ -164,11 +162,9 @@ Scale_AccRowAvx2(const uint8_t *row, uint32_t x0, uint32_t x1, uint64_t *sumR,
         __m256i lo16 = _mm256_cvtepu8_epi16(lo8);
         __m256i hi16 = _mm256_cvtepu8_epi16(hi8);
         __m256i p01 = _mm256_cvtepu16_epi32(_mm256_castsi256_si128(lo16));
-        __m256i p23 =
-            _mm256_cvtepu16_epi32(_mm256_extracti128_si256(lo16, 1));
+        __m256i p23 = _mm256_cvtepu16_epi32(_mm256_extracti128_si256(lo16, 1));
         __m256i p45 = _mm256_cvtepu16_epi32(_mm256_castsi256_si128(hi16));
-        __m256i p67 =
-            _mm256_cvtepu16_epi32(_mm256_extracti128_si256(hi16, 1));
+        __m256i p67 = _mm256_cvtepu16_epi32(_mm256_extracti128_si256(hi16, 1));
 
         vacc = _mm256_add_epi32(vacc, p01);
         vacc = _mm256_add_epi32(vacc, p23);
@@ -201,18 +197,16 @@ Scale_AccRowAvx2(const uint8_t *row, uint32_t x0, uint32_t x1, uint64_t *sumR,
     }
 }
 
-__attribute__((target("avx2"))) static void
-Scale_SampleBoxAvx2(const Image *src, uint32_t dstW, uint32_t dstH, uint8_t *dst)
+__attribute__((target("avx2"))) static void Scale_SampleBoxAvx2(const Image *src, uint32_t dstW,
+                                                                uint32_t dstH, uint8_t *dst)
 {
     uint32_t y;
     uint32_t dstStride = dstW * 4U;
 
     for (y = 0U; y < dstH; ++y)
     {
-        uint32_t y0 =
-            (uint32_t)(((uint64_t)y * (uint64_t)src->height) / (uint64_t)dstH);
-        uint32_t y1 = (uint32_t)(((uint64_t)(y + 1U) * (uint64_t)src->height) /
-                                 (uint64_t)dstH);
+        uint32_t y0 = (uint32_t)(((uint64_t)y * (uint64_t)src->height) / (uint64_t)dstH);
+        uint32_t y1 = (uint32_t)(((uint64_t)(y + 1U) * (uint64_t)src->height) / (uint64_t)dstH);
         uint8_t *dstRow = dst + (size_t)y * (size_t)dstStride;
         uint32_t x;
 
@@ -228,11 +222,8 @@ Scale_SampleBoxAvx2(const Image *src, uint32_t dstW, uint32_t dstH, uint8_t *dst
 
         for (x = 0U; x < dstW; ++x)
         {
-            uint32_t x0 =
-                (uint32_t)(((uint64_t)x * (uint64_t)src->width) / (uint64_t)dstW);
-            uint32_t x1 =
-                (uint32_t)(((uint64_t)(x + 1U) * (uint64_t)src->width) /
-                           (uint64_t)dstW);
+            uint32_t x0 = (uint32_t)(((uint64_t)x * (uint64_t)src->width) / (uint64_t)dstW);
+            uint32_t x1 = (uint32_t)(((uint64_t)(x + 1U) * (uint64_t)src->width) / (uint64_t)dstW);
             uint64_t sumR = 0;
             uint64_t sumG = 0;
             uint64_t sumB = 0;
@@ -255,8 +246,7 @@ Scale_SampleBoxAvx2(const Image *src, uint32_t dstW, uint32_t dstH, uint8_t *dst
 
             for (sy = y0; sy < y1; ++sy)
             {
-                const uint8_t *srcRow =
-                    src->pixels + (size_t)sy * (size_t)src->stride;
+                const uint8_t *srcRow = src->pixels + (size_t)sy * (size_t)src->stride;
 
                 Scale_AccRowAvx2(srcRow, x0, x1, &sumR, &sumG, &sumB, &sumA);
             }
@@ -279,15 +269,14 @@ Scale_SampleBoxAvx2(const Image *src, uint32_t dstW, uint32_t dstH, uint8_t *dst
     }
 }
 
-#    endif /* x86 */
+#endif /* x86 */
 
-#    if defined(__aarch64__) || defined(__ARM_NEON)
+#if defined(__aarch64__) || defined(__ARM_NEON)
 
 /* Horizontal box sum over [x0, x1): 4 pixels/iter via u8→u16→u32 widen into
  * RGBA uint32x4_t lanes. Tail is scalar. */
-static void Scale_AccRowNeon(const uint8_t *row, uint32_t x0, uint32_t x1,
-                             uint64_t *sumR, uint64_t *sumG, uint64_t *sumB,
-                             uint64_t *sumA)
+static void Scale_AccRowNeon(const uint8_t *row, uint32_t x0, uint32_t x1, uint64_t *sumR,
+                             uint64_t *sumG, uint64_t *sumB, uint64_t *sumA)
 {
     uint32_t sx = x0;
     uint32_t x1v = x0 + ((x1 - x0) & ~3U);
@@ -326,18 +315,15 @@ static void Scale_AccRowNeon(const uint8_t *row, uint32_t x0, uint32_t x1,
     }
 }
 
-static void Scale_SampleBoxNeon(const Image *src, uint32_t dstW, uint32_t dstH,
-                                uint8_t *dst)
+static void Scale_SampleBoxNeon(const Image *src, uint32_t dstW, uint32_t dstH, uint8_t *dst)
 {
     uint32_t y;
     uint32_t dstStride = dstW * 4U;
 
     for (y = 0U; y < dstH; ++y)
     {
-        uint32_t y0 =
-            (uint32_t)(((uint64_t)y * (uint64_t)src->height) / (uint64_t)dstH);
-        uint32_t y1 = (uint32_t)(((uint64_t)(y + 1U) * (uint64_t)src->height) /
-                                 (uint64_t)dstH);
+        uint32_t y0 = (uint32_t)(((uint64_t)y * (uint64_t)src->height) / (uint64_t)dstH);
+        uint32_t y1 = (uint32_t)(((uint64_t)(y + 1U) * (uint64_t)src->height) / (uint64_t)dstH);
         uint8_t *dstRow = dst + (size_t)y * (size_t)dstStride;
         uint32_t x;
 
@@ -353,11 +339,8 @@ static void Scale_SampleBoxNeon(const Image *src, uint32_t dstW, uint32_t dstH,
 
         for (x = 0U; x < dstW; ++x)
         {
-            uint32_t x0 =
-                (uint32_t)(((uint64_t)x * (uint64_t)src->width) / (uint64_t)dstW);
-            uint32_t x1 =
-                (uint32_t)(((uint64_t)(x + 1U) * (uint64_t)src->width) /
-                           (uint64_t)dstW);
+            uint32_t x0 = (uint32_t)(((uint64_t)x * (uint64_t)src->width) / (uint64_t)dstW);
+            uint32_t x1 = (uint32_t)(((uint64_t)(x + 1U) * (uint64_t)src->width) / (uint64_t)dstW);
             uint64_t sumR = 0;
             uint64_t sumG = 0;
             uint64_t sumB = 0;
@@ -380,8 +363,7 @@ static void Scale_SampleBoxNeon(const Image *src, uint32_t dstW, uint32_t dstH,
 
             for (sy = y0; sy < y1; ++sy)
             {
-                const uint8_t *srcRow =
-                    src->pixels + (size_t)sy * (size_t)src->stride;
+                const uint8_t *srcRow = src->pixels + (size_t)sy * (size_t)src->stride;
 
                 Scale_AccRowNeon(srcRow, x0, x1, &sumR, &sumG, &sumB, &sumA);
             }
@@ -404,13 +386,18 @@ static void Scale_SampleBoxNeon(const Image *src, uint32_t dstW, uint32_t dstH,
     }
 }
 
-#    endif /* ARM NEON */
+#endif /* ARM NEON */
 
 #endif /* GNUC || clang */
 
-termage_status Scale_BoxToBuffer(const Image *src, uint32_t width,
-                                 uint32_t height, uint8_t *outPixels,
-                                 size_t outCapacity)
+#ifdef TERMAGE_BENCH_INSTRUMENT
+#define TERMAGE_SCALE_BOX_BUFFER_IMPL static termage_status Scale_BoxToBufferImpl
+#else
+#define TERMAGE_SCALE_BOX_BUFFER_IMPL termage_status Scale_BoxToBuffer
+#endif
+
+TERMAGE_SCALE_BOX_BUFFER_IMPL(const Image *src, uint32_t width, uint32_t height, uint8_t *outPixels,
+                              size_t outCapacity)
 {
     termage_status status;
     uint32_t stride;
@@ -427,8 +414,7 @@ termage_status Scale_BoxToBuffer(const Image *src, uint32_t width,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        height > TERMAGE_MAX_IMAGE_DIMENSION)
+    if (width > TERMAGE_MAX_IMAGE_DIMENSION || height > TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -466,7 +452,7 @@ termage_status Scale_BoxToBuffer(const Image *src, uint32_t width,
     else
     {
 #if defined(__GNUC__) || defined(__clang__)
-#    if defined(__x86_64__) || defined(__i386__)
+#if defined(__x86_64__) || defined(__i386__)
         if (__builtin_cpu_supports("avx2"))
         {
             Scale_SampleBoxAvx2(src, width, height, outPixels);
@@ -475,11 +461,11 @@ termage_status Scale_BoxToBuffer(const Image *src, uint32_t width,
         {
             Scale_SampleBox(src, width, height, outPixels);
         }
-#    elif defined(__aarch64__) || defined(__ARM_NEON)
+#elif defined(__aarch64__) || defined(__ARM_NEON)
         Scale_SampleBoxNeon(src, width, height, outPixels);
-#    else
+#else
         Scale_SampleBox(src, width, height, outPixels);
-#    endif
+#endif
 #else
         Scale_SampleBox(src, width, height, outPixels);
 #endif
@@ -488,8 +474,26 @@ termage_status Scale_BoxToBuffer(const Image *src, uint32_t width,
     return TERMAGE_STATUS_OK;
 }
 
-termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height,
-                           Image **out)
+#ifdef TERMAGE_BENCH_INSTRUMENT
+termage_status Scale_BoxToBuffer(const Image *src, uint32_t width, uint32_t height,
+                                 uint8_t *outPixels, size_t outCapacity)
+{
+    struct timespec start;
+    struct timespec end;
+    termage_status status;
+
+    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
+    status = Scale_BoxToBufferImpl(src, width, height, outPixels, outCapacity);
+    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
+    BenchTiming_RecordScaleComposite(((double)(end.tv_sec - start.tv_sec) * 1000.0)
+                                     + ((double)(end.tv_nsec - start.tv_nsec) / 1000000.0));
+    return status;
+}
+#endif
+
+#undef TERMAGE_SCALE_BOX_BUFFER_IMPL
+
+termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height, Image **out)
 {
     termage_status status;
     uint8_t *pixels;
@@ -512,8 +516,7 @@ termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        height > TERMAGE_MAX_IMAGE_DIMENSION)
+    if (width > TERMAGE_MAX_IMAGE_DIMENSION || height > TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -565,7 +568,13 @@ termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height,
     return TERMAGE_STATUS_OK;
 }
 
-void Composite_OverBg(Image *image, uint32_t bgRgba)
+#ifdef TERMAGE_BENCH_INSTRUMENT
+#define TERMAGE_COMPOSITE_IMPL static void Composite_OverBgImpl
+#else
+#define TERMAGE_COMPOSITE_IMPL void Composite_OverBg
+#endif
+
+TERMAGE_COMPOSITE_IMPL(Image *image, uint32_t bgRgba)
 {
     uint8_t bgR;
     uint8_t bgG;
@@ -613,15 +622,28 @@ void Composite_OverBg(Image *image, uint32_t bgRgba)
             }
 
             /* out = (src * a + bg * (255 - a) + 127) / 255 */
-            px[0] = (uint8_t)(((uint32_t)px[0] * a + (uint32_t)bgR * inv + 127U) /
-                              255U);
-            px[1] = (uint8_t)(((uint32_t)px[1] * a + (uint32_t)bgG * inv + 127U) /
-                              255U);
-            px[2] = (uint8_t)(((uint32_t)px[2] * a + (uint32_t)bgB * inv + 127U) /
-                              255U);
+            px[0] = (uint8_t)(((uint32_t)px[0] * a + (uint32_t)bgR * inv + 127U) / 255U);
+            px[1] = (uint8_t)(((uint32_t)px[1] * a + (uint32_t)bgG * inv + 127U) / 255U);
+            px[2] = (uint8_t)(((uint32_t)px[2] * a + (uint32_t)bgB * inv + 127U) / 255U);
             px[3] = 255;
         }
     }
 
     image->isOpaque = true;
 }
+
+#ifdef TERMAGE_BENCH_INSTRUMENT
+void Composite_OverBg(Image *image, uint32_t bgRgba)
+{
+    struct timespec start;
+    struct timespec end;
+
+    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
+    Composite_OverBgImpl(image, bgRgba);
+    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
+    BenchTiming_RecordScaleComposite(((double)(end.tv_sec - start.tv_sec) * 1000.0)
+                                     + ((double)(end.tv_nsec - start.tv_nsec) / 1000000.0));
+}
+#endif
+
+#undef TERMAGE_COMPOSITE_IMPL

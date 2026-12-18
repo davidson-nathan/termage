@@ -17,7 +17,7 @@
  *
  * Build via CMake target bench_detect, or:
  *   cc -std=c17 -Iinclude -Isrc -Isrc/core -Isrc/detect \
- *      tools/bench-detect.c build/libtermage.a -lm -o bench-detect
+ *      benchmarks/bench-detect.c build/libtermage.a -lm -o bench-detect
  */
 
 #include "core/core.h"

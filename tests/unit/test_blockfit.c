@@ -88,6 +88,7 @@ static int TestCandidates(void)
     const BlockfitGlyph *minimal;
     const BlockfitGlyph *standard;
     const BlockfitGlyph *full;
+    const BlockfitGlyph *repeated;
     size_t minimalCount = Blockfit_GetCandidates(TERMAGE_BLOCKFIT_GLYPHS_MINIMAL, &minimal);
     size_t standardCount = Blockfit_GetCandidates(TERMAGE_BLOCKFIT_GLYPHS_STANDARD, &standard);
     size_t fullCount = Blockfit_GetCandidates(TERMAGE_BLOCKFIT_GLYPHS_FULL, &full);
@@ -96,6 +97,8 @@ static int TestCandidates(void)
     CHECK(minimalCount == 12U);
     CHECK(standardCount == 25U);
     CHECK(fullCount == 28U);
+    CHECK(Blockfit_GetCandidates(TERMAGE_BLOCKFIT_GLYPHS_MINIMAL, &repeated) == minimalCount);
+    CHECK(repeated == minimal);
     CHECK(Backend_Get(TERMAGE_PROTOCOL_BLOCKFIT) == Blockfit_GetVTable());
     for (index = 0U; index < fullCount; ++index)
     {
@@ -320,6 +323,144 @@ static int TestSessionStableFrame(void)
     CHECK(termage_animation_tick(animation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(context->blockfitFrame.count == 0U);
     CHECK(capture.count == 0U);
+    CHECK(context->blockfitFittedCells == 0U);
+    CHECK(context->blockfitReusedCells == 1U);
+    CHECK(context->blockfitSkippedProtectedCells == 0U);
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(animation);
+    termage_context_destroy(publicContext);
+    return 0;
+}
+
+static int TestSessionProtectedCellsAreNotFitted(void)
+{
+    uint8_t pixels[8U] = {20U, 30U, 40U, 255U, 60U, 70U, 80U, 255U};
+    termage_config config;
+    termage_context *publicContext = NULL;
+    termage_animation *animation = NULL;
+    termage_placement placement;
+    Capture capture = {{0U}, 0U};
+    Context *context;
+    uint64_t nextDue = 0U;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = TERMAGE_PROTOCOL_BLOCKFIT;
+    config.color_depth_hint = 24;
+    config.blockfit_grid = 2U;
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    context = (Context *)publicContext;
+    context->metrics.cell_width_px = 1U;
+    context->metrics.cell_height_px = 2U;
+    context->metricsExact = true;
+    context->occlusions.inlineRects[0] = (termage_rect){0U, 0U, 2U, 1U};
+    context->occlusions.count = 1U;
+    CHECK(termage_animation_create(publicContext, &animation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 2U, 1U, 8U, 10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 2U, 1U, 8U, 10U) == TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 2U;
+    placement.rows = 1U;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(context->blockfitFittedCells == 0U);
+    CHECK(context->blockfitSkippedProtectedCells == 2U);
+    CHECK(context->blockfitReusedCells == 0U);
+    context->occlusions.inlineRects[0] = (termage_rect){0U, 0U, 1U, 1U};
+    CHECK(termage_animation_tick(animation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(context->blockfitFittedCells == 1U);
+    CHECK(context->blockfitSkippedProtectedCells == 1U);
+    CHECK(context->blockfitReusedCells == 0U);
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(animation);
+    termage_context_destroy(publicContext);
+    return 0;
+}
+
+static int TestDitherDisablesSampleReuse(void)
+{
+    uint8_t pixels[4U] = {20U, 30U, 40U, 255U};
+    termage_config config;
+    termage_context *publicContext = NULL;
+    termage_animation *animation = NULL;
+    termage_placement placement;
+    Capture capture = {{0U}, 0U};
+    Context *context;
+    uint64_t nextDue = 0U;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = TERMAGE_PROTOCOL_BLOCKFIT;
+    config.color_depth_hint = 24;
+    config.cell_dither = TERMAGE_CELL_DITHER_FS;
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    context = (Context *)publicContext;
+    context->metrics.cell_width_px = 1U;
+    context->metrics.cell_height_px = 2U;
+    context->metricsExact = true;
+    CHECK(termage_animation_create(publicContext, &animation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 1U, 1U, 4U, 10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 1U, 1U, 4U, 10U) == TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 1U;
+    placement.rows = 1U;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    capture.count = 0U;
+    CHECK(termage_animation_tick(animation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(context->blockfitFittedCells == 1U);
+    CHECK(context->blockfitReusedCells == 0U);
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(animation);
+    termage_context_destroy(publicContext);
+    return 0;
+}
+
+static int TestSessionReusesOnlyUnchangedSamples(void)
+{
+    uint8_t firstFrame[8U] = {20U, 30U, 40U, 255U, 60U, 70U, 80U, 255U};
+    uint8_t secondFrame[8U] = {20U, 30U, 40U, 255U, 90U, 100U, 110U, 255U};
+    termage_config config;
+    termage_context *publicContext = NULL;
+    termage_animation *animation = NULL;
+    termage_placement placement;
+    Capture capture = {{0U}, 0U};
+    Context *context;
+    uint64_t nextDue = 0U;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = TERMAGE_PROTOCOL_BLOCKFIT;
+    config.color_depth_hint = 24;
+    config.blockfit_grid = 2U;
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    context = (Context *)publicContext;
+    context->metrics.cell_width_px = 1U;
+    context->metrics.cell_height_px = 2U;
+    context->metricsExact = true;
+    CHECK(termage_animation_create(publicContext, &animation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, firstFrame, 2U, 1U, 8U, 10U)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, secondFrame, 2U, 1U, 8U, 10U)
+          == TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 2U;
+    placement.rows = 1U;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(animation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(context->blockfitFittedCells == 1U);
+    CHECK(context->blockfitReusedCells == 1U);
+    CHECK(context->blockfitSkippedProtectedCells == 0U);
     CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
     termage_animation_destroy(animation);
     termage_context_destroy(publicContext);
@@ -532,6 +673,9 @@ int main(void)
     CHECK(TestGlyphClassFixture() == 0);
     CHECK(TestGridTwoMatchesHalfblockAndLimits() == 0);
     CHECK(TestSessionStableFrame() == 0);
+    CHECK(TestSessionProtectedCellsAreNotFitted() == 0);
+    CHECK(TestDitherDisablesSampleReuse() == 0);
+    CHECK(TestSessionReusesOnlyUnchangedSamples() == 0);
     CHECK(TestOneShotPreservesPreparedSession() == 0);
     CHECK(TestGifWebpFixtures() == 0);
     return 0;

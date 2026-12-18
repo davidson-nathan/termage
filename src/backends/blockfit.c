@@ -6,207 +6,83 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum
-{
-    GlyphSpace,
-    GlyphFull,
-    GlyphUpper,
-    GlyphLower,
-    GlyphLeft,
-    GlyphRight,
-    GlyphUpperLeft,
-    GlyphUpperRight,
-    GlyphLowerLeft,
-    GlyphLowerRight,
-    GlyphDiagonalA,
-    GlyphDiagonalB,
-    GlyphLower1,
-    GlyphLower2,
-    GlyphLower3,
-    GlyphLower4,
-    GlyphLower5,
-    GlyphLower6,
-    GlyphLower7,
-    GlyphLeft1,
-    GlyphLeft2,
-    GlyphLeft3,
-    GlyphLeft5,
-    GlyphLeft6,
-    GlyphLeft7,
-    GlyphShadeLight,
-    GlyphShadeMedium,
-    GlyphShadeDark
-};
+#define BLOCKFIT_GLYPH(cp, bits, count) {cp, bits, count}
+#define BLOCKFIT_LEFT(width) (UINT64_C(0x0101010101010101) * ((UINT64_C(1) << (width)) - 1U))
+#define BLOCKFIT_LOWER(width) (UINT64_MAX << ((8U - (width)) * 8U))
+#define BLOCKFIT_UL UINT64_C(0x000000000F0F0F0F)
+#define BLOCKFIT_UR UINT64_C(0x00000000F0F0F0F0)
+#define BLOCKFIT_LL UINT64_C(0x0F0F0F0F00000000)
+#define BLOCKFIT_LR UINT64_C(0xF0F0F0F000000000)
+#define BLOCKFIT_DIAG_A (BLOCKFIT_UL | BLOCKFIT_LR)
+#define BLOCKFIT_DIAG_B (BLOCKFIT_UR | BLOCKFIT_LL)
+#define BLOCKFIT_CANDIDATES(...)                                                                   \
+    BLOCKFIT_GLYPH(0x20U, 0U, 0U), BLOCKFIT_GLYPH(0x2588U, UINT64_MAX, 64U),                       \
+        BLOCKFIT_GLYPH(0x2580U, UINT64_C(0x00000000FFFFFFFF), 32U),                                \
+        BLOCKFIT_GLYPH(0x2584U, UINT64_C(0xFFFFFFFF00000000), 32U),                                \
+        BLOCKFIT_GLYPH(0x258CU, UINT64_C(0x0F0F0F0F0F0F0F0F), 32U),                                \
+        BLOCKFIT_GLYPH(0x2590U, UINT64_C(0xF0F0F0F0F0F0F0F0), 32U),                                \
+        BLOCKFIT_GLYPH(0x2598U, BLOCKFIT_UL, 16U), BLOCKFIT_GLYPH(0x259DU, BLOCKFIT_UR, 16U),      \
+        BLOCKFIT_GLYPH(0x2596U, BLOCKFIT_LL, 16U), BLOCKFIT_GLYPH(0x2597U, BLOCKFIT_LR, 16U),      \
+        BLOCKFIT_GLYPH(0x259AU, BLOCKFIT_DIAG_A, 32U),                                             \
+        BLOCKFIT_GLYPH(0x259EU, BLOCKFIT_DIAG_B, 32U), __VA_ARGS__
 
-static const uint8_t s_minimal[] = {GlyphSpace,      GlyphFull,       GlyphUpper,
-                                    GlyphLower,      GlyphLeft,       GlyphRight,
-                                    GlyphUpperLeft,  GlyphUpperRight, GlyphLowerLeft,
-                                    GlyphLowerRight, GlyphDiagonalA,  GlyphDiagonalB};
-static const uint8_t s_standard[] = {
-    GlyphSpace,     GlyphFull,      GlyphUpper,      GlyphLower,     GlyphLeft,
-    GlyphRight,     GlyphUpperLeft, GlyphUpperRight, GlyphLowerLeft, GlyphLowerRight,
-    GlyphDiagonalA, GlyphDiagonalB, GlyphLower1,     GlyphLower2,    GlyphLower3,
-    GlyphLower4,    GlyphLower5,    GlyphLower6,     GlyphLower7,    GlyphLeft1,
-    GlyphLeft2,     GlyphLeft3,     GlyphLeft5,      GlyphLeft6,     GlyphLeft7};
-static const uint8_t s_full[] = {GlyphSpace,     GlyphFull,       GlyphUpper,       GlyphLower,
-                                 GlyphLeft,      GlyphRight,      GlyphUpperLeft,   GlyphUpperRight,
-                                 GlyphLowerLeft, GlyphLowerRight, GlyphDiagonalA,   GlyphDiagonalB,
-                                 GlyphLower1,    GlyphLower2,     GlyphLower3,      GlyphLower4,
-                                 GlyphLower5,    GlyphLower6,     GlyphLower7,      GlyphLeft1,
-                                 GlyphLeft2,     GlyphLeft3,      GlyphLeft5,       GlyphLeft6,
-                                 GlyphLeft7,     GlyphShadeLight, GlyphShadeMedium, GlyphShadeDark};
-
-static uint64_t Blockfit_RectMask(uint32_t x0, uint32_t y0, uint32_t width, uint32_t height)
-{
-    uint64_t mask = 0U;
-    uint32_t y;
-
-    for (y = y0; y < y0 + height; ++y)
-    {
-        uint32_t x;
-        for (x = x0; x < x0 + width; ++x)
-        {
-            mask |= UINT64_C(1) << (y * 8U + x);
-        }
-    }
-    return mask;
-}
-
-static BlockfitGlyph Blockfit_Glyph(uint8_t id)
-{
-    BlockfitGlyph glyph = {0U, 0U, 0U};
-    uint32_t width;
-    uint32_t index;
-
-    switch (id)
-    {
-    case GlyphFull:
-        glyph.codepoint = 0x2588U;
-        glyph.mask = UINT64_MAX;
-        break;
-    case GlyphUpper:
-        glyph.codepoint = 0x2580U;
-        glyph.mask = Blockfit_RectMask(0, 0, 8, 4);
-        break;
-    case GlyphLower:
-        glyph.codepoint = 0x2584U;
-        glyph.mask = Blockfit_RectMask(0, 4, 8, 4);
-        break;
-    case GlyphLeft:
-        glyph.codepoint = 0x258CU;
-        glyph.mask = Blockfit_RectMask(0, 0, 4, 8);
-        break;
-    case GlyphRight:
-        glyph.codepoint = 0x2590U;
-        glyph.mask = Blockfit_RectMask(4, 0, 4, 8);
-        break;
-    case GlyphUpperLeft:
-        glyph.codepoint = 0x2598U;
-        glyph.mask = Blockfit_RectMask(0, 0, 4, 4);
-        break;
-    case GlyphUpperRight:
-        glyph.codepoint = 0x259DU;
-        glyph.mask = Blockfit_RectMask(4, 0, 4, 4);
-        break;
-    case GlyphLowerLeft:
-        glyph.codepoint = 0x2596U;
-        glyph.mask = Blockfit_RectMask(0, 4, 4, 4);
-        break;
-    case GlyphLowerRight:
-        glyph.codepoint = 0x2597U;
-        glyph.mask = Blockfit_RectMask(4, 4, 4, 4);
-        break;
-    case GlyphDiagonalA:
-    case GlyphDiagonalB:
-        glyph.codepoint = id == GlyphDiagonalA ? 0x259AU : 0x259EU;
-        glyph.mask = id == GlyphDiagonalA
-                         ? Blockfit_RectMask(0U, 0U, 4U, 4U) | Blockfit_RectMask(4U, 4U, 4U, 4U)
-                         : Blockfit_RectMask(4U, 0U, 4U, 4U) | Blockfit_RectMask(0U, 4U, 4U, 4U);
-        break;
-    case GlyphLower1:
-    case GlyphLower2:
-    case GlyphLower3:
-    case GlyphLower4:
-    case GlyphLower5:
-    case GlyphLower6:
-    case GlyphLower7:
-        width = (uint32_t)(id - GlyphLower1) + 1U;
-        if (id >= GlyphLower5)
-            width = (uint32_t)(id - GlyphLower5) + 5U;
-        glyph.codepoint = 0x2580U + width;
-        glyph.mask = Blockfit_RectMask(0U, 8U - width, 8U, width);
-        break;
-    case GlyphLeft1:
-    case GlyphLeft2:
-    case GlyphLeft3:
-    case GlyphLeft5:
-    case GlyphLeft6:
-    case GlyphLeft7:
-        width = (uint32_t)(id - GlyphLeft1) + 1U;
-        if (id >= GlyphLeft5)
-            width = (uint32_t)(id - GlyphLeft5) + 5U;
-        glyph.codepoint = 0x2588U + (8U - width);
-        glyph.mask = Blockfit_RectMask(0U, 0U, width, 8U);
-        break;
-    case GlyphShadeLight:
-    case GlyphShadeMedium:
-    case GlyphShadeDark:
-        glyph.codepoint = 0x2591U + (uint32_t)(id - GlyphShadeLight);
-        for (index = 0U; index < 64U; ++index)
-        {
-            if ((index % 4U) < (uint32_t)(id - GlyphShadeLight + 1U))
-                glyph.mask |= UINT64_C(1) << index;
-        }
-        break;
-    case GlyphSpace:
-    default:
-        glyph.codepoint = 0x20U;
-        break;
-    }
-
-    {
-        uint64_t bits = glyph.mask;
-        while (bits != 0U)
-        {
-            glyph.coverage = (uint8_t)(glyph.coverage + (uint8_t)(bits & 1U));
-            bits >>= 1U;
-        }
-    }
-    return glyph;
-}
+static const BlockfitGlyph s_minimalCandidates[] = {BLOCKFIT_CANDIDATES()};
+static const BlockfitGlyph s_standardCandidates[] = {BLOCKFIT_CANDIDATES(
+    BLOCKFIT_GLYPH(0x2581U, BLOCKFIT_LOWER(1U), 8U),
+    BLOCKFIT_GLYPH(0x2582U, BLOCKFIT_LOWER(2U), 16U),
+    BLOCKFIT_GLYPH(0x2583U, BLOCKFIT_LOWER(3U), 24U),
+    BLOCKFIT_GLYPH(0x2584U, BLOCKFIT_LOWER(4U), 32U),
+    BLOCKFIT_GLYPH(0x2585U, BLOCKFIT_LOWER(5U), 40U),
+    BLOCKFIT_GLYPH(0x2586U, BLOCKFIT_LOWER(6U), 48U),
+    BLOCKFIT_GLYPH(0x2587U, BLOCKFIT_LOWER(7U), 56U),
+    BLOCKFIT_GLYPH(0x258FU, BLOCKFIT_LEFT(1U), 8U), BLOCKFIT_GLYPH(0x258EU, BLOCKFIT_LEFT(2U), 16U),
+    BLOCKFIT_GLYPH(0x258DU, BLOCKFIT_LEFT(3U), 24U),
+    BLOCKFIT_GLYPH(0x258BU, BLOCKFIT_LEFT(5U), 40U),
+    BLOCKFIT_GLYPH(0x258AU, BLOCKFIT_LEFT(6U), 48U),
+    BLOCKFIT_GLYPH(0x2589U, BLOCKFIT_LEFT(7U), 56U))};
+static const BlockfitGlyph s_fullCandidates[] = {BLOCKFIT_CANDIDATES(
+    BLOCKFIT_GLYPH(0x2581U, BLOCKFIT_LOWER(1U), 8U),
+    BLOCKFIT_GLYPH(0x2582U, BLOCKFIT_LOWER(2U), 16U),
+    BLOCKFIT_GLYPH(0x2583U, BLOCKFIT_LOWER(3U), 24U),
+    BLOCKFIT_GLYPH(0x2584U, BLOCKFIT_LOWER(4U), 32U),
+    BLOCKFIT_GLYPH(0x2585U, BLOCKFIT_LOWER(5U), 40U),
+    BLOCKFIT_GLYPH(0x2586U, BLOCKFIT_LOWER(6U), 48U),
+    BLOCKFIT_GLYPH(0x2587U, BLOCKFIT_LOWER(7U), 56U),
+    BLOCKFIT_GLYPH(0x258FU, BLOCKFIT_LEFT(1U), 8U), BLOCKFIT_GLYPH(0x258EU, BLOCKFIT_LEFT(2U), 16U),
+    BLOCKFIT_GLYPH(0x258DU, BLOCKFIT_LEFT(3U), 24U),
+    BLOCKFIT_GLYPH(0x258BU, BLOCKFIT_LEFT(5U), 40U),
+    BLOCKFIT_GLYPH(0x258AU, BLOCKFIT_LEFT(6U), 48U),
+    BLOCKFIT_GLYPH(0x2589U, BLOCKFIT_LEFT(7U), 56U),
+    BLOCKFIT_GLYPH(0x2591U, UINT64_C(0x1111111111111111), 16U),
+    BLOCKFIT_GLYPH(0x2592U, UINT64_C(0x3333333333333333), 32U),
+    BLOCKFIT_GLYPH(0x2593U, UINT64_C(0x7777777777777777), 48U))};
+#undef BLOCKFIT_CANDIDATES
+#undef BLOCKFIT_DIAG_B
+#undef BLOCKFIT_DIAG_A
+#undef BLOCKFIT_LR
+#undef BLOCKFIT_LL
+#undef BLOCKFIT_UR
+#undef BLOCKFIT_UL
+#undef BLOCKFIT_LOWER
+#undef BLOCKFIT_LEFT
+#undef BLOCKFIT_GLYPH
 
 size_t Blockfit_GetCandidates(termage_blockfit_glyphs set, const BlockfitGlyph **out)
 {
-    static _Thread_local BlockfitGlyph glyphs[3][28];
-    const uint8_t *ids;
-    size_t setIndex;
-    size_t count;
-    size_t index;
-
     if (out == NULL)
         return 0U;
     if (set == TERMAGE_BLOCKFIT_GLYPHS_MINIMAL)
     {
-        count = sizeof s_minimal;
-        ids = s_minimal;
-        setIndex = 0U;
+        *out = s_minimalCandidates;
+        return sizeof s_minimalCandidates / sizeof s_minimalCandidates[0];
     }
-    else if (set == TERMAGE_BLOCKFIT_GLYPHS_STANDARD)
+    if (set == TERMAGE_BLOCKFIT_GLYPHS_STANDARD)
     {
-        count = sizeof s_standard;
-        ids = s_standard;
-        setIndex = 1U;
+        *out = s_standardCandidates;
+        return sizeof s_standardCandidates / sizeof s_standardCandidates[0];
     }
-    else
-    {
-        count = sizeof s_full;
-        ids = s_full;
-        setIndex = 2U;
-    }
-    for (index = 0U; index < count; ++index)
-        glyphs[setIndex][index] = Blockfit_Glyph(ids[index]);
-    *out = glyphs[setIndex];
-    return count;
+    *out = s_fullCandidates;
+    return sizeof s_fullCandidates / sizeof s_fullCandidates[0];
 }
 
 static bool Blockfit_AppendUtf8(Buffer *buffer, uint32_t codepoint)
@@ -234,15 +110,34 @@ static uint32_t Blockfit_Pack(const uint8_t rgb[3], uint8_t glyph)
 }
 
 static void Blockfit_FitCell(const Image *sample, uint32_t x0, uint32_t y0, uint32_t grid,
-                             termage_blockfit_glyphs set, termage_cell *out)
+                             const BlockfitGlyph *candidates, size_t candidateCount,
+                             const uint8_t sampleBits[64], termage_cell *out)
 {
-    const BlockfitGlyph *candidates;
-    size_t candidateCount = Blockfit_GetCandidates(set, &candidates);
     uint64_t bestError = UINT64_MAX;
     size_t candidateIndex;
     uint8_t bestFg[3] = {0U, 0U, 0U};
     uint8_t bestBg[3] = {0U, 0U, 0U};
     uint8_t bestGlyph = 0U;
+    uint8_t red[64];
+    uint8_t green[64];
+    uint8_t blue[64];
+    uint32_t sampleCount = grid * grid;
+    uint32_t pixelIndex = 0U;
+    uint32_t y;
+
+    for (y = 0U; y < grid; ++y)
+    {
+        uint32_t x;
+        for (x = 0U; x < grid; ++x)
+        {
+            const uint8_t *pixel =
+                sample->pixels + (size_t)(y0 + y) * sample->stride + (size_t)(x0 + x) * 4U;
+            red[pixelIndex] = pixel[0];
+            green[pixelIndex] = pixel[1];
+            blue[pixelIndex] = pixel[2];
+            pixelIndex += 1U;
+        }
+    }
 
     for (candidateIndex = 0U; candidateIndex < candidateCount; ++candidateIndex)
     {
@@ -250,23 +145,14 @@ static void Blockfit_FitCell(const Image *sample, uint32_t x0, uint32_t y0, uint
         uint32_t counts[2] = {0U, 0U};
         uint8_t colors[2][3];
         uint64_t error = 0U;
-        uint32_t y;
-        for (y = 0U; y < grid; ++y)
+        for (pixelIndex = 0U; pixelIndex < sampleCount; ++pixelIndex)
         {
-            uint32_t x;
-            for (x = 0U; x < grid; ++x)
-            {
-                uint32_t mx = ((2U * x + 1U) * 4U) / grid;
-                uint32_t my = ((2U * y + 1U) * 4U) / grid;
-                uint32_t bit = my * 8U + mx;
-                unsigned setIndex = (candidates[candidateIndex].mask & (UINT64_C(1) << bit)) != 0U;
-                const uint8_t *pixel =
-                    sample->pixels + (size_t)(y0 + y) * sample->stride + (size_t)(x0 + x) * 4U;
-                uint32_t channel;
-                for (channel = 0U; channel < 3U; ++channel)
-                    sums[setIndex][channel] += pixel[channel];
-                counts[setIndex]++;
-            }
+            unsigned setIndex =
+                (candidates[candidateIndex].mask & (UINT64_C(1) << sampleBits[pixelIndex])) != 0U;
+            sums[setIndex][0] += red[pixelIndex];
+            sums[setIndex][1] += green[pixelIndex];
+            sums[setIndex][2] += blue[pixelIndex];
+            counts[setIndex]++;
         }
         for (unsigned group = 0U; group < 2U; ++group)
         {
@@ -277,25 +163,17 @@ static void Blockfit_FitCell(const Image *sample, uint32_t x0, uint32_t y0, uint
                         ? 0U
                         : (uint8_t)((sums[group][channel] + counts[group] / 2U) / counts[group]);
         }
-        for (y = 0U; y < grid; ++y)
+        for (pixelIndex = 0U; pixelIndex < sampleCount; ++pixelIndex)
         {
-            uint32_t x;
-            for (x = 0U; x < grid; ++x)
-            {
-                uint32_t mx = ((2U * x + 1U) * 4U) / grid;
-                uint32_t my = ((2U * y + 1U) * 4U) / grid;
-                uint32_t bit = my * 8U + mx;
-                unsigned group = (candidates[candidateIndex].mask & (UINT64_C(1) << bit)) != 0U;
-                const uint8_t *pixel =
-                    sample->pixels + (size_t)(y0 + y) * sample->stride + (size_t)(x0 + x) * 4U;
-                static const uint32_t weights[3] = {299U, 587U, 114U};
-                uint32_t channel;
-                for (channel = 0U; channel < 3U; ++channel)
-                {
-                    int32_t delta = (int32_t)pixel[channel] - colors[group][channel];
-                    error += (uint64_t)weights[channel] * (uint32_t)(delta * delta);
-                }
-            }
+            unsigned group =
+                (candidates[candidateIndex].mask & (UINT64_C(1) << sampleBits[pixelIndex])) != 0U;
+            static const uint32_t weights[3] = {299U, 587U, 114U};
+            int32_t delta = (int32_t)red[pixelIndex] - colors[group][0];
+            error += (uint64_t)weights[0] * (uint32_t)(delta * delta);
+            delta = (int32_t)green[pixelIndex] - colors[group][1];
+            error += (uint64_t)weights[1] * (uint32_t)(delta * delta);
+            delta = (int32_t)blue[pixelIndex] - colors[group][2];
+            error += (uint64_t)weights[2] * (uint32_t)(delta * delta);
         }
         if (error < bestError)
         {
@@ -324,26 +202,47 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     uint32_t grid = context->blockfitGrid;
     uint32_t width;
     uint32_t height;
+    size_t scaledBytes;
     size_t cellCount;
     termage_cell *current = session ? context->blockfitCurrentCells : NULL;
+    const BlockfitGlyph *candidates;
+    size_t candidateCount;
+    uint8_t sampleBits[64];
     size_t index;
     size_t nextCell = SIZE_MAX;
     bool haveSgr = false;
+    bool sampleCacheMatches = false;
     CellColorSpec lastFg = {0};
     CellColorSpec lastBg = {0};
 
+    context->blockfitFittedCells = 0U;
+    context->blockfitSkippedProtectedCells = 0U;
+    context->blockfitReusedCells = 0U;
     if (cols > UINT32_MAX / grid || rows > UINT32_MAX / grid)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     if (!Termage_SizeMul(cols, rows, &cellCount) || cellCount > TERMAGE_MAX_IMAGE_PIXELS)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     width = cols * grid;
     height = rows * grid;
+    if (!Termage_SizeMul((size_t)width, (size_t)height, &scaledBytes)
+        || !Termage_SizeMul(scaledBytes, 4U, &scaledBytes))
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
     if (!session)
     {
         current = calloc(cellCount, sizeof *current);
         if (current == NULL)
             return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
+    candidateCount = Blockfit_GetCandidates(context->blockfitGlyphs, &candidates);
+    for (index = 0U; index < (size_t)grid * grid; ++index)
+    {
+        uint32_t x = (uint32_t)(index % grid);
+        uint32_t y = (uint32_t)(index / grid);
+        uint32_t mx = ((2U * x + 1U) * 4U) / grid;
+        uint32_t my = ((2U * y + 1U) * 4U) / grid;
+        sampleBits[index] = (uint8_t)(my * 8U + mx);
+    }
+    context->blockfitScaled.count = scaledBytes;
     status = Scale_BoxToBuffer(image, width, height, context->blockfitScaled.data,
                                context->blockfitScaled.capacity);
     if (status != TERMAGE_STATUS_OK)
@@ -357,27 +256,89 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     if (context->cellDither == TERMAGE_CELL_DITHER_FS)
         CellCommon_Dither(&scaled, Blockfit_Depth(context));
 
+    if (session && context->cellDither == TERMAGE_CELL_DITHER_OFF
+        && context->blockfitPreviousSamplesValid
+        && context->blockfitPreviousSampleBytes == scaledBytes
+        && context->blockfitPreviousSampleWidth == width
+        && context->blockfitPreviousSampleHeight == height
+        && context->blockfitPreviousTargetCols == cols
+        && context->blockfitPreviousTargetRows == rows && context->blockfitPreviousGrid == grid
+        && context->blockfitPreviousDepth == Blockfit_Depth(context)
+        && context->blockfitPreviousGlyphs == context->blockfitGlyphs
+        && context->blockfitPreviousDither == context->cellDither)
+    {
+        sampleCacheMatches = true;
+    }
+    else if (session && context->blockfitPreviousSampleCells != NULL)
+    {
+        memset(context->blockfitPreviousSampleCells, 0, cellCount);
+    }
+    if (session && context->cellDither == TERMAGE_CELL_DITHER_FS)
+        context->blockfitPreviousSamplesValid = false;
+
     for (uint32_t row = 0U; row < rows; ++row)
     {
         for (uint32_t col = 0U; col < cols; ++col)
-            Blockfit_FitCell(&scaled, col * grid, row * grid, grid, context->blockfitGlyphs,
-                             &current[(size_t)row * cols + col]);
+        {
+            size_t cellIndex = (size_t)row * cols + col;
+            uint32_t originCellCol = originCol + col;
+            uint32_t originCellRow = originRow + row;
+            if (Context_Occluded(context, originCellCol, originCellRow))
+            {
+                context->blockfitSkippedProtectedCells += 1U;
+                if (session)
+                    context->blockfitPreviousSampleCells[cellIndex] = 0U;
+                continue;
+            }
+            if (session && sampleCacheMatches
+                && context->blockfitPreviousSampleCells[cellIndex] != 0U)
+            {
+                bool same = true;
+                for (uint32_t sampleRow = 0U; sampleRow < grid; ++sampleRow)
+                {
+                    size_t sampleOffset =
+                        ((size_t)(row * grid + sampleRow) * width + (size_t)col * grid) * 4U;
+                    if (memcmp(context->blockfitScaled.data + sampleOffset,
+                               context->blockfitPreviousSamples + sampleOffset, (size_t)grid * 4U)
+                        != 0)
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+                if (same)
+                {
+                    current[cellIndex] = context->blockfitPreviousCells[cellIndex];
+                    context->blockfitReusedCells += 1U;
+                    continue;
+                }
+            }
+            Blockfit_FitCell(&scaled, col * grid, row * grid, grid, candidates, candidateCount,
+                             sampleBits, &current[cellIndex]);
+            context->blockfitFittedCells += 1U;
+            if (session)
+                context->blockfitPreviousSampleCells[cellIndex] = 1U;
+        }
     }
     Buffer_Clear(&context->blockfitFrame);
     for (index = 0U; index < cellCount; ++index)
     {
-        const termage_cell *cell = &current[index];
-        uint8_t glyphIndex = (uint8_t)(cell->fg >> 24U);
-        uint32_t fgRgb = cell->fg & 0xFFFFFFU;
-        CellColorSpec fg = {(uint16_t)Blockfit_Depth(context), (uint8_t)(fgRgb >> 16U),
-                            (uint8_t)(fgRgb >> 8U), (uint8_t)fgRgb, 0U};
-        CellColorSpec bg = {(uint16_t)Blockfit_Depth(context), (uint8_t)(cell->bg >> 16U),
-                            (uint8_t)(cell->bg >> 8U), (uint8_t)cell->bg, 0U};
-        const BlockfitGlyph *candidates;
-        (void)Blockfit_GetCandidates(context->blockfitGlyphs, &candidates);
+        const termage_cell *cell;
+        uint8_t glyphIndex;
+        uint32_t fgRgb;
+        CellColorSpec fg;
+        CellColorSpec bg;
+
         if (Context_Occluded(context, originCol + (uint32_t)(index % cols),
                              originRow + (uint32_t)(index / cols)))
             continue;
+        cell = &current[index];
+        glyphIndex = (uint8_t)(cell->fg >> 24U);
+        fgRgb = cell->fg & 0xFFFFFFU;
+        fg = (CellColorSpec){(uint16_t)Blockfit_Depth(context), (uint8_t)(fgRgb >> 16U),
+                             (uint8_t)(fgRgb >> 8U), (uint8_t)fgRgb, 0U};
+        bg = (CellColorSpec){(uint16_t)Blockfit_Depth(context), (uint8_t)(cell->bg >> 16U),
+                             (uint8_t)(cell->bg >> 8U), (uint8_t)cell->bg, 0U};
         if (session && context->blockfitPreviousValid
             && CellCommon_CellEqual(cell, &context->blockfitPreviousCells[index]))
             continue;
@@ -471,7 +432,23 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     {
         memcpy(context->blockfitPreviousCells, current, cellCount * sizeof *current);
         context->blockfitPreviousValid = true;
+        if (context->cellDither == TERMAGE_CELL_DITHER_OFF)
+        {
+            memcpy(context->blockfitPreviousSamples, context->blockfitScaled.data, scaledBytes);
+            context->blockfitPreviousSampleBytes = scaledBytes;
+            context->blockfitPreviousSampleWidth = width;
+            context->blockfitPreviousSampleHeight = height;
+            context->blockfitPreviousTargetCols = cols;
+            context->blockfitPreviousTargetRows = rows;
+            context->blockfitPreviousGrid = grid;
+            context->blockfitPreviousDepth = Blockfit_Depth(context);
+            context->blockfitPreviousGlyphs = context->blockfitGlyphs;
+            context->blockfitPreviousDither = context->cellDither;
+            context->blockfitPreviousSamplesValid = true;
+        }
     }
+    if (status != TERMAGE_STATUS_OK && session)
+        context->blockfitPreviousSamplesValid = false;
 done:
     if (!session)
         free(current);
@@ -484,11 +461,17 @@ static void Blockfit_StopSession(Context *context)
         return;
     free(context->blockfitCurrentCells);
     free(context->blockfitPreviousCells);
+    free(context->blockfitPreviousSamples);
+    free(context->blockfitPreviousSampleCells);
     context->blockfitCurrentCells = NULL;
     context->blockfitPreviousCells = NULL;
+    context->blockfitPreviousSamples = NULL;
+    context->blockfitPreviousSampleCells = NULL;
+    context->blockfitPreviousSampleBytes = 0U;
     context->blockfitCellCount = 0U;
     context->blockfitSessionPrepared = false;
     context->blockfitPreviousValid = false;
+    context->blockfitPreviousSamplesValid = false;
     Buffer_Destroy(&context->blockfitScaled);
     Buffer_Destroy(&context->blockfitFrame);
 }
@@ -517,7 +500,10 @@ static termage_status Blockfit_PrepareSession(Context *context)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     context->blockfitCurrentCells = calloc((size_t)count, sizeof(termage_cell));
     context->blockfitPreviousCells = calloc((size_t)count, sizeof(termage_cell));
+    context->blockfitPreviousSamples = malloc(sampleBytes);
+    context->blockfitPreviousSampleCells = calloc((size_t)count, sizeof(uint8_t));
     if (context->blockfitCurrentCells == NULL || context->blockfitPreviousCells == NULL
+        || context->blockfitPreviousSamples == NULL || context->blockfitPreviousSampleCells == NULL
         || !Buffer_InitLimited(&context->blockfitScaled, sampleBytes,
                                TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
         || !Buffer_InitLimited(&context->blockfitFrame, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))

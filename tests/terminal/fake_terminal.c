@@ -26,14 +26,14 @@
 #include <time.h>
 #include <unistd.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 typedef struct FakeProfile
@@ -81,8 +81,7 @@ static int Fake_CaptureWrite(void *userData, const void *data, size_t size)
     size_t capacity;
     uint8_t *grown;
 
-    if (capture == NULL || (size > 0u && data == NULL) ||
-        size > SIZE_MAX - capture->count)
+    if (capture == NULL || (size > 0u && data == NULL) || size > SIZE_MAX - capture->count)
     {
         return 1;
     }
@@ -136,178 +135,164 @@ static void Fake_CaptureDestroy(FakeCapture *capture)
     }
 }
 
-static const uint8_t k_nonScrollerResponses[] =
-    "\x1b[?62c"
-    "\x1b[6;20;10t"
-    "\x1b[8;24;80t"
-    "\x1b[4;480;800t"
-    "\x1b[7;9R";
+static const uint8_t k_nonScrollerResponses[] = "\x1b[?62c"
+                                                "\x1b[6;20;10t"
+                                                "\x1b[8;24;80t"
+                                                "\x1b[4;480;800t"
+                                                "\x1b[7;9R";
 static const uint8_t k_nonScrollerPassthrough[] = {'n', 'k', 0x1Bu};
 
 static const uint8_t k_scrollerResponses[] = "\x1b[6;24;12t";
 static const uint8_t k_scrollerPassthrough[] = {'s'};
 
-static const uint8_t k_kittyErrorResponses[] =
-    "\x1b[?62c"
-    "\x1b[6;16;8t"
-    "\x1b_Gi=31;ENOENT\x1b\\";
+static const uint8_t k_kittyErrorResponses[] = "\x1b[?62c"
+                                               "\x1b[6;16;8t"
+                                               "\x1b_Gi=31;ENOENT\x1b\\";
 static const uint8_t k_kittyErrorPassthrough[] = {'e'};
 
-static const uint8_t k_kittyOkResponses[] =
-    "\x1b[?62c"
-    "\x1b[6;16;8t"
-    "\x1b_Gi=31;OK\x1b\\";
+static const uint8_t k_kittyOkResponses[] = "\x1b[?62c"
+                                            "\x1b[6;16;8t"
+                                            "\x1b_Gi=31;OK\x1b\\";
 static const uint8_t k_kittyAnimOk[] = "\x1b_Gi=31;OK\x1b\\";
 static const uint8_t k_kittyAnimError[] = "\x1b_Gi=31;ENOENT\x1b\\";
 static const uint8_t k_kittyOkPassthrough[] = {'k'};
 static const uint8_t k_kittyBasicOnlyPassthrough[] = {'b'};
 
 static const FakeProfile k_profiles[] = {
-    {
-        "non-scroller",
-        "xterm-256color",
-        NULL,
-        {"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", "\x1b[c",
-         "\x1b[16t", "\x1b[18t", "\x1b[14t", "\x1bP+q544E\x1b\\",
-         "\x1b[6n"},
-        7u,
-        k_nonScrollerResponses,
-        sizeof k_nonScrollerResponses - 1u,
-        TERMAGE_PROTOCOL_BLOCKFIT,
-        10u,
-        20u,
-        80u,
-        24u,
-        k_nonScrollerPassthrough,
-        sizeof k_nonScrollerPassthrough,
-        1,
-        24u,
-        7u,
-        NULL,
-        0u,
-        0},
-    {
-        "scroller",
-        "screen",
-        "screen-session",
-        {"\x1b[16t"},
-        1u,
-        k_scrollerResponses,
-        sizeof k_scrollerResponses - 1u,
-        TERMAGE_PROTOCOL_HALFBLOCK,
-        12u,
-        24u,
-        80u,
-        24u,
-        k_scrollerPassthrough,
-        sizeof k_scrollerPassthrough,
-        1,
-        24u,
-        7u,
-        NULL,
-        0u,
-        0},
-    {
-        "kitty-error",
-        "xterm-kitty",
-        NULL,
-        {"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", "\x1b[c",
-         "\x1b[16t"},
-        3u,
-        k_kittyErrorResponses,
-        sizeof k_kittyErrorResponses - 1u,
-        TERMAGE_PROTOCOL_BLOCKFIT,
-        8u,
-        16u,
-        80u,
-        24u,
-        k_kittyErrorPassthrough,
-        sizeof k_kittyErrorPassthrough,
-        0,
-        0u,
-        0u,
-        NULL,
-        0u,
-        0},
-    {
-        /* Still-image OK + animation OK → full Kitty with animation. */
-        "kitty-animation",
-        "xterm-kitty",
-        NULL,
-        {"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", "\x1b[c",
-         "\x1b[16t"},
-        3u,
-        k_kittyOkResponses,
-        sizeof k_kittyOkResponses - 1u,
-        TERMAGE_PROTOCOL_KITTY_GRAPHICS,
-        8u,
-        16u,
-        80u,
-        24u,
-        k_kittyOkPassthrough,
-        sizeof k_kittyOkPassthrough,
-        0,
-        0u,
-        0u,
-        k_kittyAnimOk,
-        sizeof k_kittyAnimOk - 1u,
-        0},
-    {
-        /* Still-image OK + animation E → basic Kitty, animation cleared. */
-        "kitty-basic-only",
-        "xterm-kitty",
-        NULL,
-        {"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", "\x1b[c",
-         "\x1b[16t"},
-        3u,
-        k_kittyOkResponses,
-        sizeof k_kittyOkResponses - 1u,
-        TERMAGE_PROTOCOL_KITTY_GRAPHICS,
-        8u,
-        16u,
-        80u,
-        24u,
-        k_kittyBasicOnlyPassthrough,
-        sizeof k_kittyBasicOnlyPassthrough,
-        0,
-        0u,
-        0u,
-        k_kittyAnimError,
-        sizeof k_kittyAnimError - 1u,
-        0},
-    {
-        /* Forced capability profile: protocol_override selects Kitty graphics
-         * without probing. No probe bits are present, so
-         * Context_ApplyBackendCapabilities keeps the vtable default record
-         * (basic + animation on) for the explicit override. */
-        "kitty-forced",
-        "xterm-kitty",
-        NULL,
-        {NULL},
-        0u,
-        NULL,
-        0u,
-        TERMAGE_PROTOCOL_KITTY_GRAPHICS,
-        8u,
-        16u,
-        80u,
-        24u,
-        NULL,
-        0u,
-        0,
-        0u,
-        0u,
-        NULL,
-        0u,
-        TERMAGE_PROTOCOL_KITTY_GRAPHICS},
+    {"non-scroller",
+     "xterm-256color",
+     NULL,
+     {"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", "\x1b[c", "\x1b[16t", "\x1b[18t", "\x1b[14t",
+      "\x1bP+q544E\x1b\\", "\x1b[6n"},
+     7u,
+     k_nonScrollerResponses,
+     sizeof k_nonScrollerResponses - 1u,
+     TERMAGE_PROTOCOL_BLOCKFIT,
+     10u,
+     20u,
+     80u,
+     24u,
+     k_nonScrollerPassthrough,
+     sizeof k_nonScrollerPassthrough,
+     1,
+     24u,
+     7u,
+     NULL,
+     0u,
+     0},
+    {"scroller",
+     "screen",
+     "screen-session",
+     {"\x1b[16t"},
+     1u,
+     k_scrollerResponses,
+     sizeof k_scrollerResponses - 1u,
+     TERMAGE_PROTOCOL_HALFBLOCK,
+     12u,
+     24u,
+     80u,
+     24u,
+     k_scrollerPassthrough,
+     sizeof k_scrollerPassthrough,
+     1,
+     24u,
+     7u,
+     NULL,
+     0u,
+     0},
+    {"kitty-error",
+     "xterm-kitty",
+     NULL,
+     {"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", "\x1b[c", "\x1b[16t"},
+     3u,
+     k_kittyErrorResponses,
+     sizeof k_kittyErrorResponses - 1u,
+     TERMAGE_PROTOCOL_BLOCKFIT,
+     8u,
+     16u,
+     80u,
+     24u,
+     k_kittyErrorPassthrough,
+     sizeof k_kittyErrorPassthrough,
+     0,
+     0u,
+     0u,
+     NULL,
+     0u,
+     0},
+    {/* Still-image OK + animation OK → full Kitty with animation. */
+     "kitty-animation",
+     "xterm-kitty",
+     NULL,
+     {"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", "\x1b[c", "\x1b[16t"},
+     3u,
+     k_kittyOkResponses,
+     sizeof k_kittyOkResponses - 1u,
+     TERMAGE_PROTOCOL_KITTY_GRAPHICS,
+     8u,
+     16u,
+     80u,
+     24u,
+     k_kittyOkPassthrough,
+     sizeof k_kittyOkPassthrough,
+     0,
+     0u,
+     0u,
+     k_kittyAnimOk,
+     sizeof k_kittyAnimOk - 1u,
+     0},
+    {/* Still-image OK + animation E → basic Kitty, animation cleared. */
+     "kitty-basic-only",
+     "xterm-kitty",
+     NULL,
+     {"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", "\x1b[c", "\x1b[16t"},
+     3u,
+     k_kittyOkResponses,
+     sizeof k_kittyOkResponses - 1u,
+     TERMAGE_PROTOCOL_KITTY_GRAPHICS,
+     8u,
+     16u,
+     80u,
+     24u,
+     k_kittyBasicOnlyPassthrough,
+     sizeof k_kittyBasicOnlyPassthrough,
+     0,
+     0u,
+     0u,
+     k_kittyAnimError,
+     sizeof k_kittyAnimError - 1u,
+     0},
+    {/* Forced capability profile: protocol_override selects Kitty graphics
+      * without probing. No probe bits are present, so
+      * Context_ApplyBackendCapabilities keeps the vtable default record
+      * (basic + animation on) for the explicit override. */
+     "kitty-forced",
+     "xterm-kitty",
+     NULL,
+     {NULL},
+     0u,
+     NULL,
+     0u,
+     TERMAGE_PROTOCOL_KITTY_GRAPHICS,
+     8u,
+     16u,
+     80u,
+     24u,
+     NULL,
+     0u,
+     0,
+     0u,
+     0u,
+     NULL,
+     0u,
+     TERMAGE_PROTOCOL_KITTY_GRAPHICS},
 };
 
 static const FakeProfile *Fake_FindProfile(const char *name)
 {
     size_t index;
 
-    for (index = 0u; index < sizeof k_profiles / sizeof k_profiles[0];
-         ++index)
+    for (index = 0u; index < sizeof k_profiles / sizeof k_profiles[0]; ++index)
     {
         if (strcmp(k_profiles[index].name, name) == 0)
         {
@@ -320,13 +305,25 @@ static const FakeProfile *Fake_FindProfile(const char *name)
 
 static int Fake_ClearEnvironment(void)
 {
-    static const char *const names[] = {
-        "TERMAGE_PROTOCOL",    "TERMAGE_CELL",       "TERM_PROGRAM",
-        "KITTY_WINDOW_ID",     "GHOSTTY_RESOURCES_PATH",
-        "WEZTERM_EXECUTABLE",  "ITERM_SESSION_ID",   "ALACRITTY_WINDOW_ID",
-        "KONSOLE_VERSION",     "TERMAGE_KITTY_GRAPHICS_VERBOSE",
-        "TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD", "TMUX", "STY",
-        "COLORTERM"};
+    static const char *const names[] = {"TERMAGE_PROTOCOL",
+                                        "TERMAGE_CELL",
+                                        "TERM_PROGRAM",
+                                        "KITTY_WINDOW_ID",
+                                        "GHOSTTY_RESOURCES_PATH",
+                                        "WEZTERM_EXECUTABLE",
+                                        "ITERM_SESSION_ID",
+                                        "ALACRITTY_WINDOW_ID",
+                                        "KONSOLE_VERSION",
+                                        "TERMAGE_KITTY_GRAPHICS_VERBOSE",
+                                        "TERMAGE_KITTY_GRAPHICS_PAYLOAD",
+                                        "TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD",
+                                        "TERMAGE_KITTY_ANIM_ZLIB_LEVEL",
+                                        "SSH_TTY",
+                                        "SSH_CONNECTION",
+                                        "SSH_CLIENT",
+                                        "TMUX",
+                                        "STY",
+                                        "COLORTERM"};
     size_t index;
 
     for (index = 0u; index < sizeof names / sizeof names[0]; ++index)
@@ -340,8 +337,7 @@ static int Fake_ClearEnvironment(void)
     return 0;
 }
 
-static int Fake_Contains(const uint8_t *data, size_t size,
-                         const char *needle)
+static int Fake_Contains(const uint8_t *data, size_t size, const char *needle)
 {
     size_t needleSize;
     size_t index;
@@ -438,8 +434,7 @@ static int Fake_ReadQueries(int fd, const FakeProfile *profile)
         }
 
         {
-            ssize_t count = read(fd, observed + observedSize,
-                                 sizeof observed - observedSize);
+            ssize_t count = read(fd, observed + observedSize, sizeof observed - observedSize);
             if (count <= 0)
             {
                 return -1;
@@ -453,8 +448,8 @@ static int Fake_ReadQueries(int fd, const FakeProfile *profile)
 
 /* Read from fd until the observed buffer contains needle (or the wait budget
  * is exhausted). Returns 0 on success, -1 on timeout/error. */
-static int Fake_ReadUntil(int fd, uint8_t *observed, size_t *observedSize,
-                          size_t capacity, const char *needle)
+static int Fake_ReadUntil(int fd, uint8_t *observed, size_t *observedSize, size_t capacity,
+                          const char *needle)
 {
     struct pollfd pollFd;
     int waitCount;
@@ -485,8 +480,7 @@ static int Fake_ReadUntil(int fd, uint8_t *observed, size_t *observedSize,
         }
 
         {
-            ssize_t count = read(fd, observed + *observedSize,
-                                 capacity - *observedSize);
+            ssize_t count = read(fd, observed + *observedSize, capacity - *observedSize);
             if (count <= 0)
             {
                 return -1;
@@ -504,28 +498,22 @@ static int Fake_ReadUntil(int fd, uint8_t *observed, size_t *observedSize,
  * unread in the pty. */
 static int Fake_AnswerKittyAnimation(int fd, const FakeProfile *profile)
 {
-    static const char k_animCreate[] =
-        "\x1b_Gi=31,s=1,v=1,a=T,t=d,f=24,q=2;AAAA\x1b\\";
-    static const char k_animFrame[] =
-        "\x1b_Gi=31,s=1,v=1,a=f,t=d,f=24;AAAA\x1b\\";
+    static const char k_animCreate[] = "\x1b_Gi=31,s=1,v=1,a=T,t=d,f=24,q=2;AAAA\x1b\\";
+    static const char k_animFrame[] = "\x1b_Gi=31,s=1,v=1,a=f,t=d,f=24;AAAA\x1b\\";
     static const char k_animCleanup[] = "\x1b_Ga=d,d=i,i=31,q=2\x1b\\";
     uint8_t observed[2048];
     size_t observedSize = 0u;
 
-    if (profile == NULL || profile->kittyAnimResponse == NULL ||
-        profile->kittyAnimResponseSize == 0u)
+    if (profile == NULL || profile->kittyAnimResponse == NULL
+        || profile->kittyAnimResponseSize == 0u)
     {
         return 0;
     }
 
-    if (Fake_ReadUntil(fd, observed, &observedSize, sizeof observed,
-                       k_animCreate) != 0 ||
-        Fake_ReadUntil(fd, observed, &observedSize, sizeof observed,
-                       k_animFrame) != 0 ||
-        Fake_WriteAll(fd, profile->kittyAnimResponse,
-                      profile->kittyAnimResponseSize) != 0 ||
-        Fake_ReadUntil(fd, observed, &observedSize, sizeof observed,
-                       k_animCleanup) != 0)
+    if (Fake_ReadUntil(fd, observed, &observedSize, sizeof observed, k_animCreate) != 0
+        || Fake_ReadUntil(fd, observed, &observedSize, sizeof observed, k_animFrame) != 0
+        || Fake_WriteAll(fd, profile->kittyAnimResponse, profile->kittyAnimResponseSize) != 0
+        || Fake_ReadUntil(fd, observed, &observedSize, sizeof observed, k_animCleanup) != 0)
     {
         return -1;
     }
@@ -564,8 +552,7 @@ static int Fake_ReadSixel(int fd, const FakeProfile *profile)
         }
 
         {
-            ssize_t count = read(fd, observed + observedSize,
-                                 sizeof observed - observedSize);
+            ssize_t count = read(fd, observed + observedSize, sizeof observed - observedSize);
 
             if (count <= 0)
             {
@@ -575,15 +562,15 @@ static int Fake_ReadSixel(int fd, const FakeProfile *profile)
             observedSize += (size_t)count;
         }
 
-        if (profile->name != NULL && strcmp(profile->name, "scroller") == 0 &&
-            replied == 0 && Fake_Contains(observed, observedSize, "\x1b[6n"))
+        if (profile->name != NULL && strcmp(profile->name, "scroller") == 0 && replied == 0
+            && Fake_Contains(observed, observedSize, "\x1b[6n"))
         {
             char report[64];
-            int length = snprintf(report, sizeof report, "\x1b[%u;%uR",
-                                  profile->cursorRow, profile->cursorCol);
+            int length = snprintf(report, sizeof report, "\x1b[%u;%uR", profile->cursorRow,
+                                  profile->cursorCol);
 
-            if (length < 0 || (size_t)length >= sizeof report ||
-                Fake_WriteAll(fd, (const uint8_t *)report, (size_t)length) != 0)
+            if (length < 0 || (size_t)length >= sizeof report
+                || Fake_WriteAll(fd, (const uint8_t *)report, (size_t)length) != 0)
             {
                 return -1;
             }
@@ -604,8 +591,7 @@ static int Fake_ReadSixel(int fd, const FakeProfile *profile)
 
     if (strcmp(profile->name, "scroller") == 0)
     {
-        if (replied == 0 ||
-            !Fake_Contains(observed, observedSize, "\x1b[11E\x1b[11A\x1b[7G"))
+        if (replied == 0 || !Fake_Contains(observed, observedSize, "\x1b[11E\x1b[11A\x1b[7G"))
         {
             return -1;
         }
@@ -658,8 +644,7 @@ static int Fake_ReadAck(int fd)
             continue;
         }
 
-        if (result <= 0 ||
-            (pollFd.revents & (POLLIN | POLLHUP | POLLERR)) == 0)
+        if (result <= 0 || (pollFd.revents & (POLLIN | POLLHUP | POLLERR)) == 0)
         {
             return -1;
         }
@@ -673,8 +658,7 @@ static int Fake_ReadAck(int fd)
     }
 }
 
-static int Fake_FindSt(const uint8_t *data, size_t size, size_t start,
-                       size_t *end)
+static int Fake_FindSt(const uint8_t *data, size_t size, size_t start, size_t *end)
 {
     size_t index;
 
@@ -695,8 +679,7 @@ static int Fake_FindSt(const uint8_t *data, size_t size, size_t start,
     return -1;
 }
 
-static int Fake_FindTmuxSt(const uint8_t *data, size_t size, size_t start,
-                           size_t *end)
+static int Fake_FindTmuxSt(const uint8_t *data, size_t size, size_t start, size_t *end)
 {
     size_t index;
 
@@ -728,13 +711,12 @@ static int Fake_FindTmuxSt(const uint8_t *data, size_t size, size_t start,
     return -1;
 }
 
-static int Fake_FindCsiEnd(const uint8_t *data, size_t size, size_t start,
-                           size_t *end)
+static int Fake_FindCsiEnd(const uint8_t *data, size_t size, size_t start, size_t *end)
 {
     size_t index;
 
-    if (data == NULL || end == NULL || start + 2u > size ||
-        data[start] != 0x1bu || data[start + 1u] != (uint8_t)'[')
+    if (data == NULL || end == NULL || start + 2u > size || data[start] != 0x1bu
+        || data[start + 1u] != (uint8_t)'[')
     {
         return -1;
     }
@@ -772,8 +754,7 @@ static size_t Fake_CountByte(const uint8_t *data, size_t size, uint8_t value)
     return count;
 }
 
-static int Fake_ValidateSixelFrame(const uint8_t *data, size_t start,
-                                   size_t end)
+static int Fake_ValidateSixelFrame(const uint8_t *data, size_t start, size_t end)
 {
     size_t bodyStart = start + 6u;
     const uint8_t *body;
@@ -786,16 +767,16 @@ static int Fake_ValidateSixelFrame(const uint8_t *data, size_t start,
 
     body = data + bodyStart;
     bodySize = end - bodyStart;
-    if (bodySize == 0u || Fake_CountByte(body, bodySize, (uint8_t)'#') < 2u ||
-        Fake_CountByte(body, bodySize, (uint8_t)'-') == 0u ||
-        body[bodySize - 1u] == (uint8_t)'-')
+    if (bodySize == 0u || Fake_CountByte(body, bodySize, (uint8_t)'#') < 2u
+        || Fake_CountByte(body, bodySize, (uint8_t)'-') == 0u
+        || body[bodySize - 1u] == (uint8_t)'-')
     {
         return -1;
     }
 
-    if (Fake_Contains(body, bodySize, "\" 1 ; 1 ; ") == 0 ||
-        Fake_Contains(body, bodySize, "#0;2;") == 0 ||
-        Fake_Contains(body, bodySize, "#1;2;") == 0)
+    if (Fake_Contains(body, bodySize, "\" 1 ; 1 ; ") == 0
+        || Fake_Contains(body, bodySize, "#0;2;") == 0
+        || Fake_Contains(body, bodySize, "#1;2;") == 0)
     {
         return -1;
     }
@@ -803,8 +784,7 @@ static int Fake_ValidateSixelFrame(const uint8_t *data, size_t start,
     return 0;
 }
 
-static int Fake_ValidateSixelStream(const FakeCapture *capture,
-                                    size_t expectedFrames)
+static int Fake_ValidateSixelStream(const FakeCapture *capture, size_t expectedFrames)
 {
     size_t index = 0u;
     size_t frames = 0u;
@@ -826,9 +806,8 @@ static int Fake_ValidateSixelStream(const FakeCapture *capture,
 
         if (index + 2u < capture->count && capture->data[index + 1u] == 'P')
         {
-            if (Fake_FindSt(capture->data, capture->count, index + 2u, &end) !=
-                    0 || Fake_ValidateSixelFrame(capture->data, index, end) !=
-                         0)
+            if (Fake_FindSt(capture->data, capture->count, index + 2u, &end) != 0
+                || Fake_ValidateSixelFrame(capture->data, index, end) != 0)
             {
                 return -1;
             }
@@ -839,8 +818,7 @@ static int Fake_ValidateSixelStream(const FakeCapture *capture,
 
         if (index + 1u < capture->count && capture->data[index + 1u] == '[')
         {
-            if (Fake_FindCsiEnd(capture->data, capture->count, index, &end) !=
-                0)
+            if (Fake_FindCsiEnd(capture->data, capture->count, index, &end) != 0)
             {
                 return -1;
             }
@@ -848,9 +826,8 @@ static int Fake_ValidateSixelStream(const FakeCapture *capture,
             continue;
         }
 
-        if (index + 1u < capture->count &&
-            (capture->data[index + 1u] == '7' ||
-             capture->data[index + 1u] == '8'))
+        if (index + 1u < capture->count
+            && (capture->data[index + 1u] == '7' || capture->data[index + 1u] == '8'))
         {
             index += 2u;
             continue;
@@ -873,9 +850,8 @@ static int Fake_ValidateTmuxWrapped(const FakeCapture *capture)
     size_t commandCount = 0u;
     int result = -1;
 
-    if (capture == NULL || capture->count < 8u ||
-        memcmp(capture->data, "\x1bPtmux;", 7u) != 0 ||
-        Fake_FindTmuxSt(capture->data, capture->count, 7u, &end) != 0)
+    if (capture == NULL || capture->count < 8u || memcmp(capture->data, "\x1bPtmux;", 7u) != 0
+        || Fake_FindTmuxSt(capture->data, capture->count, 7u, &end) != 0)
     {
         return -1;
     }
@@ -906,8 +882,8 @@ static int Fake_ValidateTmuxWrapped(const FakeCapture *capture)
 
         for (source = 7u; source < end; ++source)
         {
-            if (capture->data[source] == 0x1bu && source + 1u < end &&
-                capture->data[source + 1u] == 0x1bu)
+            if (capture->data[source] == 0x1bu && source + 1u < end
+                && capture->data[source + 1u] == 0x1bu)
             {
                 source += 1u;
             }
@@ -916,12 +892,11 @@ static int Fake_ValidateTmuxWrapped(const FakeCapture *capture)
         innerSize = target;
     }
 
-    if (Fake_Contains(unwrapped, innerSize, "\x1bPtmux;") != 0 ||
-        Fake_Contains(unwrapped, innerSize, "\x1b_G") == 0 ||
-        KittyAnimParser_Parse(unwrapped, innerSize, &commands,
-                              &commandCount) != 0 ||
-        commandCount != 1u || commands[0].action != KITTY_ANIM_ACTION_T ||
-        commands[0].payloadSize != 3u)
+    if (Fake_Contains(unwrapped, innerSize, "\x1bPtmux;") != 0
+        || Fake_Contains(unwrapped, innerSize, "\x1b_G") == 0
+        || KittyAnimParser_Parse(unwrapped, innerSize, &commands, &commandCount) != 0
+        || commandCount != 1u || commands[0].action != KITTY_ANIM_ACTION_T
+        || commands[0].payloadSize != 3u)
     {
         goto cleanup;
     }
@@ -933,8 +908,7 @@ cleanup:
     return result;
 }
 
-static int Fake_InitFixtureContext(termage_protocol protocol,
-                                   FakeCapture *capture,
+static int Fake_InitFixtureContext(termage_protocol protocol, FakeCapture *capture,
                                    termage_context **out)
 {
     termage_config config;
@@ -973,8 +947,7 @@ static termage_placement Fake_FixturePlacement(uint32_t cols, uint32_t rows)
     return placement;
 }
 
-static void Fake_FillChecker(uint8_t *pixels, uint32_t width,
-                            uint32_t height, uint8_t first)
+static void Fake_FillChecker(uint8_t *pixels, uint32_t width, uint32_t height, uint8_t first)
 {
     uint32_t y;
     uint32_t x;
@@ -993,16 +966,13 @@ static void Fake_FillChecker(uint8_t *pixels, uint32_t width,
     }
 }
 
-static int Fake_DrawFixtureImage(termage_context *context,
-                                 const uint8_t *pixels, uint32_t width,
-                                 uint32_t height,
-                                 const termage_placement *placement)
+static int Fake_DrawFixtureImage(termage_context *context, const uint8_t *pixels, uint32_t width,
+                                 uint32_t height, const termage_placement *placement)
 {
     termage_image *image = NULL;
     termage_status status;
 
-    status = termage_image_create_rgba(context, pixels, width, height,
-                                       width * 4u, &image);
+    status = termage_image_create_rgba(context, pixels, width, height, width * 4u, &image);
     if (status == TERMAGE_STATUS_OK)
     {
         status = termage_draw(context, image, placement);
@@ -1028,19 +998,14 @@ static int Fake_ValidateSixelFixture(void)
     memset(&capture, 0, sizeof capture);
     Fake_FillChecker(first, 8u, 12u, 10u);
     Fake_FillChecker(second, 8u, 12u, 90u);
-    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_SIXEL, &capture, &context) !=
-            0 ||
-        termage_animation_create(context, &animation) != TERMAGE_STATUS_OK ||
-        termage_animation_feed_frame(animation, first, 8u, 12u, 32u, 1u) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_feed_frame(animation, second, 8u, 12u, 32u, 1u) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_set_loop(animation, 0u) != TERMAGE_STATUS_OK ||
-        termage_animation_play(animation, NULL, 0u, &nextDue) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_tick(animation, nextDue, &nextDue) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_stop(animation) != TERMAGE_STATUS_OK)
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_SIXEL, &capture, &context) != 0
+        || termage_animation_create(context, &animation) != TERMAGE_STATUS_OK
+        || termage_animation_feed_frame(animation, first, 8u, 12u, 32u, 1u) != TERMAGE_STATUS_OK
+        || termage_animation_feed_frame(animation, second, 8u, 12u, 32u, 1u) != TERMAGE_STATUS_OK
+        || termage_animation_set_loop(animation, 0u) != TERMAGE_STATUS_OK
+        || termage_animation_play(animation, NULL, 0u, &nextDue) != TERMAGE_STATUS_OK
+        || termage_animation_tick(animation, nextDue, &nextDue) != TERMAGE_STATUS_OK
+        || termage_animation_stop(animation) != TERMAGE_STATUS_OK)
     {
         termage_animation_destroy(animation);
         termage_context_destroy(context);
@@ -1048,10 +1013,16 @@ static int Fake_ValidateSixelFixture(void)
         return -1;
     }
 
-    if (Fake_ValidateSixelStream(&capture, 2u) != 0 ||
-        Fake_Contains(capture.data, capture.count, "\x1b[6n") != 0 ||
-        Fake_Contains(capture.data, capture.count, "\x1b" "7") == 0 ||
-        Fake_Contains(capture.data, capture.count, "\x1b" "8") == 0)
+    if (Fake_ValidateSixelStream(&capture, 2u) != 0
+        || Fake_Contains(capture.data, capture.count, "\x1b[6n") != 0
+        || Fake_Contains(capture.data, capture.count,
+                         "\x1b"
+                         "7")
+               == 0
+        || Fake_Contains(capture.data, capture.count,
+                         "\x1b"
+                         "8")
+               == 0)
     {
         termage_animation_destroy(animation);
         termage_context_destroy(context);
@@ -1083,32 +1054,22 @@ static int Fake_ValidateKittyAnimationFixture(void)
     memset(first, 0x40, sizeof first);
     memset(second, 0x80, sizeof second);
 
-    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture,
-                                &context) != 0 ||
-        termage_animation_create(context, &animation) != TERMAGE_STATUS_OK ||
-        termage_animation_feed_frame(animation, first, 64u, 64u, 256u, 4u) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_feed_frame(animation, second, 64u, 64u, 256u, 8u) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_feed_frame(animation, first, 64u, 64u, 256u, 4u) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_set_loop(animation, 2u) != TERMAGE_STATUS_OK ||
-        termage_animation_play(animation, NULL, 0u, &nextDue) !=
-            TERMAGE_STATUS_OK ||
-        KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                              &commandCount) != 0)
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture, &context) != 0
+        || termage_animation_create(context, &animation) != TERMAGE_STATUS_OK
+        || termage_animation_feed_frame(animation, first, 64u, 64u, 256u, 4u) != TERMAGE_STATUS_OK
+        || termage_animation_feed_frame(animation, second, 64u, 64u, 256u, 8u) != TERMAGE_STATUS_OK
+        || termage_animation_feed_frame(animation, first, 64u, 64u, 256u, 4u) != TERMAGE_STATUS_OK
+        || termage_animation_set_loop(animation, 2u) != TERMAGE_STATUS_OK
+        || termage_animation_play(animation, NULL, 0u, &nextDue) != TERMAGE_STATUS_OK
+        || KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) != 0)
     {
         goto cleanup;
     }
 
-    if (commandCount == 0u || KittyAnimParser_ValidateChunking(
-                                 commands, commandCount) != 0 ||
-        KittyAnimParser_CountTransmissions(commands, commandCount,
-                                           KITTY_ANIM_ACTION_T) != 1u ||
-        KittyAnimParser_CountTransmissions(commands, commandCount,
-                                           KITTY_ANIM_ACTION_F) != 2u ||
-        KittyAnimParser_CountTransmissions(commands, commandCount,
-                                           KITTY_ANIM_ACTION_A) != 2u)
+    if (commandCount == 0u || KittyAnimParser_ValidateChunking(commands, commandCount) != 0
+        || KittyAnimParser_CountTransmissions(commands, commandCount, KITTY_ANIM_ACTION_T) != 1u
+        || KittyAnimParser_CountTransmissions(commands, commandCount, KITTY_ANIM_ACTION_F) != 2u
+        || KittyAnimParser_CountTransmissions(commands, commandCount, KITTY_ANIM_ACTION_A) != 2u)
     {
         goto cleanup;
     }
@@ -1121,10 +1082,9 @@ static int Fake_ValidateKittyAnimationFixture(void)
 
     for (index = 0u; index < commandCount; ++index)
     {
-        if ((commands[index].action == KITTY_ANIM_ACTION_T ||
-             commands[index].action == KITTY_ANIM_ACTION_F) &&
-            commands[index].imageId != 0u &&
-            commands[index].imageId != imageId)
+        if ((commands[index].action == KITTY_ANIM_ACTION_T
+             || commands[index].action == KITTY_ANIM_ACTION_F)
+            && commands[index].imageId != 0u && commands[index].imageId != imageId)
         {
             goto cleanup;
         }
@@ -1135,8 +1095,7 @@ static int Fake_ValidateKittyAnimationFixture(void)
 
         for (index = 0u; index < commandCount; ++index)
         {
-            if (commands[index].action == KITTY_ANIM_ACTION_A &&
-                commands[index].state == 3u)
+            if (commands[index].action == KITTY_ANIM_ACTION_A && commands[index].state == 3u)
             {
                 start = &commands[index];
                 break;
@@ -1149,9 +1108,8 @@ static int Fake_ValidateKittyAnimationFixture(void)
         }
     }
 
-    if (KittyAnimParser_CountAction(commands, commandCount,
-                                   KITTY_ANIM_ACTION_T) == 0u ||
-        Fake_Contains(capture.data, capture.count, ",o=z") == 0)
+    if (KittyAnimParser_CountAction(commands, commandCount, KITTY_ANIM_ACTION_T) == 0u
+        || Fake_Contains(capture.data, capture.count, ",o=z") == 0)
     {
         goto cleanup;
     }
@@ -1160,16 +1118,13 @@ static int Fake_ValidateKittyAnimationFixture(void)
     commands = NULL;
     commandCount = 0u;
     Fake_CaptureClear(&capture);
-    if (termage_animation_stop(animation) != TERMAGE_STATUS_OK ||
-        KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                              &commandCount) != 0 ||
-        commandCount == 0u ||
-        KittyAnimParser_CountAction(commands, commandCount,
-                                   KITTY_ANIM_ACTION_A) != 1u ||
-        KittyAnimParser_CountAction(commands, commandCount,
-                                   KITTY_ANIM_ACTION_D) != 1u ||
-        commands[commandCount - 1u].deleteImage == false ||
-        commands[commandCount - 1u].imageId != imageId)
+    if (termage_animation_stop(animation) != TERMAGE_STATUS_OK
+        || KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) != 0
+        || commandCount == 0u
+        || KittyAnimParser_CountAction(commands, commandCount, KITTY_ANIM_ACTION_A) != 1u
+        || KittyAnimParser_CountAction(commands, commandCount, KITTY_ANIM_ACTION_D) != 1u
+        || commands[commandCount - 1u].deleteImage == false
+        || commands[commandCount - 1u].imageId != imageId)
     {
         goto cleanup;
     }
@@ -1200,33 +1155,25 @@ static int Fake_ValidateKittyFallbackFixture(void)
     memset(&capture, 0, sizeof capture);
     Fake_FillChecker(first, 2u, 2u, 10u);
     Fake_FillChecker(second, 2u, 2u, 80u);
-    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture,
-                                &context) != 0)
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture, &context) != 0)
     {
         goto cleanup;
     }
 
     raw = (Context *)context;
     raw->probeResolvedMask = PROBE_RESOLVED_KITTY_GRAPHICS;
-    if (termage_animation_create(context, &animation) != TERMAGE_STATUS_OK ||
-        termage_animation_feed_frame(animation, first, 2u, 2u, 8u, 1u) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_feed_frame(animation, second, 2u, 2u, 8u, 1u) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_play(animation, NULL, 0u, &nextDue) !=
-            TERMAGE_STATUS_OK ||
-        KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                              &commandCount) != 0)
+    if (termage_animation_create(context, &animation) != TERMAGE_STATUS_OK
+        || termage_animation_feed_frame(animation, first, 2u, 2u, 8u, 1u) != TERMAGE_STATUS_OK
+        || termage_animation_feed_frame(animation, second, 2u, 2u, 8u, 1u) != TERMAGE_STATUS_OK
+        || termage_animation_play(animation, NULL, 0u, &nextDue) != TERMAGE_STATUS_OK
+        || KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) != 0)
     {
         goto cleanup;
     }
 
-    if (KittyAnimParser_CountAction(commands, commandCount,
-                                   KITTY_ANIM_ACTION_F) != 0u ||
-        KittyAnimParser_CountAction(commands, commandCount,
-                                   KITTY_ANIM_ACTION_A) != 0u ||
-        KittyAnimParser_CountTransmissions(commands, commandCount,
-                                           KITTY_ANIM_ACTION_T) != 1u)
+    if (KittyAnimParser_CountAction(commands, commandCount, KITTY_ANIM_ACTION_F) != 0u
+        || KittyAnimParser_CountAction(commands, commandCount, KITTY_ANIM_ACTION_A) != 0u
+        || KittyAnimParser_CountTransmissions(commands, commandCount, KITTY_ANIM_ACTION_T) != 1u)
     {
         goto cleanup;
     }
@@ -1235,16 +1182,11 @@ static int Fake_ValidateKittyFallbackFixture(void)
     commands = NULL;
     commandCount = 0u;
     Fake_CaptureClear(&capture);
-    if (termage_animation_tick(animation, nextDue, &nextDue) !=
-            TERMAGE_STATUS_OK ||
-        KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                              &commandCount) != 0 ||
-        KittyAnimParser_CountAction(commands, commandCount,
-                                   KITTY_ANIM_ACTION_F) != 0u ||
-        KittyAnimParser_CountAction(commands, commandCount,
-                                   KITTY_ANIM_ACTION_A) != 0u ||
-        KittyAnimParser_CountTransmissions(commands, commandCount,
-                                           KITTY_ANIM_ACTION_T) != 1u)
+    if (termage_animation_tick(animation, nextDue, &nextDue) != TERMAGE_STATUS_OK
+        || KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) != 0
+        || KittyAnimParser_CountAction(commands, commandCount, KITTY_ANIM_ACTION_F) != 0u
+        || KittyAnimParser_CountAction(commands, commandCount, KITTY_ANIM_ACTION_A) != 0u
+        || KittyAnimParser_CountTransmissions(commands, commandCount, KITTY_ANIM_ACTION_T) != 1u)
     {
         goto cleanup;
     }
@@ -1277,9 +1219,8 @@ static int Fake_ValidateKittyLiveEditFixture(void)
     memset(&capture, 0, sizeof capture);
     Fake_FillChecker(first, 2u, 2u, 10u);
     Fake_FillChecker(second, 2u, 2u, 90u);
-    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture,
-                                &context) != 0 ||
-        termage_animation_create(context, &animation) != TERMAGE_STATUS_OK)
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture, &context) != 0
+        || termage_animation_create(context, &animation) != TERMAGE_STATUS_OK)
     {
         goto cleanup;
     }
@@ -1291,21 +1232,16 @@ static int Fake_ValidateKittyLiveEditFixture(void)
     view.height = 2u;
     view.plane_count = 1u;
     view.format = TERMAGE_PIXFMT_RGBA32;
-    if (termage_animation_push_frame_copy(animation, &view, 0u, 1000000u) !=
-            TERMAGE_STATUS_OK)
+    if (termage_animation_push_frame_copy(animation, &view, 0u, 1000000u) != TERMAGE_STATUS_OK)
     {
         goto cleanup;
     }
 
     view.planes[0] = second;
-    if (termage_animation_push_frame_copy(animation, &view, 1000000u,
-                                          1000000u) != TERMAGE_STATUS_OK ||
-        termage_animation_play(animation, NULL, 0u, &nextDue) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_tick(animation, nextDue, &nextDue) !=
-            TERMAGE_STATUS_OK ||
-        KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                              &commandCount) != 0)
+    if (termage_animation_push_frame_copy(animation, &view, 1000000u, 1000000u) != TERMAGE_STATUS_OK
+        || termage_animation_play(animation, NULL, 0u, &nextDue) != TERMAGE_STATUS_OK
+        || termage_animation_tick(animation, nextDue, &nextDue) != TERMAGE_STATUS_OK
+        || KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) != 0)
     {
         goto cleanup;
     }
@@ -1313,8 +1249,7 @@ static int Fake_ValidateKittyLiveEditFixture(void)
     imageId = 0u;
     for (index = 0u; index < commandCount; ++index)
     {
-        if (commands[index].action == KITTY_ANIM_ACTION_T &&
-            commands[index].imageId != 0u)
+        if (commands[index].action == KITTY_ANIM_ACTION_T && commands[index].imageId != 0u)
         {
             imageId = commands[index].imageId;
             break;
@@ -1330,8 +1265,7 @@ static int Fake_ValidateKittyLiveEditFixture(void)
     {
         if (commands[index].action == KITTY_ANIM_ACTION_F)
         {
-            if (commands[index].imageId != 0u &&
-                commands[index].imageId != imageId)
+            if (commands[index].imageId != 0u && commands[index].imageId != imageId)
             {
                 goto cleanup;
             }
@@ -1342,10 +1276,8 @@ static int Fake_ValidateKittyLiveEditFixture(void)
         }
     }
 
-    if (KittyAnimParser_CountTransmissions(commands, commandCount,
-                                           KITTY_ANIM_ACTION_T) != 1u ||
-        KittyAnimParser_CountTransmissions(commands, commandCount,
-                                           KITTY_ANIM_ACTION_F) < 1u)
+    if (KittyAnimParser_CountTransmissions(commands, commandCount, KITTY_ANIM_ACTION_T) != 1u
+        || KittyAnimParser_CountTransmissions(commands, commandCount, KITTY_ANIM_ACTION_F) < 1u)
     {
         goto cleanup;
     }
@@ -1360,8 +1292,7 @@ cleanup:
     return result;
 }
 
-static size_t Fake_FindBytes(const uint8_t *data, size_t size,
-                             const char *needle)
+static size_t Fake_FindBytes(const uint8_t *data, size_t size, const char *needle)
 {
     size_t needleSize = strlen(needle);
     size_t index;
@@ -1403,13 +1334,10 @@ static int Fake_ValidateKittyPlacementFixture(void)
     memset(&capture, 0, sizeof capture);
     Fake_FillChecker(first, 2u, 2u, 10u);
     Fake_FillChecker(second, 2u, 2u, 90u);
-    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture,
-                                &context) != 0 ||
-        termage_animation_create(context, &animation) != TERMAGE_STATUS_OK ||
-        termage_animation_feed_frame(animation, first, 2u, 2u, 8u, 1u) !=
-            TERMAGE_STATUS_OK ||
-        termage_animation_feed_frame(animation, second, 2u, 2u, 8u, 1u) !=
-            TERMAGE_STATUS_OK)
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture, &context) != 0
+        || termage_animation_create(context, &animation) != TERMAGE_STATUS_OK
+        || termage_animation_feed_frame(animation, first, 2u, 2u, 8u, 1u) != TERMAGE_STATUS_OK
+        || termage_animation_feed_frame(animation, second, 2u, 2u, 8u, 1u) != TERMAGE_STATUS_OK)
     {
         goto cleanup;
     }
@@ -1431,8 +1359,8 @@ static int Fake_ValidateKittyPlacementFixture(void)
     raw->capabilities.kittySharedMemory = false;
     raw->capabilities.kittyGraphicsFileTransport = false;
 
-    if (AnimationRenderer_Prepare(internal) != TERMAGE_STATUS_OK ||
-        KittyGraphicsAnim_DoubleBufferPrepare(internal) != TERMAGE_STATUS_OK)
+    if (AnimationRenderer_Prepare(internal) != TERMAGE_STATUS_OK
+        || KittyGraphicsAnim_DoubleBufferPrepare(internal) != TERMAGE_STATUS_OK)
     {
         goto cleanup;
     }
@@ -1443,18 +1371,17 @@ static int Fake_ValidateKittyPlacementFixture(void)
         goto cleanup;
     }
     internal->currentIndex = 1u;
-    if (KittyGraphicsAnim_DoubleBufferSubmit(internal) != TERMAGE_STATUS_OK ||
-        KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                              &commandCount) != 0 ||
-        KittyAnimParser_ValidateChunking(commands, commandCount) != 0)
+    if (KittyGraphicsAnim_DoubleBufferSubmit(internal) != TERMAGE_STATUS_OK
+        || KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) != 0
+        || KittyAnimParser_ValidateChunking(commands, commandCount) != 0)
     {
         goto cleanup;
     }
 
     for (index = 0u; index < commandCount; ++index)
     {
-        if (commands[index].action == KITTY_ANIM_ACTION_T &&
-            (index == 0u || !commands[index - 1u].continuation))
+        if (commands[index].action == KITTY_ANIM_ACTION_T
+            && (index == 0u || !commands[index - 1u].continuation))
         {
             if (commands[index].placementId == 1u)
             {
@@ -1473,9 +1400,8 @@ static int Fake_ValidateKittyPlacementFixture(void)
 
     syncBegin = Fake_FindBytes(capture.data, capture.count, "\x1b[?2026h");
     syncEnd = Fake_FindBytes(capture.data, capture.count, "\x1b[?2026l");
-    if (!seenPlacementOne || !seenPlacementTwo || syncBegin == SIZE_MAX ||
-        syncEnd == SIZE_MAX || syncBegin >= syncEnd ||
-        Fake_Contains(capture.data, capture.count, "\x1b[6n") != 0)
+    if (!seenPlacementOne || !seenPlacementTwo || syncBegin == SIZE_MAX || syncEnd == SIZE_MAX
+        || syncBegin >= syncEnd || Fake_Contains(capture.data, capture.count, "\x1b[6n") != 0)
     {
         goto cleanup;
     }
@@ -1484,11 +1410,9 @@ static int Fake_ValidateKittyPlacementFixture(void)
     commands = NULL;
     commandCount = 0u;
     Fake_CaptureClear(&capture);
-    if (termage_animation_stop(animation) != TERMAGE_STATUS_OK ||
-        KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                              &commandCount) != 0 ||
-        KittyAnimParser_CountAction(commands, commandCount,
-                                   KITTY_ANIM_ACTION_D) != 2u)
+    if (termage_animation_stop(animation) != TERMAGE_STATUS_OK
+        || KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) != 0
+        || KittyAnimParser_CountAction(commands, commandCount, KITTY_ANIM_ACTION_D) != 2u)
     {
         goto cleanup;
     }
@@ -1509,27 +1433,22 @@ static int Fake_ValidateTmuxAndScreenFixtures(void)
     FakeCapture capture;
     Context *raw;
     EnvResult environment;
-    char *screenEnvironment[] = {
-        (char *)"TERM=screen", (char *)"STY=screen-fixture", NULL};
+    char *screenEnvironment[] = {(char *)"TERM=screen", (char *)"STY=screen-fixture", NULL};
     uint8_t pixels[8u * 12u * 4u];
     termage_placement placement;
-    static const uint8_t kittyCommand[] =
-        "\x1b_Ga=T,f=24,s=1,v=1,t=d,i=7,q=2;AAAA\x1b\\";
+    static const uint8_t kittyCommand[] = "\x1b_Ga=T,f=24,s=1,v=1,t=d,i=7,q=2;AAAA\x1b\\";
     int result = -1;
 
     memset(&capture, 0, sizeof capture);
-    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture,
-                                &context) != 0)
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture, &context) != 0)
     {
         goto cleanup;
     }
 
     raw = (Context *)context;
     raw->tmuxWrap = true;
-    if (Context_Emit(raw, kittyCommand, sizeof kittyCommand - 1u) !=
-            TERMAGE_STATUS_OK ||
-        termage_flush(context) != TERMAGE_STATUS_OK ||
-        Fake_ValidateTmuxWrapped(&capture) != 0)
+    if (Context_Emit(raw, kittyCommand, sizeof kittyCommand - 1u) != TERMAGE_STATUS_OK
+        || termage_flush(context) != TERMAGE_STATUS_OK || Fake_ValidateTmuxWrapped(&capture) != 0)
     {
         goto cleanup;
     }
@@ -1537,24 +1456,22 @@ static int Fake_ValidateTmuxAndScreenFixtures(void)
     termage_context_destroy(context);
     context = NULL;
     Fake_CaptureClear(&capture);
-    if (Detect_EnvScan(screenEnvironment, &environment) != TERMAGE_STATUS_OK ||
-        environment.screen == 0 || environment.tmux != 0 ||
-        environment.halfblockCandidate == 0)
+    if (Detect_EnvScan(screenEnvironment, &environment) != TERMAGE_STATUS_OK
+        || environment.screen == 0 || environment.tmux != 0 || environment.halfblockCandidate == 0)
     {
         goto cleanup_environment;
     }
     Fake_FillChecker(pixels, 8u, 12u, 20u);
-    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_SIXEL, &capture, &context) !=
-            0)
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_SIXEL, &capture, &context) != 0)
     {
         goto cleanup_environment;
     }
     placement = Fake_FixturePlacement(1u, 2u);
     raw = (Context *)context;
     raw->tmuxWrap = environment.tmux != 0;
-    if (Fake_DrawFixtureImage(context, pixels, 8u, 12u, &placement) != 0 ||
-        Fake_ValidateSixelStream(&capture, 1u) != 0 ||
-        Fake_Contains(capture.data, capture.count, "\x1bPtmux;") != 0)
+    if (Fake_DrawFixtureImage(context, pixels, 8u, 12u, &placement) != 0
+        || Fake_ValidateSixelStream(&capture, 1u) != 0
+        || Fake_Contains(capture.data, capture.count, "\x1bPtmux;") != 0)
     {
         goto cleanup_environment;
     }
@@ -1578,12 +1495,9 @@ static int Fake_RunProtocolFixtures(void)
         return 1;
     }
 
-    if (Fake_ValidateKittyAnimationFixture() != 0 ||
-        Fake_ValidateKittyFallbackFixture() != 0 ||
-        Fake_ValidateKittyLiveEditFixture() != 0 ||
-        Fake_ValidateKittyPlacementFixture() != 0 ||
-        Fake_ValidateSixelFixture() != 0 ||
-        Fake_ValidateTmuxAndScreenFixtures() != 0)
+    if (Fake_ValidateKittyAnimationFixture() != 0 || Fake_ValidateKittyFallbackFixture() != 0
+        || Fake_ValidateKittyLiveEditFixture() != 0 || Fake_ValidateKittyPlacementFixture() != 0
+        || Fake_ValidateSixelFixture() != 0 || Fake_ValidateTmuxAndScreenFixtures() != 0)
     {
         fprintf(stderr, "FAIL: protocol fixture stream validation\n");
         return 1;
@@ -1593,8 +1507,7 @@ static int Fake_RunProtocolFixtures(void)
     return 0;
 }
 
-static int Fake_Responder(int master, const FakeProfile *profile, int readyFd,
-                          int ackFd)
+static int Fake_Responder(int master, const FakeProfile *profile, int readyFd, int ackFd)
 {
     static const uint8_t kReady = 1u;
 
@@ -1604,11 +1517,10 @@ static int Fake_Responder(int master, const FakeProfile *profile, int readyFd,
      * parent over a separate pipe after both PTY writes have completed.  The
      * parent waits for that signal before consuming passthrough, so a fast
      * response cannot race the PTY input ordering. */
-    if (Fake_ReadQueries(master, profile) != 0 ||
-        (profile->passthroughSize > 0u &&
-         Fake_WriteAll(master, profile->passthrough, profile->passthroughSize) !=
-             0) ||
-        Fake_WriteAll(master, profile->responses, profile->responseSize) != 0)
+    if (Fake_ReadQueries(master, profile) != 0
+        || (profile->passthroughSize > 0u
+            && Fake_WriteAll(master, profile->passthrough, profile->passthroughSize) != 0)
+        || Fake_WriteAll(master, profile->responses, profile->responseSize) != 0)
     {
         return 2;
     }
@@ -1708,8 +1620,7 @@ static int Fake_DrawSixel(int fd)
         return -1;
     }
 
-    status = termage_image_create_rgba(context, pixels, 8u, 192u, 32u,
-                                       &image);
+    status = termage_image_create_rgba(context, pixels, 8u, 192u, 32u, &image);
 
     if (status == TERMAGE_STATUS_OK)
     {
@@ -1795,9 +1706,8 @@ static int Fake_Run(const FakeProfile *profile)
     CHECK(metrics.cell_height_px == profile->cellHeight);
     CHECK(metrics.grid_cols == profile->gridCols);
     CHECK(metrics.grid_rows == profile->gridRows);
-    CHECK(termage_probe_read_passthrough(context, passthrough,
-                                         sizeof passthrough,
-                                         &passthroughSize) == TERMAGE_STATUS_OK);
+    CHECK(termage_probe_read_passthrough(context, passthrough, sizeof passthrough, &passthroughSize)
+          == TERMAGE_STATUS_OK);
     CHECK(passthroughSize == profile->passthroughSize);
     CHECK(memcmp(passthrough, profile->passthrough, passthroughSize) == 0);
 
@@ -1808,8 +1718,7 @@ static int Fake_Run(const FakeProfile *profile)
         Context *raw = (Context *)context;
 
         CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0);
-        CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) !=
-              0);
+        CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0);
         printf("kitty_graphics_ok: no\n");
         printf("kitty_graphics_error: yes\n");
         printf("{\"kitty_graphics_ok\":false,\"kitty_graphics_error\":true,"
@@ -1832,8 +1741,7 @@ static int Fake_Run(const FakeProfile *profile)
 
         CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0);
         CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) == 0);
-        CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION_ERROR) !=
-              0);
+        CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION_ERROR) != 0);
         CHECK(raw->capabilities.kittyGraphicsBasic);
         CHECK(!raw->capabilities.kittyGraphicsAnimation);
     }

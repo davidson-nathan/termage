@@ -7,15 +7,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 typedef struct Capture
@@ -110,25 +111,21 @@ static int CaptureContainsCString(const Capture *capture, const char *text)
     return 0;
 }
 
-static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData,
-                     size_t *outSize)
+static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData, size_t *outSize)
 {
     static const int8_t s_dec[256] = {
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, 62, -1, -1, -1, 63, 52, 53, 54, 55, 56, 57,
-        58, 59, 60, 61, -1, -1, -1, -1, -1, -1, -1, 0,  1,  2,  3,  4,  5,  6,
-        7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-        25, -1, -1, -1, -1, -1, -1, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
-        37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1};
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 62,
+        -1, -1, -1, 63, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, -1, -1, -1, -1, -1, -1, -1, 0,
+        1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+        23, 24, 25, -1, -1, -1, -1, -1, -1, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
+        39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     size_t i;
     size_t o = 0;
     uint8_t *buf;
@@ -190,8 +187,7 @@ static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData,
             return -1;
         }
 
-        triple = ((uint32_t)a << 18U) | ((uint32_t)b << 12U) |
-                 ((uint32_t)c << 6U) | (uint32_t)d;
+        triple = ((uint32_t)a << 18U) | ((uint32_t)b << 12U) | ((uint32_t)c << 6U) | (uint32_t)d;
         buf[o++] = (uint8_t)((triple >> 16U) & 0xFFU);
 
         if (pad < 2)
@@ -271,17 +267,14 @@ static uint32_t CtrlFormat(const char *ctrl, size_t ctrlLen)
 
     for (i = 0; i + 4U <= ctrlLen; ++i)
     {
-        if (ctrl[i] == 'f' && ctrl[i + 1U] == '=' &&
-            (i == 0U || ctrl[i - 1U] == ','))
+        if (ctrl[i] == 'f' && ctrl[i + 1U] == '=' && (i == 0U || ctrl[i - 1U] == ','))
         {
-            if (i + 4U <= ctrlLen && ctrl[i + 2U] == '2' &&
-                ctrl[i + 3U] == '4')
+            if (i + 4U <= ctrlLen && ctrl[i + 2U] == '2' && ctrl[i + 3U] == '4')
             {
                 return 24U;
             }
 
-            if (i + 4U <= ctrlLen && ctrl[i + 2U] == '3' &&
-                ctrl[i + 3U] == '2')
+            if (i + 4U <= ctrlLen && ctrl[i + 2U] == '3' && ctrl[i + 3U] == '2')
             {
                 return 32U;
             }
@@ -305,8 +298,8 @@ static int CollectTransmitGroups(const Capture *capture, TransmitGroup **outGrou
 
     while (i + 3U < capture->count)
     {
-        if (capture->data[i] == 0x1Bu && capture->data[i + 1U] == (uint8_t)'_' &&
-            capture->data[i + 2U] == (uint8_t)'G')
+        if (capture->data[i] == 0x1Bu && capture->data[i + 1U] == (uint8_t)'_'
+            && capture->data[i + 2U] == (uint8_t)'G')
         {
             size_t start = i + 3U;
             size_t end;
@@ -320,8 +313,7 @@ static int CollectTransmitGroups(const Capture *capture, TransmitGroup **outGrou
 
             for (end = start; end + 1U < capture->count; ++end)
             {
-                if (capture->data[end] == 0x1Bu &&
-                    capture->data[end + 1U] == (uint8_t)'\\')
+                if (capture->data[end] == 0x1Bu && capture->data[end + 1U] == (uint8_t)'\\')
                 {
                     break;
                 }
@@ -349,16 +341,14 @@ static int CollectTransmitGroups(const Capture *capture, TransmitGroup **outGrou
             ctrlLen = semi - start;
             format = CtrlFormat((const char *)(capture->data + start), ctrlLen);
             isFirst = format == 24U || format == 32U;
-            more = CtrlHasKey((const char *)(capture->data + start), ctrlLen,
-                              "m=1") != 0;
+            more = CtrlHasKey((const char *)(capture->data + start), ctrlLen, "m=1") != 0;
 
             if (isFirst)
             {
                 if (groupCount == groupCap)
                 {
                     size_t cap = groupCap == 0U ? 4U : groupCap * 2U;
-                    TransmitGroup *grown =
-                        realloc(groups, cap * sizeof *grown);
+                    TransmitGroup *grown = realloc(groups, cap * sizeof *grown);
 
                     if (grown == NULL)
                     {
@@ -381,8 +371,7 @@ static int CollectTransmitGroups(const Capture *capture, TransmitGroup **outGrou
                 memcpy(current->control, capture->data + start, ctrlLen);
                 current->control[ctrlLen] = '\0';
                 current->format = format;
-                current->hasOz =
-                    CtrlHasKey(current->control, ctrlLen, "o=z") != 0;
+                current->hasOz = CtrlHasKey(current->control, ctrlLen, "o=z") != 0;
                 groupCount += 1U;
             }
 
@@ -423,8 +412,7 @@ static int CollectTransmitGroups(const Capture *capture, TransmitGroup **outGrou
 
     for (i = 0; i < groupCount; ++i)
     {
-        if (B64Decode(groups[i].b64, groups[i].b64Len, &groups[i].raw,
-                      &groups[i].rawLen) != 0)
+        if (B64Decode(groups[i].b64, groups[i].b64Len, &groups[i].raw, &groups[i].rawLen) != 0)
         {
             size_t g;
 
@@ -491,11 +479,12 @@ static int SetupCtx(termage_context **context, Capture *capture)
     }
 
     unsetenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
+    unsetenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL");
     return 0;
 }
 
-static void FillOpaqueRgba(uint8_t *pixels, uint32_t width, uint32_t height,
-                           uint8_t r, uint8_t g, uint8_t b)
+static void FillOpaqueRgba(uint8_t *pixels, uint32_t width, uint32_t height, uint8_t r, uint8_t g,
+                           uint8_t b)
 {
     size_t count = (size_t)width * (size_t)height;
     size_t i;
@@ -509,8 +498,8 @@ static void FillOpaqueRgba(uint8_t *pixels, uint32_t width, uint32_t height,
     }
 }
 
-static void FillAlphaRgba(uint8_t *pixels, uint32_t width, uint32_t height,
-                          uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+static void FillAlphaRgba(uint8_t *pixels, uint32_t width, uint32_t height, uint8_t r, uint8_t g,
+                          uint8_t b, uint8_t a)
 {
     size_t count = (size_t)width * (size_t)height;
     size_t i;
@@ -540,8 +529,8 @@ static void FillNoiseRgba(uint8_t *pixels, uint32_t width, uint32_t height)
     }
 }
 
-static int DecompressZlib(const uint8_t *src, size_t srcLen, size_t expected,
-                          uint8_t **outData, size_t *outLen)
+static int DecompressZlib(const uint8_t *src, size_t srcLen, size_t expected, uint8_t **outData,
+                          size_t *outLen)
 {
     uint8_t *dest;
     mz_ulong destLen;
@@ -570,9 +559,8 @@ static int DecompressZlib(const uint8_t *src, size_t srcLen, size_t expected,
 }
 
 /* Resolve transport bytes to the packed RGB/RGBA payload (inflate if o=z). */
-static int GroupLogicalPayload(const TransmitGroup *group, size_t expected,
-                               uint8_t **outData, size_t *outLen,
-                               bool *owned)
+static int GroupLogicalPayload(const TransmitGroup *group, size_t expected, uint8_t **outData,
+                               size_t *outLen, bool *owned)
 {
     *outData = NULL;
     *outLen = 0;
@@ -585,8 +573,7 @@ static int GroupLogicalPayload(const TransmitGroup *group, size_t expected,
 
     if (group->hasOz)
     {
-        if (DecompressZlib(group->raw, group->rawLen, expected, outData,
-                           outLen) != 0)
+        if (DecompressZlib(group->raw, group->rawLen, expected, outData, outLen) != 0)
         {
             return -1;
         }
@@ -600,8 +587,8 @@ static int GroupLogicalPayload(const TransmitGroup *group, size_t expected,
     return 0;
 }
 
-static int ExpectRgbPayload(const TransmitGroup *group, const uint8_t *rgba,
-                            uint32_t width, uint32_t height)
+static int ExpectRgbPayload(const TransmitGroup *group, const uint8_t *rgba, uint32_t width,
+                            uint32_t height)
 {
     size_t expected = (size_t)width * (size_t)height * 3U;
     uint8_t *payload = NULL;
@@ -610,8 +597,7 @@ static int ExpectRgbPayload(const TransmitGroup *group, const uint8_t *rgba,
     size_t i;
 
     CHECK(group->format == 24U);
-    CHECK(GroupLogicalPayload(group, expected, &payload, &payloadLen, &owned) ==
-          0);
+    CHECK(GroupLogicalPayload(group, expected, &payload, &payloadLen, &owned) == 0);
     CHECK(payloadLen == expected);
 
     for (i = 0; i < (size_t)width * (size_t)height; ++i)
@@ -629,8 +615,8 @@ static int ExpectRgbPayload(const TransmitGroup *group, const uint8_t *rgba,
     return 0;
 }
 
-static int ExpectRgbaPayload(const TransmitGroup *group, const uint8_t *rgba,
-                             uint32_t width, uint32_t height)
+static int ExpectRgbaPayload(const TransmitGroup *group, const uint8_t *rgba, uint32_t width,
+                             uint32_t height)
 {
     size_t expected = (size_t)width * (size_t)height * 4U;
     uint8_t *payload = NULL;
@@ -638,8 +624,7 @@ static int ExpectRgbaPayload(const TransmitGroup *group, const uint8_t *rgba,
     bool owned = false;
 
     CHECK(group->format == 32U);
-    CHECK(GroupLogicalPayload(group, expected, &payload, &payloadLen, &owned) ==
-          0);
+    CHECK(GroupLogicalPayload(group, expected, &payload, &payloadLen, &owned) == 0);
     CHECK(payloadLen == expected);
     CHECK(memcmp(payload, rgba, expected) == 0);
 
@@ -678,11 +663,9 @@ static int TestOpaqueFrameRgb24(void)
     FillOpaqueRgba(pixels, 2U, 2U, 255U, 0U, 0U);
     CHECK(SetupCtx(&context, &capture) == 0);
     CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, pixels, 2U, 2U, 8U, 40U) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 2U, 2U, 8U, 40U) == TERMAGE_STATUS_OK);
     CaptureClear(&capture);
-    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(CollectTransmitGroups(&capture, &groups, &groupCount) == 0);
     CHECK(groupCount >= 1U);
     CHECK(groups[0].format == 24U);
@@ -709,11 +692,9 @@ static int TestAlphaFrameRgba32(void)
     FillAlphaRgba(pixels, 2U, 2U, 0U, 255U, 0U, 128U);
     CHECK(SetupCtx(&context, &capture) == 0);
     CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, pixels, 2U, 2U, 8U, 40U) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 2U, 2U, 8U, 40U) == TERMAGE_STATUS_OK);
     CaptureClear(&capture);
-    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(CollectTransmitGroups(&capture, &groups, &groupCount) == 0);
     CHECK(groupCount >= 1U);
     CHECK(groups[0].format == 32U);
@@ -742,13 +723,10 @@ static int TestMixedRootOpaqueLaterAlpha(void)
     FillAlphaRgba(later, 2U, 2U, 40U, 50U, 60U, 200U);
     CHECK(SetupCtx(&context, &capture) == 0);
     CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, root, 2U, 2U, 8U, 40U) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, later, 2U, 2U, 8U, 40U) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, root, 2U, 2U, 8U, 40U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, later, 2U, 2U, 8U, 40U) == TERMAGE_STATUS_OK);
     CaptureClear(&capture);
-    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(CollectTransmitGroups(&capture, &groups, &groupCount) == 0);
     CHECK(groupCount >= 2U);
     CHECK(groups[0].format == 24U);
@@ -780,8 +758,10 @@ static int TestZlibEnabledCompresses(void)
     TransmitGroup *groups = NULL;
     size_t groupCount = 0;
     uint8_t *inflated = NULL;
+    uint8_t *expectedCompressed = NULL;
     size_t inflatedLen = 0;
     size_t expectedRgb;
+    KittyAnimEncodeCounters encodeCounters;
 
     pixels = malloc((size_t)W * (size_t)H * 4U);
     CHECK(pixels != NULL);
@@ -790,21 +770,43 @@ static int TestZlibEnabledCompresses(void)
 
     CHECK(SetupCtx(&context, &capture) == 0);
     CHECK(((Context *)context)->capabilities.kittyZlib);
+    CHECK(setenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL", "6", 1) == 0);
     CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, pixels, (uint32_t)W,
-                                       (uint32_t)H, (uint32_t)W * 4U, 40U) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, (uint32_t)W, (uint32_t)H,
+                                       (uint32_t)W * 4U, 40U)
+          == TERMAGE_STATUS_OK);
     CaptureClear(&capture);
-    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    encodeCounters = KittyGraphicsAnim_DebugGetEncodeCounters(((Animation *)animation)->renderer);
+    CHECK(encodeCounters.opaqueScans == 1U);
+    CHECK(encodeCounters.packs == 1U);
+    CHECK(encodeCounters.compressions == 1U);
     CHECK(CaptureContainsCString(&capture, "o=z"));
     CHECK(CollectTransmitGroups(&capture, &groups, &groupCount) == 0);
     CHECK(groupCount >= 1U);
     CHECK(groups[0].hasOz);
     CHECK(groups[0].format == 24U);
     CHECK(groups[0].rawLen < expectedRgb);
-    CHECK(DecompressZlib(groups[0].raw, groups[0].rawLen, expectedRgb,
-                         &inflated, &inflatedLen) == 0);
+    {
+        mz_ulong expectedLen = mz_compressBound((mz_ulong)expectedRgb);
+        uint8_t *expectedRaw = malloc(expectedRgb);
+        CHECK(expectedRaw != NULL);
+        expectedCompressed = malloc((size_t)expectedLen);
+        CHECK(expectedCompressed != NULL);
+        for (size_t i = 0U; i < (size_t)W * H; ++i)
+        {
+            expectedRaw[i * 3U] = 7U;
+            expectedRaw[i * 3U + 1U] = 8U;
+            expectedRaw[i * 3U + 2U] = 9U;
+        }
+        CHECK(mz_compress2(expectedCompressed, &expectedLen, expectedRaw, (mz_ulong)expectedRgb, 6)
+              == MZ_OK);
+        CHECK(groups[0].rawLen == (size_t)expectedLen);
+        CHECK(memcmp(groups[0].raw, expectedCompressed, (size_t)expectedLen) == 0);
+        free(expectedRaw);
+    }
+    CHECK(DecompressZlib(groups[0].raw, groups[0].rawLen, expectedRgb, &inflated, &inflatedLen)
+          == 0);
     CHECK(inflatedLen == expectedRgb);
     {
         size_t i;
@@ -818,11 +820,60 @@ static int TestZlibEnabledCompresses(void)
     }
 
     free(inflated);
+    free(expectedCompressed);
     FreeTransmitGroups(groups, groupCount);
     free(pixels);
     termage_animation_destroy(animation);
     termage_context_destroy(context);
     CaptureFree(&capture);
+    return 0;
+}
+
+static int TestZlibInvalidLevelWarning(const char *value)
+{
+    termage_context *context = NULL;
+    termage_animation *animation = NULL;
+    Capture capture;
+    termage_placement placement = DefaultPlacement();
+    uint8_t pixels[4U * 4U * 4U];
+    uint64_t nextDue = 0U;
+    FILE *warningFile;
+    int savedStderr;
+    char warning[160];
+    size_t warningLength;
+
+    FillOpaqueRgba(pixels, 4U, 4U, 7U, 8U, 9U);
+    CHECK(SetupCtx(&context, &capture) == 0);
+    CHECK(setenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL", value, 1) == 0);
+    CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 4U, 4U, 16U, 40U) == TERMAGE_STATUS_OK);
+    warningFile = tmpfile();
+    CHECK(warningFile != NULL);
+    savedStderr = dup(STDERR_FILENO);
+    CHECK(savedStderr >= 0);
+    CHECK(dup2(fileno(warningFile), STDERR_FILENO) >= 0);
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(fflush(stderr) == 0);
+    CHECK(dup2(savedStderr, STDERR_FILENO) >= 0);
+    close(savedStderr);
+    CHECK(((Animation *)animation)->renderer->kittyZlibLevel == 6);
+    CHECK(fflush(warningFile) == 0);
+    CHECK(fseek(warningFile, 0L, SEEK_SET) == 0);
+    warningLength = fread(warning, 1U, sizeof warning - 1U, warningFile);
+    warning[warningLength] = '\0';
+    CHECK(strstr(warning, "invalid TERMAGE_KITTY_ANIM_ZLIB_LEVEL") != NULL);
+    fclose(warningFile);
+    termage_animation_destroy(animation);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int TestZlibInvalidLevelsFallback(void)
+{
+    CHECK(TestZlibInvalidLevelWarning("invalid") == 0);
+    CHECK(TestZlibInvalidLevelWarning("10") == 0);
+    unsetenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL");
     return 0;
 }
 
@@ -842,8 +893,7 @@ static int TestZlibDisabledNoOz(void)
     CHECK(SetupCtx(&context, &capture) == 0);
     ctx = (Context *)context;
     CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, pixels, 4U, 4U, 16U, 40U) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 4U, 4U, 16U, 40U) == TERMAGE_STATUS_OK);
     internal = (Animation *)animation;
     internal->placement = placement;
     internal->hasPlacement = true;
@@ -908,9 +958,8 @@ static int TestCompressOnlyWhenSmaller(void)
     CHECK(comp != NULL);
     destLen = bound;
 
-    if (mz_compress2(comp, &destLen, rgb, (mz_ulong)expectedRgb,
-                     MZ_DEFAULT_COMPRESSION) == MZ_OK &&
-        (size_t)destLen + 4U < expectedRgb)
+    if (mz_compress2(comp, &destLen, rgb, (mz_ulong)expectedRgb, MZ_DEFAULT_COMPRESSION) == MZ_OK
+        && (size_t)destLen + 4U < expectedRgb)
     {
         expectOz = true;
     }
@@ -922,12 +971,11 @@ static int TestCompressOnlyWhenSmaller(void)
     CHECK(SetupCtx(&context, &capture) == 0);
     CHECK(((Context *)context)->capabilities.kittyZlib);
     CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, pixels, (uint32_t)W,
-                                       (uint32_t)H, (uint32_t)W * 4U, 40U) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, (uint32_t)W, (uint32_t)H,
+                                       (uint32_t)W * 4U, 40U)
+          == TERMAGE_STATUS_OK);
     CaptureClear(&capture);
-    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(CollectTransmitGroups(&capture, &groups, &groupCount) == 0);
     CHECK(groupCount >= 1U);
     CHECK(!groups[0].hasOz);
@@ -964,15 +1012,11 @@ static int TestReusableBuffersMultiFrame(void)
 
     CHECK(SetupCtx(&context, &capture) == 0);
     CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, frame0, 3U, 3U, 12U, 10U) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, frame1, 3U, 3U, 12U, 10U) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, frame2, 3U, 3U, 12U, 10U) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, frame0, 3U, 3U, 12U, 10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, frame1, 3U, 3U, 12U, 10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, frame2, 3U, 3U, 12U, 10U) == TERMAGE_STATUS_OK);
     CaptureClear(&capture);
-    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(CollectTransmitGroups(&capture, &groups, &groupCount) == 0);
     CHECK(groupCount >= 3U);
     CHECK(ExpectRgbPayload(&groups[0], frame0, 3U, 3U) == 0);
@@ -1007,29 +1051,30 @@ static int TestLivePathFormatAndZlib(void)
     CHECK(termage_animation_push_frame_copy(
               animation,
               &(termage_frame_view){.struct_size = sizeof(termage_frame_view),
-                                   .version = TERMAGE_FRAME_VIEW_VERSION,
-                                   .planes = {opaque, NULL, NULL, NULL},
-                                   .strides = {8, 0, 0, 0},
-                                   .width = 2,
-                                   .height = 2,
-                                   .plane_count = 1,
-                                   .format = TERMAGE_PIXFMT_RGBA32},
-              0U, 10000000U) == TERMAGE_STATUS_OK);
+                                    .version = TERMAGE_FRAME_VIEW_VERSION,
+                                    .planes = {opaque, NULL, NULL, NULL},
+                                    .strides = {8, 0, 0, 0},
+                                    .width = 2,
+                                    .height = 2,
+                                    .plane_count = 1,
+                                    .format = TERMAGE_PIXFMT_RGBA32},
+              0U, 10000000U)
+          == TERMAGE_STATUS_OK);
     CHECK(termage_animation_push_frame_copy(
               animation,
               &(termage_frame_view){.struct_size = sizeof(termage_frame_view),
-                                   .version = TERMAGE_FRAME_VIEW_VERSION,
-                                   .planes = {alpha, NULL, NULL, NULL},
-                                   .strides = {8, 0, 0, 0},
-                                   .width = 2,
-                                   .height = 2,
-                                   .plane_count = 1,
-                                   .format = TERMAGE_PIXFMT_RGBA32},
-              10000000U, 10000000U) == TERMAGE_STATUS_OK);
+                                    .version = TERMAGE_FRAME_VIEW_VERSION,
+                                    .planes = {alpha, NULL, NULL, NULL},
+                                    .strides = {8, 0, 0, 0},
+                                    .width = 2,
+                                    .height = 2,
+                                    .plane_count = 1,
+                                    .format = TERMAGE_PIXFMT_RGBA32},
+              10000000U, 10000000U)
+          == TERMAGE_STATUS_OK);
 
     CaptureClear(&capture);
-    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(CaptureContainsCString(&capture, "a=T"));
     CHECK(CaptureContainsCString(&capture, "f=24"));
     CHECK(CollectTransmitGroups(&capture, &groups, &groupCount) == 0);
@@ -1042,8 +1087,7 @@ static int TestLivePathFormatAndZlib(void)
     groupCount = 0;
     afterPrepare = capture.count;
 
-    CHECK(termage_animation_tick(animation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(animation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     {
         Capture suffix;
 
@@ -1084,6 +1128,7 @@ static int TestLivePathZlibOptional(void)
     TransmitGroup *groups = NULL;
     size_t groupCount = 0;
     uint8_t *inflated = NULL;
+    uint8_t *expectedCompressed = NULL;
     size_t inflatedLen = 0;
     size_t expectedRgb;
 
@@ -1097,32 +1142,96 @@ static int TestLivePathZlibOptional(void)
     CHECK(termage_animation_push_frame_copy(
               animation,
               &(termage_frame_view){.struct_size = sizeof(termage_frame_view),
-                                   .version = TERMAGE_FRAME_VIEW_VERSION,
-                                   .planes = {pixels, NULL, NULL, NULL},
-                                   .strides = {(ptrdiff_t)W * 4, 0, 0, 0},
-                                   .width = (uint32_t)W,
-                                   .height = (uint32_t)H,
-                                   .plane_count = 1,
-                                   .format = TERMAGE_PIXFMT_RGBA32},
-              0U, 10000000U) == TERMAGE_STATUS_OK);
+                                    .version = TERMAGE_FRAME_VIEW_VERSION,
+                                    .planes = {pixels, NULL, NULL, NULL},
+                                    .strides = {(ptrdiff_t)W * 4, 0, 0, 0},
+                                    .width = (uint32_t)W,
+                                    .height = (uint32_t)H,
+                                    .plane_count = 1,
+                                    .format = TERMAGE_PIXFMT_RGBA32},
+              0U, 10000000U)
+          == TERMAGE_STATUS_OK);
     CaptureClear(&capture);
-    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(CaptureContainsCString(&capture, "o=z"));
     CHECK(CollectTransmitGroups(&capture, &groups, &groupCount) == 0);
     CHECK(groupCount >= 1U);
     CHECK(groups[0].hasOz);
     CHECK(groups[0].format == 24U);
-    CHECK(DecompressZlib(groups[0].raw, groups[0].rawLen, expectedRgb,
-                         &inflated, &inflatedLen) == 0);
+    CHECK(DecompressZlib(groups[0].raw, groups[0].rawLen, expectedRgb, &inflated, &inflatedLen)
+          == 0);
     CHECK(inflatedLen == expectedRgb);
+    {
+        uint8_t *expectedRaw = malloc(expectedRgb);
+        mz_ulong expectedLen = mz_compressBound((mz_ulong)expectedRgb);
+        CHECK(expectedRaw != NULL);
+        expectedCompressed = malloc((size_t)expectedLen);
+        CHECK(expectedCompressed != NULL);
+        for (size_t i = 0U; i < (size_t)W * H; ++i)
+        {
+            expectedRaw[i * 3U] = 5U;
+            expectedRaw[i * 3U + 1U] = 6U;
+            expectedRaw[i * 3U + 2U] = 7U;
+        }
+        CHECK(mz_compress2(expectedCompressed, &expectedLen, expectedRaw, (mz_ulong)expectedRgb, 1)
+              == MZ_OK);
+        CHECK(groups[0].rawLen == (size_t)expectedLen);
+        CHECK(memcmp(groups[0].raw, expectedCompressed, (size_t)expectedLen) == 0);
+        free(expectedRaw);
+    }
 
     free(inflated);
+    free(expectedCompressed);
     FreeTransmitGroups(groups, groupCount);
     free(pixels);
     termage_animation_destroy(animation);
     termage_context_destroy(context);
     CaptureFree(&capture);
+    return 0;
+}
+
+static int TestCompressionLevelsForGradient(void)
+{
+    enum
+    {
+        W = 128,
+        H = 128
+    };
+    uint8_t *rgba = malloc((size_t)W * H * 4U);
+    uint8_t *rgb = malloc((size_t)W * H * 3U);
+    uint8_t *level1 = NULL;
+    uint8_t *level6 = NULL;
+    mz_ulong level1Len;
+    mz_ulong level6Len;
+    size_t index;
+
+    CHECK(rgba != NULL && rgb != NULL);
+    for (index = 0U; index < (size_t)W * H; ++index)
+    {
+        uint32_t x = (uint32_t)(index % W);
+        uint32_t y = (uint32_t)(index / W);
+        rgba[index * 4U] = (uint8_t)(x * 3U + y);
+        rgba[index * 4U + 1U] = (uint8_t)(y * 5U + x);
+        rgba[index * 4U + 2U] = (uint8_t)(x ^ y);
+        rgba[index * 4U + 3U] = 255U;
+        rgb[index * 3U] = rgba[index * 4U];
+        rgb[index * 3U + 1U] = rgba[index * 4U + 1U];
+        rgb[index * 3U + 2U] = rgba[index * 4U + 2U];
+    }
+
+    level1Len = mz_compressBound((mz_ulong)((size_t)W * H * 3U));
+    level6Len = level1Len;
+    level1 = malloc((size_t)level1Len);
+    level6 = malloc((size_t)level6Len);
+    CHECK(level1 != NULL && level6 != NULL);
+    CHECK(mz_compress2(level1, &level1Len, rgb, (mz_ulong)((size_t)W * H * 3U), 1) == MZ_OK);
+    CHECK(mz_compress2(level6, &level6Len, rgb, (mz_ulong)((size_t)W * H * 3U), 6) == MZ_OK);
+    CHECK((uint64_t)level1Len * 2U <= (uint64_t)level6Len * 3U);
+
+    free(level6);
+    free(level1);
+    free(rgb);
+    free(rgba);
     return 0;
 }
 
@@ -1148,6 +1257,11 @@ int main(void)
         return 1;
     }
 
+    if (TestZlibInvalidLevelsFallback() != 0)
+    {
+        return 1;
+    }
+
     if (TestZlibDisabledNoOz() != 0)
     {
         return 1;
@@ -1169,6 +1283,11 @@ int main(void)
     }
 
     if (TestLivePathZlibOptional() != 0)
+    {
+        return 1;
+    }
+
+    if (TestCompressionLevelsForGradient() != 0)
     {
         return 1;
     }

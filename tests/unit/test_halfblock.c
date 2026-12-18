@@ -597,6 +597,16 @@ static int TestPreparedSessionDiffing(void)
     CHECK(!CaptureContainsCString(&capture, "\x1b[1;1H"));
 
     CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
+    CHECK(context->halfblockCurrentCells == NULL);
+    CHECK(context->halfblockPreviousCells == NULL);
+    CHECK(context->halfblockScaled.data == NULL);
+    CHECK(context->halfblockFrame.data == NULL);
+    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(context->halfblockSessionPrepared);
+    CHECK(context->halfblockPreviousValid);
+    CHECK(context->halfblockDenseFrames == 1U);
+    CHECK(context->halfblockLastOutputBytes > 0U);
+    CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
     termage_animation_destroy(publicAnimation);
     termage_context_destroy(publicContext);
     CaptureFree(&capture);

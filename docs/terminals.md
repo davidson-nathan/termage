@@ -34,14 +34,23 @@ ignored depending on settings.
 
 ### Kitty graphics feature bits (per host)
 
-| Host | `t=d` | `f=100` | `t=f` | `t=s` | `z` | `U=1` | Notes |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| kitty 0.28+ | yes | yes | yes (local) | off in termage | yes | yes | Reference implementation |
-| ghostty 1.0+ | yes | yes | varies | — | yes | yes | Treat as Kitty-compatible |
-| wezTerm 202402+ | yes | yes | varies | — | yes | partial | Rank prefers Kitty when advertised |
-| Konsole 22.12+ | yes | yes | no (termage) | — | partial | partial | Env-detected; termage forces `t=d` |
+| Host | `t=d` | `f=100` | `t=f` | `t=s` | `z` | `U=1` | `a=p` reuse | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| kitty 0.28+ | yes | yes | yes (local) | off in termage | yes | yes | yes | Reference implementation |
+| ghostty 1.0+ | yes | yes | varies | — | yes | yes | yes | Treat as Kitty-compatible |
+| wezTerm 202402+ | yes | yes | varies | — | yes | partial | no | Rank prefers Kitty when advertised |
+| Konsole 22.12+ | yes | yes | no (termage) | — | partial | partial | no | Env-detected; termage forces `t=d` |
 
-Termage keeps the `t=s` shared-memory transport disabled.
+Termage keeps the `t=s` shared-memory transport disabled. Kitty and Ghostty
+reuse an already-transmitted still raster with an `a=p` placement-only command
+when the image is redrawn at the same raster dimensions and format; Konsole,
+unknown hosts, tmux wrappers, and animation sessions retransmit instead. See
+[Redraw reuse](protocols/kitty-graphics.md#redraw-reuse-ap) for the full gating
+rules.
+
+SIXEL palette dithering is an application setting (`sixel_dither` or the
+viewer's `--dither`), not a terminal capability. See
+[SIXEL palette and dithering](renderers.md#sixel-palette-and-dithering).
 
 ## Terminal settings
 
@@ -73,6 +82,14 @@ Termage keeps the `t=s` shared-memory transport disabled.
   QOI, SVG, resized or offset placements, oversized payloads, loop-count
   overrides, and post-load frame mutations are scaled/composited and encoded as
   PNG.
+- For non-retained-PNG stills, Kitty sends raw pixels (`f=24`/`f=32`) by
+  default on local sessions. With
+  `TERMAGE_KITTY_GRAPHICS_PAYLOAD=auto` (the default), a session where
+  `SSH_TTY`, `SSH_CONNECTION`, or `SSH_CLIENT` is non-empty wraps the pixels as
+  PNG (`f=100`). `raw` and `png` force one form;
+  `TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD=0` maps to `raw` when the newer variable
+  is unset. The values are resolved when the context is created. See
+  [Kitty payload selection](protocols/kitty-graphics.md#payload-selection).
 - Kitty uses `t=f,f=100` only on Kitty or Ghostty hosts, for a retained PNG path
   that is revalidated as a readable regular local file at draw time. The path is
   never used on Konsole, unknown terminals, or when `SSH_TTY`, `SSH_CONNECTION`,
@@ -80,6 +97,10 @@ Termage keeps the `t=s` shared-memory transport disabled.
   `TERM_PROGRAM=konsole`) take precedence over Kitty or Ghostty markers. SSH,
   missing or changed files, unsafe paths, and file validation failures use
   direct `t=d,f=100` with the retained PNG bytes.
+- On a second still draw at the same raster size and format, Kitty and Ghostty
+  may receive an `a=p` placement-only command with no payload. Reuse is
+  disabled under tmux, on Konsole or unknown hosts, during animation sessions,
+  and when any SSH variable is non-empty.
 - Kitty image IDs belong to the creating termage context. Context teardown emits
   one `d=i,i=<id>` command per ID it registered; it does not use the
   protocol-wide `d=a` delete-all command. Images remain caller-owned and may be

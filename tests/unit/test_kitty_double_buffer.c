@@ -12,14 +12,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 typedef struct Capture
@@ -111,8 +111,8 @@ static int CaptureContainsCString(const Capture *capture, const char *text)
     return 0;
 }
 
-static void FillOpaque(uint8_t *pixels, uint32_t width, uint32_t height,
-                       uint8_t r, uint8_t g, uint8_t b)
+static void FillOpaque(uint8_t *pixels, uint32_t width, uint32_t height, uint8_t r, uint8_t g,
+                       uint8_t b)
 {
     size_t i;
     size_t count = (size_t)width * (size_t)height;
@@ -176,14 +176,12 @@ static int FeedTwoFrames(termage_animation *anim, uint8_t *red, uint8_t *blue)
     FillOpaque(red, 2U, 2U, 255U, 0U, 0U);
     FillOpaque(blue, 2U, 2U, 0U, 0U, 255U);
 
-    if (termage_animation_feed_frame(anim, red, 2, 2, 8, 40) !=
-        TERMAGE_STATUS_OK)
+    if (termage_animation_feed_frame(anim, red, 2, 2, 8, 40) != TERMAGE_STATUS_OK)
     {
         return -1;
     }
 
-    if (termage_animation_feed_frame(anim, blue, 2, 2, 8, 40) !=
-        TERMAGE_STATUS_OK)
+    if (termage_animation_feed_frame(anim, blue, 2, 2, 8, 40) != TERMAGE_STATUS_OK)
     {
         return -1;
     }
@@ -191,13 +189,11 @@ static int FeedTwoFrames(termage_animation *anim, uint8_t *red, uint8_t *blue)
     return termage_animation_set_loop(anim, 0) == TERMAGE_STATUS_OK ? 0 : -1;
 }
 
-static int AssertNoAnimControl(const Capture *capture,
-                               const KittyAnimCommand *commands, size_t count)
+static int AssertNoAnimControl(const Capture *capture, const KittyAnimCommand *commands,
+                               size_t count)
 {
-    CHECK(KittyAnimParser_CountAction(commands, count, KITTY_ANIM_ACTION_F) ==
-          0U);
-    CHECK(KittyAnimParser_CountAction(commands, count, KITTY_ANIM_ACTION_A) ==
-          0U);
+    CHECK(KittyAnimParser_CountAction(commands, count, KITTY_ANIM_ACTION_F) == 0U);
+    CHECK(KittyAnimParser_CountAction(commands, count, KITTY_ANIM_ACTION_A) == 0U);
     CHECK(!CaptureContainsCString(capture, "a=f,"));
     CHECK(!CaptureContainsCString(capture, "a=a,"));
     CHECK(!CaptureContainsCString(capture, "t=s"));
@@ -236,8 +232,7 @@ static int TestAlternatingSlots(void)
     CHECK(internal->renderer->kittyDbPrepared);
     CHECK(internal->renderer->kittyDbImageIds[0] != 0U);
     CHECK(internal->renderer->kittyDbImageIds[1] != 0U);
-    CHECK(internal->renderer->kittyDbImageIds[0] !=
-          internal->renderer->kittyDbImageIds[1]);
+    CHECK(internal->renderer->kittyDbImageIds[0] != internal->renderer->kittyDbImageIds[1]);
     id0 = internal->renderer->kittyDbImageIds[0];
     id1 = internal->renderer->kittyDbImageIds[1];
     CHECK(raw->kittyGraphicsLiveCount == 2U);
@@ -245,23 +240,20 @@ static int TestAlternatingSlots(void)
     /* Advance a few host-paced frames so both slots are used. */
     for (i = 0; i < 3U; ++i)
     {
-        CHECK(termage_animation_tick(anim, nextDue, &nextDue) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_tick(anim, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     }
 
-    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                                &commandCount) == 0);
+    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) == 0);
     CHECK(KittyAnimParser_ValidateChunking(commands, commandCount) == 0);
     CHECK(AssertNoAnimControl(&capture, commands, commandCount) == 0);
-    CHECK(KittyAnimParser_CountTransmissions(commands, commandCount,
-                                             KITTY_ANIM_ACTION_T) >= 2U);
+    CHECK(KittyAnimParser_CountTransmissions(commands, commandCount, KITTY_ANIM_ACTION_T) >= 2U);
 
     memset(tIds, 0, sizeof tIds);
 
     for (i = 0; i < commandCount && tIndex < 4U; ++i)
     {
-        if (commands[i].action == KITTY_ANIM_ACTION_T &&
-            (i == 0U || !commands[i - 1U].continuation))
+        if (commands[i].action == KITTY_ANIM_ACTION_T
+            && (i == 0U || !commands[i - 1U].continuation))
         {
             tIds[tIndex] = commands[i].imageId;
             tIndex += 1U;
@@ -289,8 +281,8 @@ static int TestAlternatingSlots(void)
 
 /* Drive strategy D after ResolveBackend so capability overrides stick
  * (play() would re-apply the vtable record). */
-static int PlayDoubleBufferDirect(termage_animation *animation, Capture *capture,
-                                  bool placementIds, bool synchronized)
+static int PlayDoubleBufferDirect(termage_animation *animation, Capture *capture, bool placementIds,
+                                  bool synchronized)
 {
     Animation *internal = (Animation *)animation;
     Context *ctx;
@@ -343,6 +335,16 @@ static int PlayDoubleBufferDirect(termage_animation *animation, Capture *capture
         return -1;
     }
 
+    {
+        KittyAnimEncodeCounters counters =
+            KittyGraphicsAnim_DebugGetEncodeCounters(internal->renderer);
+
+        if (counters.opaqueScans != 1U || counters.packs != 1U || counters.compressions != 1U)
+        {
+            return -1;
+        }
+    }
+
     return 0;
 }
 
@@ -364,8 +366,7 @@ static int TestPlacementIdsGated(void)
     CHECK(FeedTwoFrames(anim, red, blue) == 0);
 
     CHECK(PlayDoubleBufferDirect(anim, &capture, false, false) == 0);
-    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                                &commandCount) == 0);
+    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) == 0);
     CHECK(AssertNoAnimControl(&capture, commands, commandCount) == 0);
 
     for (i = 0; i < commandCount; ++i)
@@ -378,8 +379,7 @@ static int TestPlacementIdsGated(void)
     commands = NULL;
     commandCount = 0U;
 
-    CHECK(KittyGraphicsAnim_DoubleBufferStop((Animation *)anim) ==
-          TERMAGE_STATUS_OK);
+    CHECK(KittyGraphicsAnim_DoubleBufferStop((Animation *)anim) == TERMAGE_STATUS_OK);
     (void)AnimationRenderer_Stop((Animation *)anim);
     termage_animation_destroy(anim);
     CaptureFree(&capture);
@@ -395,8 +395,7 @@ static int TestPlacementIdsGated(void)
     CHECK(internal->renderer->kittyDbPlacementIds[0] == 1U);
     CHECK(internal->renderer->kittyDbPlacementIds[1] == 2U);
 
-    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                                &commandCount) == 0);
+    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) == 0);
     CHECK(AssertNoAnimControl(&capture, commands, commandCount) == 0);
     {
         uint32_t seenP1 = 0U;
@@ -404,11 +403,10 @@ static int TestPlacementIdsGated(void)
 
         for (i = 0; i < commandCount; ++i)
         {
-            if (commands[i].action == KITTY_ANIM_ACTION_T &&
-                (i == 0U || !commands[i - 1U].continuation))
+            if (commands[i].action == KITTY_ANIM_ACTION_T
+                && (i == 0U || !commands[i - 1U].continuation))
             {
-                CHECK(commands[i].placementId == 1U ||
-                      commands[i].placementId == 2U);
+                CHECK(commands[i].placementId == 1U || commands[i].placementId == 2U);
 
                 if (commands[i].placementId == 1U)
                 {
@@ -476,8 +474,7 @@ static int TestSynchronizedGated(void)
         size_t begins = 0U;
         size_t ends = 0U;
 
-        CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                                    &commandCount) == 0);
+        CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) == 0);
         CHECK(AssertNoAnimControl(&capture, commands, commandCount) == 0);
         KittyAnimParser_Free(commands, commandCount);
 
@@ -541,8 +538,7 @@ static int TestStopDeletesBoth(void)
     CHECK(termage_animation_create(ctx, &anim) == TERMAGE_STATUS_OK);
     CHECK(FeedTwoFrames(anim, red, blue) == 0);
 
-    CHECK(termage_animation_play(anim, &placement, 0, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(anim, &placement, 0, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(termage_animation_tick(anim, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     internal = (Animation *)anim;
     id0 = internal->renderer->kittyDbImageIds[0];
@@ -555,8 +551,7 @@ static int TestStopDeletesBoth(void)
     CHECK(raw->kittyGraphicsLiveCount == 0U);
     CHECK(!CaptureContainsCString(&capture, "a=d,d=a"));
 
-    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                                &commandCount) == 0);
+    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) == 0);
 
     for (i = 0; i < commandCount; ++i)
     {
@@ -604,8 +599,7 @@ static int TestFailedUploadRetainsOld(void)
     CHECK(termage_animation_create(ctx, &anim) == TERMAGE_STATUS_OK);
     CHECK(FeedTwoFrames(anim, red, blue) == 0);
 
-    CHECK(termage_animation_play(anim, &placement, 0, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(anim, &placement, 0, &nextDue) == TERMAGE_STATUS_OK);
     internal = (Animation *)anim;
     CHECK(internal->renderer->kittyDbPrepared);
     CHECK(internal->renderer->kittyDbActive == 0U);
@@ -679,17 +673,14 @@ static int TestSoftFailFallsBackToSingle(void)
     internal->playing = true;
     internal->currentIndex = 0U;
     CHECK(AnimationRenderer_Submit(internal) == TERMAGE_STATUS_OK);
-    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                                &commandCount) == 0);
-    CHECK(KittyAnimParser_CountTransmissions(commands, commandCount,
-                                             KITTY_ANIM_ACTION_T) >= 1U);
+    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) == 0);
+    CHECK(KittyAnimParser_CountTransmissions(commands, commandCount, KITTY_ANIM_ACTION_T) >= 1U);
     CHECK(AssertNoAnimControl(&capture, commands, commandCount) == 0);
     KittyAnimParser_Free(commands, commandCount);
 
     /* DoubleBufferPrepare soft-fails when animation capability is on. */
     raw->capabilities.kittyGraphicsAnimation = true;
-    CHECK(KittyGraphicsAnim_DoubleBufferPrepare(internal) ==
-          TERMAGE_STATUS_UNSUPPORTED);
+    CHECK(KittyGraphicsAnim_DoubleBufferPrepare(internal) == TERMAGE_STATUS_UNSUPPORTED);
     CHECK(!internal->renderer->kittyDbPrepared);
 
     (void)AnimationRenderer_Stop(internal);
@@ -742,12 +733,9 @@ static int TestAnimCapabilityUnchanged(void)
     CHECK(nextDue == 0);
     CHECK(internal->renderer == NULL || !internal->renderer->kittyDbPrepared);
 
-    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands,
-                                &commandCount) == 0);
-    CHECK(KittyAnimParser_CountTransmissions(commands, commandCount,
-                                             KITTY_ANIM_ACTION_F) >= 1U);
-    CHECK(KittyAnimParser_CountAction(commands, commandCount,
-                                      KITTY_ANIM_ACTION_A) >= 1U);
+    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands, &commandCount) == 0);
+    CHECK(KittyAnimParser_CountTransmissions(commands, commandCount, KITTY_ANIM_ACTION_F) >= 1U);
+    CHECK(KittyAnimParser_CountAction(commands, commandCount, KITTY_ANIM_ACTION_A) >= 1U);
     KittyAnimParser_Free(commands, commandCount);
 
     CHECK(termage_animation_stop(anim) == TERMAGE_STATUS_OK);

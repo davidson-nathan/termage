@@ -3,6 +3,8 @@
 #include "cell_common.h"
 #include "geometry.h"
 
+#include <stdlib.h>
+
 static uint32_t DotCell_Depth(const Context *context)
 {
     return context->colorDepthHint == 16 || context->colorDepthHint == 256
@@ -125,6 +127,238 @@ static void DotCell_EncodeCell(const Image *sample, uint32_t x0, uint32_t y0, ui
     *codepoint = 0x2800U + mask;
 }
 
+static void DotCell_StopSession(Context *context)
+{
+    if (context == NULL)
+        return;
+    free(context->dotCellCurrentCells);
+    free(context->dotCellPreviousCells);
+    context->dotCellCurrentCells = NULL;
+    context->dotCellPreviousCells = NULL;
+    context->dotCellCellCount = 0U;
+    context->dotCellSampleWidth = 0U;
+    context->dotCellSampleHeight = 0U;
+    context->dotCellSessionPrepared = false;
+    context->dotCellPreviousValid = false;
+    context->dotCellLastOutputBytes = 0U;
+    Buffer_Destroy(&context->dotCellScaled);
+    Buffer_Destroy(&context->dotCellFrame);
+}
+
+static termage_status DotCell_PrepareSession(Context *context)
+{
+    uint32_t grid;
+    uint64_t width;
+    uint64_t height;
+    uint64_t cells;
+    size_t pixelCount;
+    size_t sampleBytes;
+
+    if (context == NULL || !context->rendererTargetValid || context->rendererTargetCellCols == 0U
+        || context->rendererTargetCellRows == 0U)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    DotCell_StopSession(context);
+    grid = context->cellResolution == TERMAGE_CELL_RESOLUTION_LOW      ? 2U
+           : context->cellResolution == TERMAGE_CELL_RESOLUTION_MEDIUM ? 4U
+                                                                       : 8U;
+    width = (uint64_t)context->rendererTargetCellCols * grid;
+    height = (uint64_t)context->rendererTargetCellRows * grid;
+    cells = (uint64_t)context->rendererTargetCellCols * context->rendererTargetCellRows;
+    if (width == 0U || height == 0U || width > TERMAGE_MAX_IMAGE_DIMENSION
+        || height > TERMAGE_MAX_IMAGE_DIMENSION || cells > TERMAGE_MAX_IMAGE_PIXELS
+        || cells > SIZE_MAX / sizeof(termage_cell) || height > SIZE_MAX / (size_t)width
+        || !Termage_SizeMul((size_t)width, (size_t)height, &pixelCount)
+        || pixelCount > TERMAGE_MAX_IMAGE_PIXELS || !Termage_SizeMul(pixelCount, 4U, &sampleBytes)
+        || sampleBytes > TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+
+    context->dotCellCurrentCells = calloc((size_t)cells, sizeof(termage_cell));
+    context->dotCellPreviousCells = calloc((size_t)cells, sizeof(termage_cell));
+    if (context->dotCellCurrentCells == NULL || context->dotCellPreviousCells == NULL
+        || !Buffer_InitLimited(&context->dotCellScaled, sampleBytes,
+                               TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+        || !Buffer_InitLimited(&context->dotCellFrame, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
+    {
+        DotCell_StopSession(context);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    context->dotCellCellCount = (size_t)cells;
+    context->dotCellSampleWidth = (uint32_t)width;
+    context->dotCellSampleHeight = (uint32_t)height;
+    context->dotCellSessionPrepared = true;
+    return TERMAGE_STATUS_OK;
+}
+
+static termage_status DotCell_DrawSession(Context *context, const Image *image)
+{
+    Image scaled;
+    uint32_t grid;
+    uint32_t left = context->rendererTargetCellCol - 1U;
+    uint32_t top = context->rendererTargetCellRow - 1U;
+    uint32_t cols = context->rendererTargetCellCols;
+    uint32_t rows = context->rendererTargetCellRows;
+    size_t changed = 0U;
+    bool dense;
+    bool protectedCell = false;
+    termage_status status;
+
+    grid = context->cellResolution == TERMAGE_CELL_RESOLUTION_LOW      ? 2U
+           : context->cellResolution == TERMAGE_CELL_RESOLUTION_MEDIUM ? 4U
+                                                                       : 8U;
+    context->dotCellScaled.count =
+        (size_t)context->dotCellSampleWidth * context->dotCellSampleHeight * 4U;
+    status = Scale_BoxToBuffer(image, context->dotCellSampleWidth, context->dotCellSampleHeight,
+                               context->dotCellScaled.data, context->dotCellScaled.capacity);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    memset(&scaled, 0, sizeof scaled);
+    scaled.pixels = context->dotCellScaled.data;
+    scaled.width = context->dotCellSampleWidth;
+    scaled.height = context->dotCellSampleHeight;
+    scaled.stride = scaled.width * 4U;
+    Composite_OverBg(&scaled, context->backgroundRgba);
+    if (context->cellDither == TERMAGE_CELL_DITHER_FS)
+        CellCommon_Dither(&scaled, (int)DotCell_Depth(context));
+
+    for (uint32_t row = 0U; row < rows; ++row)
+    {
+        for (uint32_t col = 0U; col < cols; ++col)
+        {
+            size_t index = (size_t)row * cols + col;
+            uint8_t background[3];
+            uint8_t foreground[3];
+            uint32_t codepoint;
+            uint32_t fgRgb;
+            uint32_t bgRgb;
+            DotCell_EncodeCell(&scaled, col * grid, row * grid, grid,
+                               context->cellResolution == TERMAGE_CELL_RESOLUTION_LOW, background,
+                               foreground, &codepoint);
+            fgRgb = ((uint32_t)foreground[0] << 16U) | ((uint32_t)foreground[1] << 8U)
+                    | foreground[2] | ((codepoint - 0x2800U) << 24U);
+            bgRgb =
+                ((uint32_t)background[0] << 16U) | ((uint32_t)background[1] << 8U) | background[2];
+            context->dotCellCurrentCells[index].fg = fgRgb;
+            context->dotCellCurrentCells[index].bg = bgRgb;
+            if (Context_Occluded(context, left + col + 1U, top + row + 1U))
+                protectedCell = true;
+            else if (!context->dotCellPreviousValid
+                     || !CellCommon_CellEqual(&context->dotCellCurrentCells[index],
+                                              &context->dotCellPreviousCells[index]))
+                changed += 1U;
+        }
+    }
+
+    context->dotCellLastOutputBytes = 0U;
+    if (changed == 0U)
+    {
+        if (protectedCell)
+            context->dotCellPreviousValid = false;
+        return TERMAGE_STATUS_OK;
+    }
+    dense =
+        !context->dotCellPreviousValid || CellCommon_IsDense(changed, context->dotCellCellCount);
+    Buffer_Clear(&context->dotCellFrame);
+    for (uint32_t row = 0U; row < rows; ++row)
+    {
+        uint32_t col = 0U;
+        while (col < cols)
+        {
+            uint32_t start;
+            uint32_t end;
+            bool haveSgr = false;
+            CellColorSpec previousFg = {0};
+            CellColorSpec previousBg = {0};
+
+            while (col < cols
+                   && (Context_Occluded(context, left + col + 1U, top + row + 1U)
+                       || (!dense
+                           && CellCommon_CellEqual(
+                               &context->dotCellCurrentCells[(size_t)row * cols + col],
+                               &context->dotCellPreviousCells[(size_t)row * cols + col]))))
+                col += 1U;
+            if (col == cols)
+                break;
+            start = col;
+            col += 1U;
+            if (!dense)
+            {
+                while (col < cols && !Context_Occluded(context, left + col + 1U, top + row + 1U)
+                       && !CellCommon_CellEqual(
+                           &context->dotCellCurrentCells[(size_t)row * cols + col],
+                           &context->dotCellPreviousCells[(size_t)row * cols + col]))
+                    col += 1U;
+            }
+            end = col;
+            if (context->embedded)
+            {
+                if (!Buffer_AppendCString(&context->dotCellFrame, "\x1b[")
+                    || !Buffer_AppendU32(&context->dotCellFrame, top + row + 1U)
+                    || !Buffer_AppendByte(&context->dotCellFrame, ';')
+                    || !Buffer_AppendU32(&context->dotCellFrame, left + start + 1U)
+                    || !Buffer_AppendByte(&context->dotCellFrame, 'H'))
+                    return TERMAGE_STATUS_OUT_OF_MEMORY;
+            }
+            else
+            {
+                status = CellCommon_AppendMove(&context->dotCellFrame, top + row + 1U,
+                                               left + start + 1U);
+                if (status != TERMAGE_STATUS_OK)
+                    return status;
+            }
+            for (uint32_t outputCol = start; outputCol < end; ++outputCol)
+            {
+                const termage_cell *cell =
+                    &context->dotCellCurrentCells[(size_t)row * cols + outputCol];
+                uint32_t mask = cell->fg >> 24U;
+                uint32_t fgRgb = cell->fg & 0xFFFFFFU;
+                CellColorSpec fg;
+                CellColorSpec bg;
+                fg = (CellColorSpec){(uint16_t)DotCell_Depth(context), (uint8_t)(fgRgb >> 16U),
+                                     (uint8_t)(fgRgb >> 8U), (uint8_t)fgRgb, 0U};
+                bg = (CellColorSpec){(uint16_t)DotCell_Depth(context), (uint8_t)(cell->bg >> 16U),
+                                     (uint8_t)(cell->bg >> 8U), (uint8_t)cell->bg, 0U};
+                if (fg.mode == 256U)
+                {
+                    CellCommon_Quantize256(fg.r, fg.g, fg.b, &fg.idx, NULL);
+                    CellCommon_Quantize256(bg.r, bg.g, bg.b, &bg.idx, NULL);
+                }
+                else if (fg.mode == 16U)
+                {
+                    Color_ToSpec16(fg.r, fg.g, fg.b, &fg);
+                    Color_ToSpec16(bg.r, bg.g, bg.b, &bg);
+                }
+                if (!haveSgr || !DotCell_ColorEqual(&fg, &previousFg)
+                    || !DotCell_ColorEqual(&bg, &previousBg))
+                {
+                    status = CellCommon_AppendSgr(&context->dotCellFrame, &fg, &bg);
+                    if (status != TERMAGE_STATUS_OK)
+                        return status;
+                    previousFg = fg;
+                    previousBg = bg;
+                    haveSgr = true;
+                }
+                if (!DotCell_AppendCodepoint(&context->dotCellFrame, 0x2800U + mask))
+                    return TERMAGE_STATUS_OUT_OF_MEMORY;
+            }
+        }
+    }
+    if (!Buffer_AppendCString(&context->dotCellFrame, "\x1b[0m"))
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    status = Context_Emit(context, context->dotCellFrame.data, context->dotCellFrame.count);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    for (size_t index = 0U; index < context->dotCellCellCount; ++index)
+    {
+        uint32_t col = (uint32_t)(index % cols);
+        uint32_t row = (uint32_t)(index / cols);
+        if (!Context_Occluded(context, left + col + 1U, top + row + 1U))
+            context->dotCellPreviousCells[index] = context->dotCellCurrentCells[index];
+    }
+    context->dotCellPreviousValid = !protectedCell;
+    context->dotCellLastOutputBytes = context->dotCellFrame.count;
+    return TERMAGE_STATUS_OK;
+}
+
 static termage_status DotCell_Draw(Context *context, const Image *image,
                                    const termage_placement *placement)
 {
@@ -141,6 +375,8 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
 
     if (context == NULL || image == NULL || placement == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (context->rendererSubmitting && context->dotCellSessionPrepared)
+        return DotCell_DrawSession(context, image);
     grid = context->cellResolution == TERMAGE_CELL_RESOLUTION_LOW      ? 2U
            : context->cellResolution == TERMAGE_CELL_RESOLUTION_MEDIUM ? 4U
                                                                        : 8U;
@@ -322,8 +558,8 @@ static const BackendVTable s_dotCellVTable = {TERMAGE_PROTOCOL_DOT_CELL,
                                               DotCell_DeleteAll,
                                               {false, false, false, false, false, false, false,
                                                true, false, false, false, false, false, true},
-                                              NULL,
-                                              NULL};
+                                              DotCell_PrepareSession,
+                                              DotCell_StopSession};
 
 const BackendVTable *DotCell_GetVTable(void)
 {

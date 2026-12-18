@@ -362,27 +362,6 @@ static termage_status Sixel_EncodeGraphicsAlloc(Buffer *buffer, const QuantizeRe
     return status;
 }
 
-/* SIXEL scrolling is terminal-specific.  In particular, a multiplexer can
- * scroll the text viewport while a non-scrolling SIXEL implementation leaves
- * the cursor at the top of the graphic.  Do not guess from TERM alone: the
- * optional adjustment is used only for a real tty, with a direct fd sink, and
- * after a successful cursor query.  A callback, pipe, file, silent context,
- * query timeout, or unknown grid therefore keeps the historical byte stream
- * unchanged. */
-static bool Sixel_IsScroller(void)
-{
-    const char *term = getenv("TERM");
-    const char *tmux = getenv("TMUX");
-    const char *sty = getenv("STY");
-
-    if ((tmux != NULL && tmux[0] != '\0') || (sty != NULL && sty[0] != '\0'))
-    {
-        return true;
-    }
-
-    return term != NULL && (strncmp(term, "screen", 6u) == 0 || strncmp(term, "tmux", 4u) == 0);
-}
-
 static int Sixel_RemainingMs(const struct timespec *now, const struct timespec *deadline)
 {
     int64_t seconds;
@@ -875,7 +854,7 @@ termage_status Sixel_PrepareSession(Context *context)
     /* The query is deliberately performed once, before the session's cursor
      * save marker and before any synchronized region can be opened. Frame
      * submission uses this prepared geometry and never reads the input tty. */
-    if (Sixel_IsScroller() && context->sixelGridRows > 0u
+    if (context->sixelIsScroller && context->sixelGridRows > 0u
         && Sixel_QueryCursor(context, &context->sixelCursorRow, &context->sixelCursorCol))
     {
         context->sixelCursorValid = true;
@@ -1330,7 +1309,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
                 haveCursor = context->sixelCursorValid;
             }
         }
-        else if (!context->embedded && Sixel_IsScroller())
+        else if (!context->embedded && context->sixelIsScroller)
         {
             gridRows = Sixel_QueryGridRows(context);
             haveCursor = gridRows > 0u && Sixel_QueryCursor(context, &cursorRow, &cursorCol);

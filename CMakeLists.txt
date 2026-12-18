@@ -387,6 +387,12 @@ endfunction()
 add_library(termage_static STATIC ${TERMAGE_SOURCES} ${TERMAGE_VENDOR_SOURCES})
 termage_configure_lib(termage_static)
 
+add_library(termage_bench_static STATIC ${TERMAGE_SOURCES} ${TERMAGE_VENDOR_SOURCES})
+termage_configure_lib(termage_bench_static)
+target_sources(termage_bench_static PRIVATE benchmarks/bench_timing.c)
+set_target_properties(termage_bench_static PROPERTIES OUTPUT_NAME termage_bench)
+target_compile_definitions(termage_bench_static PRIVATE TERMAGE_BENCH_INSTRUMENT=1)
+
 add_library(termage_shared SHARED ${TERMAGE_SOURCES} ${TERMAGE_VENDOR_SOURCES})
 termage_configure_lib(termage_shared)
 set_target_properties(termage_shared PROPERTIES
@@ -507,7 +513,7 @@ set_target_properties(probecap PROPERTIES
     C_EXTENSIONS OFF
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
 
-add_executable(bench_detect "${CMAKE_CURRENT_SOURCE_DIR}/tools/bench-detect.c")
+add_executable(bench_detect "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/bench-detect.c")
 target_link_libraries(bench_detect PRIVATE termage_static m)
 if(TERMAGE_SYSTEM_CODEC_LIBRARIES)
     target_link_libraries(bench_detect PRIVATE ${TERMAGE_SYSTEM_CODEC_LIBRARIES})
@@ -519,4 +525,22 @@ set_target_properties(bench_detect PROPERTIES
     C_STANDARD 17
     C_STANDARD_REQUIRED ON
     C_EXTENSIONS OFF
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/benchmarks")
+
+add_executable(bench_render "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/bench-render.c")
+target_link_libraries(bench_render PRIVATE termage_bench_static m)
+if(TERMAGE_SYSTEM_CODEC_LIBRARIES)
+    target_link_libraries(bench_render PRIVATE ${TERMAGE_SYSTEM_CODEC_LIBRARIES})
+endif()
+target_include_directories(bench_render PRIVATE
+    "${TERMAGE_PUBLIC_INCLUDE_DIR}"
+    ${TERMAGE_PRIVATE_INCLUDE_DIRS})
+target_compile_definitions(bench_render PRIVATE
+    TERMAGE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    TERMAGE_BENCH_INSTRUMENT=1)
+termage_apply_warnings(bench_render)
+set_target_properties(bench_render PROPERTIES
+    C_STANDARD 17
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/benchmarks")

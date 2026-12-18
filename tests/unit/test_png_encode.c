@@ -5,18 +5,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
-static int RoundTrip(const uint8_t *rgba, uint32_t width, uint32_t height,
-                     uint32_t stride)
+static int RoundTrip(const uint8_t *rgba, uint32_t width, uint32_t height, uint32_t stride)
 {
     Buffer png;
     Image *decoded = NULL;
@@ -42,8 +41,7 @@ static int RoundTrip(const uint8_t *rgba, uint32_t width, uint32_t height,
     for (y = 0; y < height; ++y)
     {
         const uint8_t *srcRow = rgba + (size_t)y * (size_t)stride;
-        const uint8_t *dstRow =
-            decoded->pixels + (size_t)y * (size_t)decoded->stride;
+        const uint8_t *dstRow = decoded->pixels + (size_t)y * (size_t)decoded->stride;
 
         CHECK(memcmp(srcRow, dstRow, (size_t)width * 4U) == 0);
     }
@@ -124,25 +122,20 @@ static int TestFailurePaths(void)
     CHECK(Buffer_Init(&png, 0));
 
     status = PngEncode_RgbaToPng(NULL, 1, 1, 4, &png);
-    CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT ||
-          status == TERMAGE_STATUS_ENCODE);
+    CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT || status == TERMAGE_STATUS_ENCODE);
     CHECK(png.count == 0);
 
     status = PngEncode_RgbaToPng(px, 0, 1, 4, &png);
-    CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT ||
-          status == TERMAGE_STATUS_ENCODE);
+    CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT || status == TERMAGE_STATUS_ENCODE);
 
     status = PngEncode_RgbaToPng(px, 1, 0, 4, &png);
-    CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT ||
-          status == TERMAGE_STATUS_ENCODE);
+    CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT || status == TERMAGE_STATUS_ENCODE);
 
     status = PngEncode_RgbaToPng(px, 1, 1, 2, &png); /* stride too small */
-    CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT ||
-          status == TERMAGE_STATUS_ENCODE);
+    CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT || status == TERMAGE_STATUS_ENCODE);
 
     status = PngEncode_RgbaToPng(px, 1, 1, 4, NULL);
-    CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT ||
-          status == TERMAGE_STATUS_ENCODE);
+    CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT || status == TERMAGE_STATUS_ENCODE);
 
     Buffer_Destroy(&png);
     return 0;
@@ -173,6 +166,115 @@ static int TestStridePadding(void)
     return RoundTrip(pixels, 2, 2, 16);
 }
 
+static int FastProfileRoundTrip(const uint8_t *rgba, uint32_t width, uint32_t height,
+                                uint32_t stride)
+{
+    static const uint8_t signature[8] = {0x89U, 'P', 'N', 'G', 0x0DU, 0x0AU, 0x1AU, 0x0AU};
+    Buffer fast;
+    Buffer repeated;
+    Buffer level6;
+    Image *decoded = NULL;
+    termage_status status;
+    uint32_t row;
+
+    CHECK(Buffer_Init(&fast, 0U));
+    CHECK(Buffer_Init(&repeated, 0U));
+    CHECK(Buffer_Init(&level6, 0U));
+    CHECK(PngEncode_RgbaToPngFast(rgba, width, height, stride, &fast) == TERMAGE_STATUS_OK);
+    CHECK(PngEncode_RgbaToPngFast(rgba, width, height, stride, &repeated) == TERMAGE_STATUS_OK);
+    CHECK(PngEncode_RgbaToPng(rgba, width, height, stride, &level6) == TERMAGE_STATUS_OK);
+    CHECK(fast.count >= sizeof signature);
+    CHECK(memcmp(fast.data, signature, sizeof signature) == 0);
+    CHECK(fast.count == repeated.count);
+    CHECK(memcmp(fast.data, repeated.data, fast.count) == 0);
+    CHECK(fast.count * 2U <= level6.count * 3U);
+
+    status = Png_Decode(NULL, fast.data, fast.count, &decoded);
+    CHECK(status == TERMAGE_STATUS_OK);
+    CHECK(decoded != NULL);
+    CHECK(decoded->width == width);
+    CHECK(decoded->height == height);
+    for (row = 0U; row < height; ++row)
+    {
+        CHECK(memcmp(rgba + (size_t)row * stride, decoded->pixels + (size_t)row * decoded->stride,
+                     (size_t)width * 4U)
+              == 0);
+    }
+
+    Image_Destroy(decoded);
+    Buffer_Destroy(&level6);
+    Buffer_Destroy(&repeated);
+    Buffer_Destroy(&fast);
+    return 0;
+}
+
+static int TestFastProfileGradient(void)
+{
+    uint8_t pixels[64U * 64U * 4U];
+    uint32_t y;
+    uint32_t x;
+
+    for (y = 0U; y < 64U; ++y)
+    {
+        for (x = 0U; x < 64U; ++x)
+        {
+            uint8_t *pixel = pixels + ((size_t)y * 64U + x) * 4U;
+            pixel[0] = (uint8_t)(x * 4U);
+            pixel[1] = (uint8_t)(y * 4U);
+            pixel[2] = (uint8_t)((x + y) * 2U);
+            pixel[3] = (uint8_t)((x * 3U + y * 5U) & 0xFFU);
+        }
+    }
+
+    return FastProfileRoundTrip(pixels, 64U, 64U, 64U * 4U);
+}
+
+static int TestFastProfileFixture(void)
+{
+    static const char *const paths[] = {"tests/fixtures/png/rgb_gradient.png",
+                                        "../tests/fixtures/png/rgb_gradient.png",
+                                        "../../tests/fixtures/png/rgb_gradient.png"};
+    uint8_t *data = NULL;
+    size_t size = 0U;
+    size_t index;
+    Image *decoded = NULL;
+    termage_status status;
+    int loaded = 0;
+
+    for (index = 0U; index < sizeof paths / sizeof paths[0]; ++index)
+    {
+        if (File_Read(paths[index], &data, &size) == TERMAGE_STATUS_OK)
+        {
+            loaded = 1;
+            break;
+        }
+    }
+
+    CHECK(loaded != 0);
+    status = Png_Decode(NULL, data, size, &decoded);
+    free(data);
+    CHECK(status == TERMAGE_STATUS_OK);
+    CHECK(decoded != NULL);
+    CHECK(FastProfileRoundTrip(decoded->pixels, decoded->width, decoded->height, decoded->stride)
+          == 0);
+    Image_Destroy(decoded);
+    return 0;
+}
+
+static int TestFastProfileRollback(void)
+{
+    Buffer limited;
+    const uint8_t pixel[4] = {10U, 20U, 30U, 255U};
+
+    CHECK(Buffer_InitLimited(&limited, 0U, 9U));
+    CHECK(Buffer_AppendByte(&limited, (uint8_t)'x'));
+    CHECK(PngEncode_RgbaToPngFast(pixel, 1U, 1U, 4U, &limited) != TERMAGE_STATUS_OK);
+    CHECK(limited.count == 1U);
+    CHECK(limited.data[0] == (uint8_t)'x');
+    Buffer_Destroy(&limited);
+    return 0;
+}
+
 int main(void)
 {
     if (TestKnown4x4() != 0)
@@ -201,6 +303,12 @@ int main(void)
     }
 
     if (TestFailurePaths() != 0)
+    {
+        return 1;
+    }
+
+    if (TestFastProfileFixture() != 0 || TestFastProfileGradient() != 0
+        || TestFastProfileRollback() != 0)
     {
         return 1;
     }

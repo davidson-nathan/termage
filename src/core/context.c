@@ -9,6 +9,89 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+static bool Context_EqualsIgnoreCase(const char *left, const char *right)
+{
+    while (*left != '\0' && *right != '\0')
+    {
+        unsigned char leftChar = (unsigned char)*left;
+        unsigned char rightChar = (unsigned char)*right;
+
+        if (leftChar >= (unsigned char)'A' && leftChar <= (unsigned char)'Z')
+        {
+            leftChar = (unsigned char)(leftChar - (unsigned char)'A' + (unsigned char)'a');
+        }
+        if (rightChar >= (unsigned char)'A' && rightChar <= (unsigned char)'Z')
+        {
+            rightChar = (unsigned char)(rightChar - (unsigned char)'A' + (unsigned char)'a');
+        }
+        if (leftChar != rightChar)
+        {
+            return false;
+        }
+
+        ++left;
+        ++right;
+    }
+
+    return *left == '\0' && *right == '\0';
+}
+
+static void Context_ResolveKittyPolicy(Context *context)
+{
+    const char *policy = getenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
+
+    context->kittyPayloadPolicy = KittyPayloadPolicy_Auto;
+    {
+        const char *sshTty = getenv("SSH_TTY");
+        const char *sshConnection = getenv("SSH_CONNECTION");
+        const char *sshClient = getenv("SSH_CLIENT");
+
+        context->kittySessionRemote = (sshTty != NULL && sshTty[0] != '\0')
+                                      || (sshConnection != NULL && sshConnection[0] != '\0')
+                                      || (sshClient != NULL && sshClient[0] != '\0');
+    }
+
+    if (policy != NULL)
+    {
+        if (Context_EqualsIgnoreCase(policy, "raw"))
+        {
+            context->kittyPayloadPolicy = KittyPayloadPolicy_Raw;
+        }
+        else if (Context_EqualsIgnoreCase(policy, "png"))
+        {
+            context->kittyPayloadPolicy = KittyPayloadPolicy_Png;
+        }
+        else if (!Context_EqualsIgnoreCase(policy, "auto"))
+        {
+            fprintf(stderr,
+                    "termage: invalid TERMAGE_KITTY_GRAPHICS_PAYLOAD value '%s'; using auto\n",
+                    policy);
+        }
+
+        return;
+    }
+
+    policy = getenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
+    if (policy != NULL && policy[0] == '0' && policy[1] == '\0')
+    {
+        context->kittyPayloadPolicy = KittyPayloadPolicy_Raw;
+    }
+}
+
+static bool Context_ResolveSixelScroller(void)
+{
+    const char *term = getenv("TERM");
+    const char *tmux = getenv("TMUX");
+    const char *sty = getenv("STY");
+
+    if ((tmux != NULL && tmux[0] != '\0') || (sty != NULL && sty[0] != '\0'))
+    {
+        return true;
+    }
+
+    return term != NULL && (strncmp(term, "screen", 6U) == 0 || strncmp(term, "tmux", 4U) == 0);
+}
+
 static void Context_KittyGraphics_UnlinkImageEntry(KittyGraphicsLiveId *entry)
 {
     KittyGraphicsLiveId **cursor;
@@ -171,6 +254,10 @@ termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id, I
     }
 
     entry->id = id;
+    entry->transmittedWidth = 0U;
+    entry->transmittedHeight = 0U;
+    entry->transmittedFormat = 0U;
+    entry->transmittedValid = false;
     entry->context = context;
     entry->image = image;
     entry->nextContext = context->kittyGraphicsLiveIds;
@@ -224,7 +311,29 @@ void Context_KittyGraphics_DetachImage(Image *image)
 
         entry->nextImage = NULL;
         entry->image = NULL;
+        entry->transmittedWidth = 0U;
+        entry->transmittedHeight = 0U;
+        entry->transmittedFormat = 0U;
+        entry->transmittedValid = false;
         entry = next;
+    }
+}
+
+void Context_KittyGraphics_InvalidateStamps(Context *context)
+{
+    KittyGraphicsLiveId *entry;
+
+    if (context == NULL)
+    {
+        return;
+    }
+
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
+    {
+        entry->transmittedWidth = 0U;
+        entry->transmittedHeight = 0U;
+        entry->transmittedFormat = 0U;
+        entry->transmittedValid = false;
     }
 }
 
@@ -365,6 +474,8 @@ termage_status Context_Init(Context *context, const termage_config *config)
     context->backend = Backend_Get(TERMAGE_PROTOCOL_NONE);
     context->sixelPolicy = SixelPolicy_Auto;
     context->iterm2PngCompressionLevel = 0;
+    Context_ResolveKittyPolicy(context);
+    context->sixelIsScroller = Context_ResolveSixelScroller();
     Context_ResolveCellConfig(context, config);
 
     if (config != NULL)
@@ -444,6 +555,21 @@ void Context_Deinit(Context *context)
         context->backend->StopSession(context);
         context->rendererSessionActive = false;
     }
+    free(context->blockfitPreviousSamples);
+    free(context->blockfitPreviousSampleCells);
+    context->blockfitPreviousSamples = NULL;
+    context->blockfitPreviousSampleCells = NULL;
+    context->blockfitPreviousSampleBytes = 0U;
+    context->blockfitPreviousSamplesValid = false;
+    free(context->dotCellCurrentCells);
+    free(context->dotCellPreviousCells);
+    context->dotCellCurrentCells = NULL;
+    context->dotCellPreviousCells = NULL;
+    context->dotCellCellCount = 0U;
+    context->dotCellSessionPrepared = false;
+    context->dotCellPreviousValid = false;
+    Buffer_Destroy(&context->dotCellScaled);
+    Buffer_Destroy(&context->dotCellFrame);
 
     if (context->backend != NULL && context->backend->DeleteAll != NULL
         && context->protocolResolved)

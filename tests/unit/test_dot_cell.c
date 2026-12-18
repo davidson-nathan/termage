@@ -222,6 +222,146 @@ static int TestPresetAndExtraDither(void)
     return 0;
 }
 
+static int CaptureHasText(const Capture *capture, const char *text);
+
+static int TestPreparedSessionBuffersAndDiff(termage_cell_dither dither)
+{
+    uint8_t first[32U * 8U * 4U];
+    uint8_t second[32U * 8U * 4U];
+    termage_config config;
+    termage_context *publicContext = NULL;
+    termage_image *firstImage = NULL;
+    termage_image *secondImage = NULL;
+    termage_placement placement;
+    Capture capture = {0};
+    Context *context;
+    termage_cell *current;
+    termage_cell *previous;
+    uint8_t *scaled;
+    uint8_t *frame;
+
+    for (size_t index = 0U; index < 32U * 8U; ++index)
+    {
+        uint8_t value = index % 32U < 8U ? 32U : 96U;
+        first[index * 4U] = value;
+        first[index * 4U + 1U] = value;
+        first[index * 4U + 2U] = value;
+        first[index * 4U + 3U] = 255U;
+    }
+    memcpy(second, first, sizeof first);
+    for (size_t y = 0U; y < 8U; ++y)
+    {
+        for (size_t x = 16U; x < 24U; ++x)
+        {
+            size_t index = (y * 32U + x) * 4U;
+            second[index] = 220U;
+            second[index + 1U] = 24U;
+            second[index + 2U] = 80U;
+        }
+    }
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = TERMAGE_PROTOCOL_DOT_CELL;
+    config.color_depth_hint = 16;
+    config.cell_dither = dither;
+    config.background_rgba = 0xFF000000U;
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    context = (Context *)publicContext;
+    context->metrics.cell_width_px = 1U;
+    context->metrics.cell_height_px = 2U;
+    context->metrics.grid_cols = 80U;
+    context->metrics.grid_rows = 24U;
+    context->metricsExact = true;
+    context->rendererTargetValid = true;
+    context->rendererTargetCellCol = 1U;
+    context->rendererTargetCellRow = 1U;
+    context->rendererTargetCellCols = 4U;
+    context->rendererTargetCellRows = 1U;
+    CHECK(termage_image_create_rgba(publicContext, first, 32U, 8U, 128U, &firstImage)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_image_create_rgba(publicContext, second, 32U, 8U, 128U, &secondImage)
+          == TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 4U;
+    placement.rows = 1U;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(context->backend->PrepareSession(context) == TERMAGE_STATUS_OK);
+    current = context->dotCellCurrentCells;
+    previous = context->dotCellPreviousCells;
+    scaled = context->dotCellScaled.data;
+    frame = context->dotCellFrame.data;
+    context->rendererSubmitting = true;
+    CHECK(context->backend->Draw(context, (const Image *)firstImage, &placement)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(publicContext) == TERMAGE_STATUS_OK);
+    CHECK(capture.size > 0U);
+    CHECK(context->dotCellCurrentCells == current);
+    CHECK(context->dotCellPreviousCells == previous);
+    CHECK(context->dotCellScaled.data == scaled);
+    CHECK(context->dotCellFrame.data == frame);
+
+    capture.size = 0U;
+    CHECK(context->backend->Draw(context, (const Image *)firstImage, &placement)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(publicContext) == TERMAGE_STATUS_OK);
+    CHECK(capture.size == 0U);
+    CHECK(context->dotCellLastOutputBytes == 0U);
+
+    CHECK(context->backend->Draw(context, (const Image *)secondImage, &placement)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(publicContext) == TERMAGE_STATUS_OK);
+    CHECK(capture.size > 0U);
+    CHECK(context->dotCellLastOutputBytes == capture.size);
+    CHECK(context->dotCellCurrentCells == current);
+    CHECK(context->dotCellPreviousCells == previous);
+    CHECK(context->dotCellScaled.data == scaled);
+    CHECK(context->dotCellFrame.data == frame);
+
+    capture.size = 0U;
+    context->occlusions.inlineRects[0] = (termage_rect){0U, 0U, 1U, 1U};
+    context->occlusions.count = 1U;
+    CHECK(context->backend->Draw(context, (const Image *)firstImage, &placement)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(publicContext) == TERMAGE_STATUS_OK);
+    CHECK(capture.size > 0U);
+    CHECK(CaptureHasText(&capture, "\x1b"
+                                   "8\x1b[2C"));
+
+    context->rendererSubmitting = false;
+    CHECK(context->backend->Draw(context, (const Image *)secondImage, &placement)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(publicContext) == TERMAGE_STATUS_OK);
+    CHECK(capture.size > 0U);
+    CHECK(context->dotCellCurrentCells == current);
+    CHECK(context->dotCellPreviousCells == previous);
+    CHECK(context->dotCellScaled.data == scaled);
+    CHECK(context->dotCellFrame.data == frame);
+
+    context->backend->StopSession(context);
+    CHECK(context->dotCellCurrentCells == NULL);
+    CHECK(context->dotCellPreviousCells == NULL);
+    CHECK(context->dotCellScaled.data == NULL);
+    CHECK(context->dotCellFrame.data == NULL);
+    CHECK(context->backend->PrepareSession(context) == TERMAGE_STATUS_OK);
+    CHECK(!context->dotCellPreviousValid);
+    context->rendererSubmitting = true;
+    capture.size = 0U;
+    CHECK(context->backend->Draw(context, (const Image *)firstImage, &placement)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(publicContext) == TERMAGE_STATUS_OK);
+    CHECK(capture.size > 0U);
+    context->backend->StopSession(context);
+    termage_image_destroy(firstImage);
+    termage_image_destroy(secondImage);
+    termage_context_destroy(publicContext);
+    free(capture.data);
+    return 0;
+}
+
 static int CaptureHasText(const Capture *capture, const char *text)
 {
     size_t needle = strlen(text);
@@ -391,7 +531,10 @@ static int TestGifWebpFixtures(void)
 int main(void)
 {
     if (TestDarkAndBright() != 0 || TestThresholdBitmapAndLitAverage() != 0
-        || TestPresetAndExtraDither() != 0 || TestGifWebpFixtures() != 0)
+        || TestPresetAndExtraDither() != 0
+        || TestPreparedSessionBuffersAndDiff(TERMAGE_CELL_DITHER_OFF) != 0
+        || TestPreparedSessionBuffersAndDiff(TERMAGE_CELL_DITHER_FS) != 0
+        || TestGifWebpFixtures() != 0)
         return 1;
     return 0;
 }

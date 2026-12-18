@@ -90,24 +90,6 @@ static int KittyGraphics_QuietMode(void)
     return 2; /* q=2: suppress all responses */
 }
 
-static bool KittyGraphics_IsRemote(void)
-{
-    static const char *const k_sshVariables[] = {"SSH_TTY", "SSH_CONNECTION", "SSH_CLIENT"};
-    size_t index;
-
-    for (index = 0U; index < sizeof k_sshVariables / sizeof k_sshVariables[0]; ++index)
-    {
-        const char *value = getenv(k_sshVariables[index]);
-
-        if (value != NULL && value[0] != '\0')
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 static bool KittyGraphics_EnvNonEmpty(const char *name)
 {
     const char *value = getenv(name);
@@ -426,34 +408,24 @@ static termage_status KittyGraphics_PackPixels(const Image *image, bool useRgb, 
 
         if (useRgb)
         {
-            uint32_t x;
+            uint8_t *dest = out->data + out->count;
+            size_t x;
 
-            for (x = 0U; x < image->width; ++x)
+            for (x = 0U; x < (size_t)image->width; ++x)
             {
-                const uint8_t *px = row + (size_t)x * 4U;
-
-                if (!Buffer_AppendByte(out, px[0]) || !Buffer_AppendByte(out, px[1])
-                    || !Buffer_AppendByte(out, px[2]))
-                {
-                    return TERMAGE_STATUS_OUT_OF_MEMORY;
-                }
+                const uint8_t *src = row + x * 4U;
+                dest[x * 3U] = src[0];
+                dest[x * 3U + 1U] = src[1];
+                dest[x * 3U + 2U] = src[2];
             }
+
+            out->count += rowBytes;
         }
         else
         {
-            if (image->stride == image->width * 4U)
+            if (!Buffer_Append(out, row, rowBytes))
             {
-                if (!Buffer_Append(out, row, rowBytes))
-                {
-                    return TERMAGE_STATUS_OUT_OF_MEMORY;
-                }
-            }
-            else
-            {
-                if (!Buffer_Append(out, row, rowBytes))
-                {
-                    return TERMAGE_STATUS_OUT_OF_MEMORY;
-                }
+                return TERMAGE_STATUS_OUT_OF_MEMORY;
             }
         }
     }
@@ -766,6 +738,95 @@ static bool KittyGraphics_BuildFileControl(Buffer *ctrl, uint32_t imageId, bool 
     return true;
 }
 
+static bool KittyGraphics_BuildPlacementControl(Buffer *ctrl, uint32_t imageId,
+                                                const Place_Result *place,
+                                                const termage_placement *placement, bool embedded,
+                                                int quiet)
+{
+    if (!Buffer_AppendCString(ctrl, "a=p,i=") || !Buffer_AppendU32(ctrl, imageId)
+        || !Buffer_AppendCString(ctrl, ",c=") || !Buffer_AppendU32(ctrl, place->cellCols)
+        || !Buffer_AppendCString(ctrl, ",r=") || !Buffer_AppendU32(ctrl, place->cellRows))
+    {
+        return false;
+    }
+
+    if (placement->offset_x_px != 0U
+        && (!Buffer_AppendCString(ctrl, ",x=") || !Buffer_AppendU32(ctrl, placement->offset_x_px)))
+    {
+        return false;
+    }
+
+    if (placement->offset_y_px != 0U
+        && (!Buffer_AppendCString(ctrl, ",y=") || !Buffer_AppendU32(ctrl, placement->offset_y_px)))
+    {
+        return false;
+    }
+
+    {
+        int32_t z = Termage_LayerToKittyZ(placement->layer);
+        if (z != 0 && (!Buffer_AppendCString(ctrl, ",z=") || !KittyGraphics_AppendI32(ctrl, z)))
+        {
+            return false;
+        }
+    }
+
+    if (embedded && !Buffer_AppendCString(ctrl, ",C=1"))
+    {
+        return false;
+    }
+
+    return Buffer_AppendCString(ctrl, ",q=") && KittyGraphics_AppendI32(ctrl, quiet);
+}
+
+static KittyGraphicsLiveId *KittyGraphics_FindLiveEntry(Context *context, const Image *image)
+{
+    KittyGraphicsLiveId *entry;
+
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
+    {
+        if (entry->image == image)
+        {
+            return entry;
+        }
+    }
+
+    return NULL;
+}
+
+static termage_status KittyGraphics_EmitPlacement(Context *context, uint32_t imageId,
+                                                  const Place_Result *place,
+                                                  const termage_placement *placement, int quiet)
+{
+    Buffer control;
+    Buffer command;
+    termage_status status;
+
+    if (!Buffer_Init(&control, 64U))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    if (!Buffer_Init(&command, 96U))
+    {
+        Buffer_Destroy(&control);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    if (!KittyGraphics_BuildPlacementControl(&control, imageId, place, placement, context->embedded,
+                                             quiet)
+        || !Buffer_AppendByte(&control, 0U)
+        || !KittyGraphics_WriteCommand(&command, (const char *)control.data, NULL, 0U))
+    {
+        Buffer_Destroy(&control);
+        Buffer_Destroy(&command);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    status = Context_Emit(context, command.data, command.count);
+    Buffer_Destroy(&control);
+    Buffer_Destroy(&command);
+    return status;
+}
+
 static termage_status KittyGraphics_TransmitFile(Buffer *out, const char *path, uint32_t imageId,
                                                  const Place_Result *place,
                                                  const termage_placement *placement,
@@ -844,19 +905,9 @@ static termage_status KittyGraphics_TransmitChunked(Buffer *out, const uint8_t *
 {
     size_t offset = 0U;
     bool first = true;
-    Buffer b64Chunk;
     Buffer ctrl;
-    bool b64Ready = false;
     bool ctrlReady = false;
     termage_status status = TERMAGE_STATUS_OK;
-
-    if (!Buffer_InitLimited(&b64Chunk, TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64 + 16U,
-                            TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64 + 16U))
-    {
-        return TERMAGE_STATUS_OUT_OF_MEMORY;
-    }
-
-    b64Ready = true;
 
     if (!Buffer_Init(&ctrl, 256U))
     {
@@ -900,19 +951,19 @@ static termage_status KittyGraphics_TransmitChunked(Buffer *out, const uint8_t *
         more = (offset + chunkRaw) < rawLen;
         withPlacement = !more; /* display keys only on the final chunk */
 
-        Buffer_Clear(&b64Chunk);
-
-        if (!Base64_Encode(&b64Chunk, raw + offset, chunkRaw))
+        if (chunkRaw > (SIZE_MAX - 2U))
         {
             status = TERMAGE_STATUS_ENCODE;
             goto done;
         }
-
-        /* Guard: never emit an over-long single APC payload. */
-        if (b64Chunk.count > TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64)
         {
-            status = TERMAGE_STATUS_ENCODE;
-            goto done;
+            size_t encodedLen = ((chunkRaw + 2U) / 3U) * 4U;
+
+            if (encodedLen > TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64)
+            {
+                status = TERMAGE_STATUS_ENCODE;
+                goto done;
+            }
         }
 
         Buffer_Clear(&ctrl);
@@ -939,18 +990,26 @@ static termage_status KittyGraphics_TransmitChunked(Buffer *out, const uint8_t *
             }
         }
 
-        /* Null-terminate control for KittyGraphics_WriteCommand's C-string API. */
-        if (!Buffer_AppendByte(&ctrl, 0U))
         {
-            status = TERMAGE_STATUS_OUT_OF_MEMORY;
-            goto done;
-        }
+            size_t encodedLen = ((chunkRaw + 2U) / 3U) * 4U;
+            size_t commandSize;
+            size_t controlLength = ctrl.count;
 
-        if (!KittyGraphics_WriteCommand(out, (const char *)ctrl.data, b64Chunk.data,
-                                        b64Chunk.count))
-        {
-            status = TERMAGE_STATUS_OUT_OF_MEMORY;
-            goto done;
+            if (controlLength > SIZE_MAX - 6U || encodedLen > SIZE_MAX - (controlLength + 6U))
+            {
+                status = TERMAGE_STATUS_ENCODE;
+                goto done;
+            }
+            commandSize = controlLength + encodedLen + 6U;
+
+            if (!Buffer_Reserve(out, commandSize) || !Buffer_Append(out, "\x1b_G", 3U)
+                || !Buffer_Append(out, ctrl.data, controlLength)
+                || !Buffer_AppendByte(out, (uint8_t)';')
+                || !Base64_Encode(out, raw + offset, chunkRaw) || !Buffer_Append(out, "\x1b\\", 2U))
+            {
+                status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                goto done;
+            }
         }
 
         offset += chunkRaw;
@@ -960,11 +1019,6 @@ done:
     if (ctrlReady)
     {
         Buffer_Destroy(&ctrl);
-    }
-
-    if (b64Ready)
-    {
-        Buffer_Destroy(&b64Chunk);
     }
 
     return status;
@@ -1149,10 +1203,11 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     int quiet;
     const uint8_t *payload;
     size_t payloadLen;
-    const char *pngThreshold;
     char absolutePath[TERMAGE_PATH_MAX];
     uint32_t transmitW;
     uint32_t transmitH;
+    uint32_t expectedFormat;
+    KittyGraphicsLiveId *liveEntry;
 
     if (context == NULL || imageConst == NULL || placement == NULL)
     {
@@ -1221,8 +1276,20 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     placeOut.outWpx = outW;
     placeOut.outHpx = outH;
 
+    expectedFormat = image->isOpaque ? 24U : 32U;
+    liveEntry = KittyGraphics_FindLiveEntry(context, image);
+    if (!useOriginalPng && !context->rendererSubmitting && !context->tmuxWrap
+        && !context->kittySessionRemote && context->capabilities.kittyGraphicsBasic
+        && KittyGraphics_AllowsFileTransport() && !image->sourceAnimated && image->frameCount <= 1U
+        && liveEntry != NULL && liveEntry->transmittedValid && liveEntry->transmittedWidth == outW
+        && liveEntry->transmittedHeight == outH && liveEntry->transmittedFormat == expectedFormat)
+    {
+        status = KittyGraphics_EmitPlacement(context, liveEntry->id, &placeOut, placement, quiet);
+        return status;
+    }
+
     memset(absolutePath, 0, sizeof absolutePath);
-    useFile = useOriginalPng && !KittyGraphics_IsRemote() && KittyGraphics_AllowsFileTransport()
+    useFile = useOriginalPng && !context->kittySessionRemote && KittyGraphics_AllowsFileTransport()
               && KittyGraphics_LocalFilePath(image, absolutePath, sizeof absolutePath);
 
     transmitW = outW;
@@ -1277,12 +1344,9 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
             goto cleanup;
         }
 
-        /* f=100 PNG fast path when the encoded PNG is smaller than raw
-         * pixels. TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD=0 disables; unset or
-         * another value compares sizes. */
-        pngThreshold = getenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
-
-        if (pngThreshold == NULL || pngThreshold[0] != '0' || pngThreshold[1] != '\0')
+        if (context->kittyPayloadPolicy == KittyPayloadPolicy_Png
+            || (context->kittyPayloadPolicy == KittyPayloadPolicy_Auto
+                && context->kittySessionRemote))
         {
             if (!Buffer_InitLimited(&pngBuffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
             {
@@ -1291,8 +1355,8 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
             }
 
             pngReady = true;
-            status = PngEncode_RgbaToPng(scaled->pixels, scaled->width, scaled->height,
-                                         scaled->stride, &pngBuffer);
+            status = PngEncode_RgbaToPngFast(scaled->pixels, scaled->width, scaled->height,
+                                             scaled->stride, &pngBuffer);
 
             if (status == TERMAGE_STATUS_OK && pngBuffer.count > 0U
                 && pngBuffer.count < rawBuffer.count)
@@ -1317,12 +1381,6 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
                 payloadLen = rawBuffer.count;
             }
         }
-        else
-        {
-            payload = rawBuffer.data;
-            payloadLen = rawBuffer.count;
-        }
-
         if (!usePng)
         {
             payload = rawBuffer.data;
@@ -1349,19 +1407,10 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
         goto cleanup;
     }
 
+    if (!Buffer_InitLimited(&stream, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
-        size_t initialCapacity = 256U;
-
-        if (!useFile && payloadLen < (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES - 256U)
-        {
-            initialCapacity = payloadLen + 256U;
-        }
-
-        if (!Buffer_InitLimited(&stream, initialCapacity, TERMAGE_WRITER_MAX_PACKET_BYTES))
-        {
-            status = TERMAGE_STATUS_OUT_OF_MEMORY;
-            goto cleanup;
-        }
+        status = TERMAGE_STATUS_OUT_OF_MEMORY;
+        goto cleanup;
     }
 
     streamReady = true;
@@ -1428,6 +1477,17 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     if (status == TERMAGE_STATUS_OK)
     {
         image->kittyGraphicsId = imageId;
+        if (!useOriginalPng)
+        {
+            liveEntry = KittyGraphics_FindLiveEntry(context, image);
+            if (liveEntry != NULL)
+            {
+                liveEntry->transmittedWidth = transmitW;
+                liveEntry->transmittedHeight = transmitH;
+                liveEntry->transmittedFormat = format;
+                liveEntry->transmittedValid = true;
+            }
+        }
     }
     else if (idIsNew)
     {
@@ -1593,6 +1653,8 @@ static termage_status KittyGraphics_ClearRegion(Context *context, uint32_t col, 
     {
         return status;
     }
+
+    Context_KittyGraphics_InvalidateStamps(context);
 
     /* Erase the text-grid cells in the same rectangle. */
     for (r = 0U; r < rows; ++r)
