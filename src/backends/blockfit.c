@@ -321,6 +321,21 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
         }
     }
     Buffer_Clear(&context->blockfitFrame);
+    if (!session && !context->embedded && (originRow > 1U || originCol > 1U))
+    {
+        if ((originRow > 1U
+             && (!Buffer_AppendCString(&context->blockfitFrame, "\x1b[")
+                 || !Buffer_AppendU32(&context->blockfitFrame, originRow - 1U)
+                 || !Buffer_AppendByte(&context->blockfitFrame, 'B')))
+            || (originCol > 1U
+                && (!Buffer_AppendCString(&context->blockfitFrame, "\x1b[")
+                    || !Buffer_AppendU32(&context->blockfitFrame, originCol - 1U)
+                    || !Buffer_AppendByte(&context->blockfitFrame, 'C'))))
+        {
+            status = TERMAGE_STATUS_OUT_OF_MEMORY;
+            goto done;
+        }
+    }
     for (index = 0U; index < cellCount; ++index)
     {
         const termage_cell *cell;
@@ -526,6 +541,8 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
     uint32_t cellH;
     uint32_t sampleW;
     uint32_t sampleH;
+    uint32_t originCol;
+    uint32_t originRow;
     size_t bytes;
     bool session;
     bool preserveSessionBuffers;
@@ -562,6 +579,16 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
     status = Place_ComputeDraw(placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
+    originCol = context->embedded ? context->origin.col + result.cellCol
+                : (placement->padding.top || placement->padding.right || placement->padding.bottom
+                   || placement->padding.left)
+                    ? result.cellCol
+                    : 1U;
+    originRow = context->embedded ? context->origin.row + result.cellRow
+                : (placement->padding.top || placement->padding.right || placement->padding.bottom
+                   || placement->padding.left)
+                    ? result.cellRow
+                    : 1U;
     if (result.cellCols > UINT32_MAX / context->blockfitGrid
         || result.cellRows > UINT32_MAX / context->blockfitGrid)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
@@ -603,9 +630,8 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
     }
-    status = Blockfit_Encode(context, image, result.cellCols, result.cellRows,
-                             context->embedded ? context->origin.col + result.cellCol : 1U,
-                             context->embedded ? context->origin.row + result.cellRow : 1U, false);
+    status = Blockfit_Encode(context, image, result.cellCols, result.cellRows, originCol, originRow,
+                             false);
     if (status == TERMAGE_STATUS_OK && preserveSessionBuffers)
         status = Context_Flush(context);
     if (preserveSessionBuffers)

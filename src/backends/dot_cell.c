@@ -398,6 +398,9 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
     status = Place_ComputeDraw(placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
+    status = Place_EmitCursorOrigin(context, placement, &result);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
     if (result.cellCols > UINT32_MAX / grid || result.cellRows > UINT32_MAX / grid)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     sampleWidth = result.cellCols * grid;
@@ -426,19 +429,37 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
     Composite_OverBg(&scaled, context->backgroundRgba);
     if (context->cellDither == TERMAGE_CELL_DITHER_FS)
         CellCommon_Dither(&scaled, (int)DotCell_Depth(context));
-    uint32_t left =
-        context->rendererSubmitting ? context->rendererTargetCellCol - 1U : context->origin.col;
-    uint32_t top =
-        context->rendererSubmitting ? context->rendererTargetCellRow - 1U : context->origin.row;
-    /* Standalone host-paced frames return via DECRC, so each row must be
-     * anchored with a relative move and must never scroll the terminal. */
+    uint32_t left = context->rendererSubmitting
+                        ? context->rendererTargetCellCol - 1U
+                        : context->origin.col
+                              + ((placement->padding.top || placement->padding.right
+                                  || placement->padding.bottom || placement->padding.left)
+                                     ? result.cellCol - 1U
+                                     : 0U);
+    uint32_t top = context->rendererSubmitting
+                       ? context->rendererTargetCellRow - 1U
+                       : context->origin.row
+                             + ((placement->padding.top || placement->padding.right
+                                 || placement->padding.bottom || placement->padding.left)
+                                    ? result.cellRow - 1U
+                                    : 0U);
     bool anchorRows = context->rendererSubmitting && !context->embedded;
     for (uint32_t row = 0U; row < result.cellRows; ++row)
     {
         bool haveSgr = false;
         CellColorSpec previousFg = {0};
         CellColorSpec previousBg = {0};
-        if (anchorRows)
+        if (context->embedded)
+        {
+            if (!Buffer_AppendCString(&frame, "\x1b[") || !Buffer_AppendU32(&frame, top + row + 1U)
+                || !Buffer_AppendByte(&frame, ';') || !Buffer_AppendU32(&frame, left + 1U)
+                || !Buffer_AppendByte(&frame, 'H'))
+            {
+                status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                goto done;
+            }
+        }
+        else if (anchorRows)
         {
             status = CellCommon_AppendMove(&frame, top + row + 1U, left + 1U);
             if (status != TERMAGE_STATUS_OK)

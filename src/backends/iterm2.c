@@ -472,6 +472,10 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         return status;
     }
 
+    status = Place_EmitCursorOrigin(context, placement, &placeOut);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+
     if (placeOut.outWpx == 0U || placeOut.outHpx == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;

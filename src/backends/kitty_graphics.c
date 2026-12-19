@@ -1265,6 +1265,10 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
         return status;
     }
 
+    status = Place_EmitCursorOrigin(context, placement, &placeOut);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+
     outW = KittyGraphics_ClampDim(placeOut.outWpx);
     outH = KittyGraphics_ClampDim(placeOut.outHpx);
 

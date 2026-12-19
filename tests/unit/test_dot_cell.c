@@ -224,6 +224,98 @@ static int TestPresetAndExtraDither(void)
 
 static int CaptureHasText(const Capture *capture, const char *text);
 
+static size_t CaptureCount(const Capture *capture, const char *text)
+{
+    size_t needle = strlen(text);
+    size_t count = 0U;
+    size_t index;
+
+    if (needle == 0U || needle > capture->size)
+        return 0U;
+    for (index = 0U; index + needle <= capture->size; ++index)
+        if (memcmp(capture->data + index, text, needle) == 0)
+            count += 1U;
+    return count;
+}
+
+static int DrawWithPlacement(const uint8_t pixel[4], const termage_placement *placement,
+                             Capture *capture)
+{
+    termage_config config;
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = capture;
+    config.protocol_override = TERMAGE_PROTOCOL_DOT_CELL;
+    config.color_depth_hint = 24;
+    config.background_rgba = 0xFF000000U;
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    {
+        Context *internal = (Context *)context;
+        internal->metrics.cell_width_px = 1U;
+        internal->metrics.cell_height_px = 2U;
+        internal->metrics.grid_cols = 80U;
+        internal->metrics.grid_rows = 24U;
+        internal->metricsExact = true;
+    }
+    CHECK(termage_image_create_rgba(context, pixel, 1U, 1U, 4U, &image) == TERMAGE_STATUS_OK);
+    CHECK(termage_draw(context, image, placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+    return 0;
+}
+
+static int TestStandalonePaddingCursorOrigin(void)
+{
+    static const uint8_t pixel[4] = {255U, 0U, 0U, 255U};
+    termage_placement placement;
+    Capture capture = {0};
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 5U;
+    placement.rows = 4U;
+    placement.halign = -1;
+    placement.valign = -1;
+    placement.padding = (termage_cell_padding){.top = 1U, .right = 1U, .bottom = 1U, .left = 2U};
+    CHECK(DrawWithPlacement(pixel, &placement, &capture) == 0);
+    CHECK(CaptureCount(&capture, "\x1b[1B") == 1U);
+    CHECK(CaptureCount(&capture, "\x1b[2C") == 1U);
+    free(capture.data);
+    return 0;
+}
+
+static int TestZeroPaddingCenteredPlacement(void)
+{
+    static const uint8_t pixel[4] = {255U, 0U, 0U, 255U};
+    termage_placement centered;
+    termage_placement corner;
+    Capture centeredCapture = {0};
+    Capture cornerCapture = {0};
+
+    memset(&centered, 0, sizeof centered);
+    centered.cols = 4U;
+    centered.rows = 4U;
+    centered.preserve_aspect = 1;
+    centered.halign = 0;
+    centered.valign = 0;
+    corner = centered;
+    corner.halign = -1;
+    corner.valign = -1;
+    CHECK(DrawWithPlacement(pixel, &centered, &centeredCapture) == 0);
+    CHECK(DrawWithPlacement(pixel, &corner, &cornerCapture) == 0);
+    CHECK(centeredCapture.size > 0U);
+    CHECK(centeredCapture.size == cornerCapture.size);
+    CHECK(memcmp(centeredCapture.data, cornerCapture.data, centeredCapture.size) == 0);
+    CHECK(CaptureCount(&centeredCapture, "\x1b[1B") == 0U);
+    free(centeredCapture.data);
+    free(cornerCapture.data);
+    return 0;
+}
+
 static int TestPreparedSessionBuffersAndDiff(termage_cell_dither dither)
 {
     uint8_t first[32U * 8U * 4U];
@@ -531,7 +623,8 @@ static int TestGifWebpFixtures(void)
 int main(void)
 {
     if (TestDarkAndBright() != 0 || TestThresholdBitmapAndLitAverage() != 0
-        || TestPresetAndExtraDither() != 0
+        || TestPresetAndExtraDither() != 0 || TestStandalonePaddingCursorOrigin() != 0
+        || TestZeroPaddingCenteredPlacement() != 0
         || TestPreparedSessionBuffersAndDiff(TERMAGE_CELL_DITHER_OFF) != 0
         || TestPreparedSessionBuffersAndDiff(TERMAGE_CELL_DITHER_FS) != 0
         || TestGifWebpFixtures() != 0)

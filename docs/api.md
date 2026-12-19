@@ -40,8 +40,9 @@ they change. The `make lib` wrapper also reconfigures before each build.
 
 The shared-library ABI series uses CMake's `SOVERSION`, independently of release
 tags. The cell-renderer configuration fields changed the layout of
-`termage_config`, so the current ABI series is `2` (`libtermage.so.2` on Linux).
-Rebuild clients against the matching header before linking to ABI series 2.
+`termage_config`, and the placement padding field changed the layout of
+`termage_placement`, so the current ABI series is `3` (`libtermage.so.3` on Linux).
+Rebuild clients against the matching header before linking to ABI series 3.
 
 ### Canonical ownership model
 

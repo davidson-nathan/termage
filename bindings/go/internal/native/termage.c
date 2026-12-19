@@ -1507,6 +1507,8 @@ extern "C"
     termage_status Place_ComputeDraw(const termage_placement *placement, Place_Input *input,
                                      Place_Result *out);
     termage_status Place_Compute(const Place_Input *input, Place_Result *out);
+    termage_status Place_EmitCursorOrigin(Context *context, const termage_placement *placement,
+                                          const Place_Result *result);
 
     /* Box-filter downscale / nearest upscale into a new owned Image. Output
      * dims clamped to TERMAGE limits. */
@@ -39735,6 +39737,21 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
         }
     }
     Buffer_Clear(&context->blockfitFrame);
+    if (!session && !context->embedded && (originRow > 1U || originCol > 1U))
+    {
+        if ((originRow > 1U
+             && (!Buffer_AppendCString(&context->blockfitFrame, "\x1b[")
+                 || !Buffer_AppendU32(&context->blockfitFrame, originRow - 1U)
+                 || !Buffer_AppendByte(&context->blockfitFrame, 'B')))
+            || (originCol > 1U
+                && (!Buffer_AppendCString(&context->blockfitFrame, "\x1b[")
+                    || !Buffer_AppendU32(&context->blockfitFrame, originCol - 1U)
+                    || !Buffer_AppendByte(&context->blockfitFrame, 'C'))))
+        {
+            status = TERMAGE_STATUS_OUT_OF_MEMORY;
+            goto done;
+        }
+    }
     for (index = 0U; index < cellCount; ++index)
     {
         const termage_cell *cell;
@@ -39940,6 +39957,8 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
     uint32_t cellH;
     uint32_t sampleW;
     uint32_t sampleH;
+    uint32_t originCol;
+    uint32_t originRow;
     size_t bytes;
     bool session;
     bool preserveSessionBuffers;
@@ -39976,6 +39995,16 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
     status = Place_ComputeDraw(placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
+    originCol = context->embedded ? context->origin.col + result.cellCol
+                : (placement->padding.top || placement->padding.right || placement->padding.bottom
+                   || placement->padding.left)
+                    ? result.cellCol
+                    : 1U;
+    originRow = context->embedded ? context->origin.row + result.cellRow
+                : (placement->padding.top || placement->padding.right || placement->padding.bottom
+                   || placement->padding.left)
+                    ? result.cellRow
+                    : 1U;
     if (result.cellCols > UINT32_MAX / context->blockfitGrid
         || result.cellRows > UINT32_MAX / context->blockfitGrid)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
@@ -40017,9 +40046,8 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
     }
-    status = Blockfit_Encode(context, image, result.cellCols, result.cellRows,
-                             context->embedded ? context->origin.col + result.cellCol : 1U,
-                             context->embedded ? context->origin.row + result.cellRow : 1U, false);
+    status = Blockfit_Encode(context, image, result.cellCols, result.cellRows, originCol, originRow,
+                             false);
     if (status == TERMAGE_STATUS_OK && preserveSessionBuffers)
         status = Context_Flush(context);
     if (preserveSessionBuffers)
@@ -40808,6 +40836,9 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
     status = Place_ComputeDraw(placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
+    status = Place_EmitCursorOrigin(context, placement, &result);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
     if (result.cellCols > UINT32_MAX / grid || result.cellRows > UINT32_MAX / grid)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     sampleWidth = result.cellCols * grid;
@@ -40836,19 +40867,37 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
     Composite_OverBg(&scaled, context->backgroundRgba);
     if (context->cellDither == TERMAGE_CELL_DITHER_FS)
         CellCommon_Dither(&scaled, (int)DotCell_Depth(context));
-    uint32_t left =
-        context->rendererSubmitting ? context->rendererTargetCellCol - 1U : context->origin.col;
-    uint32_t top =
-        context->rendererSubmitting ? context->rendererTargetCellRow - 1U : context->origin.row;
-    /* Standalone host-paced frames return via DECRC, so each row must be
-     * anchored with a relative move and must never scroll the terminal. */
+    uint32_t left = context->rendererSubmitting
+                        ? context->rendererTargetCellCol - 1U
+                        : context->origin.col
+                              + ((placement->padding.top || placement->padding.right
+                                  || placement->padding.bottom || placement->padding.left)
+                                     ? result.cellCol - 1U
+                                     : 0U);
+    uint32_t top = context->rendererSubmitting
+                       ? context->rendererTargetCellRow - 1U
+                       : context->origin.row
+                             + ((placement->padding.top || placement->padding.right
+                                 || placement->padding.bottom || placement->padding.left)
+                                    ? result.cellRow - 1U
+                                    : 0U);
     bool anchorRows = context->rendererSubmitting && !context->embedded;
     for (uint32_t row = 0U; row < result.cellRows; ++row)
     {
         bool haveSgr = false;
         CellColorSpec previousFg = {0};
         CellColorSpec previousBg = {0};
-        if (anchorRows)
+        if (context->embedded)
+        {
+            if (!Buffer_AppendCString(&frame, "\x1b[") || !Buffer_AppendU32(&frame, top + row + 1U)
+                || !Buffer_AppendByte(&frame, ';') || !Buffer_AppendU32(&frame, left + 1U)
+                || !Buffer_AppendByte(&frame, 'H'))
+            {
+                status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                goto done;
+            }
+        }
+        else if (anchorRows)
         {
             status = CellCommon_AppendMove(&frame, top + row + 1U, left + 1U);
             if (status != TERMAGE_STATUS_OK)
@@ -41635,6 +41684,13 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
     memset(&lastFg, 0, sizeof lastFg);
     memset(&lastBg, 0, sizeof lastBg);
 
+    status = Place_EmitCursorOrigin(context, placement, &placeOut);
+    if (status != TERMAGE_STATUS_OK)
+    {
+        Image_Destroy(sample);
+        return status;
+    }
+
     for (row = 0U; row < placeOut.cellRows; ++row)
     {
         uint32_t col;
@@ -41693,8 +41749,19 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
         {
             if (row + 1U < placeOut.cellRows)
             {
-                status = Halfblock_EmitCUP(context, context->origin.row + row + 2U,
-                                           context->origin.col + 1U);
+                status = Halfblock_EmitCUP(
+                    context,
+                    context->origin.row
+                        + ((placement->padding.top || placement->padding.right
+                            || placement->padding.bottom || placement->padding.left)
+                               ? placeOut.cellRow
+                               : 1U)
+                        + row + 1U,
+                    context->origin.col
+                        + ((placement->padding.top || placement->padding.right
+                            || placement->padding.bottom || placement->padding.left)
+                               ? placeOut.cellCol
+                               : 1U));
                 if (status != TERMAGE_STATUS_OK)
                 {
                     Image_Destroy(sample);
@@ -42299,6 +42366,10 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     {
         return status;
     }
+
+    status = Place_EmitCursorOrigin(context, placement, &placeOut);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
 
     if (placeOut.outWpx == 0U || placeOut.outHpx == 0U)
     {
@@ -43774,6 +43845,10 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     {
         return status;
     }
+
+    status = Place_EmitCursorOrigin(context, placement, &placeOut);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
 
     outW = KittyGraphics_ClampDim(placeOut.outWpx);
     outH = KittyGraphics_ClampDim(placeOut.outHpx);
@@ -47607,19 +47682,9 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         return status;
     }
 
-    /* SIXEL raster placement follows the terminal cursor. The shared
-     * placement calculation supplies the padded cell origin. */
-    if (context->embedded && !context->rendererSessionActive
-        && (placement->padding.top || placement->padding.left))
-    {
-        uint64_t row = (uint64_t)context->origin.row + placeOut.cellRow;
-        uint64_t col = (uint64_t)context->origin.col + placeOut.cellCol;
-        if (row > UINT32_MAX || col > UINT32_MAX)
-            return TERMAGE_STATUS_INVALID_ARGUMENT;
-        status = Sixel_EmitCUP(context, (uint32_t)row, (uint32_t)col);
-        if (status != TERMAGE_STATUS_OK)
-            return status;
-    }
+    status = Place_EmitCursorOrigin(context, placement, &placeOut);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
 
     if (placeOut.outWpx == 0U || placeOut.outHpx == 0U)
     {
@@ -56827,6 +56892,11 @@ termage_status Place_ComputeDraw(const termage_placement *placement, Place_Input
                                  Place_Result *out)
 {
     const termage_cell_padding p = placement->padding;
+    input->targetCols = placement->cols;
+    input->targetRows = placement->rows;
+    input->preserveAspect = placement->preserve_aspect != 0;
+    input->halign = placement->halign;
+    input->valign = placement->valign;
     if (!(p.top || p.right || p.bottom || p.left))
         return Place_Compute(input, out);
 
@@ -56847,6 +56917,50 @@ termage_status Place_ComputeDraw(const termage_placement *placement, Place_Input
     out->cellCol += offset.col;
     out->cellRow += offset.row;
     return TERMAGE_STATUS_OK;
+}
+
+termage_status Place_EmitCursorOrigin(Context *context, const termage_placement *placement,
+                                      const Place_Result *result)
+{
+    char sequence[64];
+    int length;
+    uint64_t row;
+    uint64_t col;
+
+    if (context == NULL || placement == NULL || result == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (!(placement->padding.top || placement->padding.right || placement->padding.bottom
+          || placement->padding.left)
+        || context->rendererSubmitting)
+        return TERMAGE_STATUS_OK;
+
+    if (context->embedded)
+    {
+        row = (uint64_t)context->origin.row + result->cellRow;
+        col = (uint64_t)context->origin.col + result->cellCol;
+        if (row > INT32_MAX || col > INT32_MAX)
+            return TERMAGE_STATUS_INVALID_ARGUMENT;
+        length = snprintf(sequence, sizeof sequence, "\x1b[%llu;%lluH", (unsigned long long)row,
+                          (unsigned long long)col);
+    }
+    else
+    {
+        length = 0;
+        if (result->cellRow > 1U)
+            length = snprintf(sequence, sizeof sequence, "\x1b[%uB", result->cellRow - 1U);
+        if (length >= 0 && result->cellCol > 1U)
+        {
+            int appended = snprintf(sequence + length, sizeof sequence - (size_t)length, "\x1b[%uC",
+                                    result->cellCol - 1U);
+            if (appended < 0 || (size_t)appended >= sizeof sequence - (size_t)length)
+                return TERMAGE_STATUS_ENCODE;
+            length += appended;
+        }
+    }
+
+    if (length < 0 || (size_t)length >= sizeof sequence)
+        return TERMAGE_STATUS_ENCODE;
+    return Context_Emit(context, sequence, (size_t)length);
 }
 
 termage_status Place_Compute(const Place_Input *input, Place_Result *out)
@@ -59089,8 +59203,6 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     result.cellRow += offset.row;
     renderer->targetPixelWidth = result.outWpx;
     renderer->targetPixelHeight = result.outHpx;
-    result.cellCol += offset.col;
-    result.cellRow += offset.row;
     renderer->targetCellCol = result.cellCol;
     renderer->targetCellRow = result.cellRow;
     renderer->targetCellCols = result.cellCols;

@@ -662,6 +662,13 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
     memset(&lastFg, 0, sizeof lastFg);
     memset(&lastBg, 0, sizeof lastBg);
 
+    status = Place_EmitCursorOrigin(context, placement, &placeOut);
+    if (status != TERMAGE_STATUS_OK)
+    {
+        Image_Destroy(sample);
+        return status;
+    }
+
     for (row = 0U; row < placeOut.cellRows; ++row)
     {
         uint32_t col;
@@ -720,8 +727,19 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
         {
             if (row + 1U < placeOut.cellRows)
             {
-                status = Halfblock_EmitCUP(context, context->origin.row + row + 2U,
-                                           context->origin.col + 1U);
+                status = Halfblock_EmitCUP(
+                    context,
+                    context->origin.row
+                        + ((placement->padding.top || placement->padding.right
+                            || placement->padding.bottom || placement->padding.left)
+                               ? placeOut.cellRow
+                               : 1U)
+                        + row + 1U,
+                    context->origin.col
+                        + ((placement->padding.top || placement->padding.right
+                            || placement->padding.bottom || placement->padding.left)
+                               ? placeOut.cellCol
+                               : 1U));
                 if (status != TERMAGE_STATUS_OK)
                 {
                     Image_Destroy(sample);

@@ -64,7 +64,7 @@ permissions. CMake installs the C headers and `termage/` C++ wrapper headers
 under the include directory, static and shared libraries under the library
 directory, and `termage.pc` under `pkgconfig/` in the library directory. The shared library `VERSION` is the
 Git-derived release version. CMake sets the ABI series independently through
-`SOVERSION`. The current Linux SONAME is `libtermage.so.2`.
+`SOVERSION`. The current Linux SONAME is `libtermage.so.3`.
 
 ## Choose codec dependencies
 

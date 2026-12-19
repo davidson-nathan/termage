@@ -175,8 +175,8 @@ static int TestPropertyLoop(void)
         CHECK(out.cellCol >= 1U);
         CHECK(out.cellRow >= 1U);
 
-        if (in.preserveAspect && in.imageW > 0U && in.imageH > 0U && out.outWpx > 0U &&
-            out.outHpx > 0U)
+        if (in.preserveAspect && in.imageW > 0U && in.imageH > 0U && out.outWpx > 0U
+            && out.outHpx > 0U)
         {
             /* aspect error < 2%: |outW/outH - imageW/imageH| / (imageW/imageH) */
             double imgAspect = (double)in.imageW / (double)in.imageH;
@@ -193,9 +193,8 @@ static int TestPropertyLoop(void)
             /* Integer round-nearest is exact within 0.5px; relative aspect
              * error exceeds 2% only when an output axis is very small. Require
              * both axes >= 32px (and away from the max clamp) for the bound. */
-            if (out.outWpx >= 32U && out.outHpx >= 32U &&
-                out.outWpx < TERMAGE_MAX_IMAGE_DIMENSION &&
-                out.outHpx < TERMAGE_MAX_IMAGE_DIMENSION && in.imageW >= 32U && in.imageH >= 32U)
+            if (out.outWpx >= 32U && out.outHpx >= 32U && out.outWpx < TERMAGE_MAX_IMAGE_DIMENSION
+                && out.outHpx < TERMAGE_MAX_IMAGE_DIMENSION && in.imageW >= 32U && in.imageH >= 32U)
             {
                 CHECK(err < 0.02);
             }
@@ -259,6 +258,44 @@ static int TestFractionalWindowSpans(void)
     return 0;
 }
 
+static int TestPadding(void)
+{
+    Place_Input input;
+    Place_Result result;
+    termage_placement placement;
+
+    memset(&input, 0, sizeof input);
+    memset(&placement, 0, sizeof placement);
+    input.imageW = 16U;
+    input.imageH = 16U;
+    input.metrics.cell_width_px = 8U;
+    input.metrics.cell_height_px = 16U;
+    placement.cols = 6U;
+    placement.rows = 4U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+
+    CHECK(Place_ComputeDraw(&placement, &input, &result) == TERMAGE_STATUS_OK);
+    CHECK(result.outWpx == 48U && result.outHpx == 64U);
+    CHECK(result.cellCol == 1U && result.cellRow == 1U);
+
+    placement.padding = (termage_cell_padding){.top = 1U, .right = 2U, .bottom = 1U, .left = 1U};
+    CHECK(Place_ComputeDraw(&placement, &input, &result) == TERMAGE_STATUS_OK);
+    CHECK(result.outWpx == 24U && result.outHpx == 32U);
+    CHECK(result.cellCol == 2U && result.cellRow == 2U);
+    placement.preserve_aspect = 1;
+    placement.halign = 1;
+    placement.valign = 1;
+    CHECK(Place_ComputeDraw(&placement, &input, &result) == TERMAGE_STATUS_OK);
+    CHECK(result.outWpx == 24U && result.outHpx == 24U);
+    CHECK(result.cellCol == 2U && result.cellRow == 2U);
+
+    placement.padding.left = placement.cols;
+    CHECK(Place_ComputeDraw(&placement, &input, &result) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    return 0;
+}
+
 int main(void)
 {
     if (TestHandCases() != 0)
@@ -272,6 +309,11 @@ int main(void)
     }
 
     if (TestFractionalWindowSpans() != 0)
+    {
+        return 1;
+    }
+
+    if (TestPadding() != 0)
     {
         return 1;
     }

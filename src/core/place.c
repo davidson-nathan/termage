@@ -1,6 +1,7 @@
 #include "geometry.h"
 
 #include <stdint.h>
+#include <stdio.h>
 
 /* Placement uses integer arithmetic with round-nearest on aspect-preserving
  * scales: (numer + denom/2) / denom. No floating point. */
@@ -146,6 +147,11 @@ termage_status Place_ComputeDraw(const termage_placement *placement, Place_Input
                                  Place_Result *out)
 {
     const termage_cell_padding p = placement->padding;
+    input->targetCols = placement->cols;
+    input->targetRows = placement->rows;
+    input->preserveAspect = placement->preserve_aspect != 0;
+    input->halign = placement->halign;
+    input->valign = placement->valign;
     if (!(p.top || p.right || p.bottom || p.left))
         return Place_Compute(input, out);
 
@@ -166,6 +172,50 @@ termage_status Place_ComputeDraw(const termage_placement *placement, Place_Input
     out->cellCol += offset.col;
     out->cellRow += offset.row;
     return TERMAGE_STATUS_OK;
+}
+
+termage_status Place_EmitCursorOrigin(Context *context, const termage_placement *placement,
+                                      const Place_Result *result)
+{
+    char sequence[64];
+    int length;
+    uint64_t row;
+    uint64_t col;
+
+    if (context == NULL || placement == NULL || result == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (!(placement->padding.top || placement->padding.right || placement->padding.bottom
+          || placement->padding.left)
+        || context->rendererSubmitting)
+        return TERMAGE_STATUS_OK;
+
+    if (context->embedded)
+    {
+        row = (uint64_t)context->origin.row + result->cellRow;
+        col = (uint64_t)context->origin.col + result->cellCol;
+        if (row > INT32_MAX || col > INT32_MAX)
+            return TERMAGE_STATUS_INVALID_ARGUMENT;
+        length = snprintf(sequence, sizeof sequence, "\x1b[%llu;%lluH", (unsigned long long)row,
+                          (unsigned long long)col);
+    }
+    else
+    {
+        length = 0;
+        if (result->cellRow > 1U)
+            length = snprintf(sequence, sizeof sequence, "\x1b[%uB", result->cellRow - 1U);
+        if (length >= 0 && result->cellCol > 1U)
+        {
+            int appended = snprintf(sequence + length, sizeof sequence - (size_t)length, "\x1b[%uC",
+                                    result->cellCol - 1U);
+            if (appended < 0 || (size_t)appended >= sizeof sequence - (size_t)length)
+                return TERMAGE_STATUS_ENCODE;
+            length += appended;
+        }
+    }
+
+    if (length < 0 || (size_t)length >= sizeof sequence)
+        return TERMAGE_STATUS_ENCODE;
+    return Context_Emit(context, sequence, (size_t)length);
 }
 
 termage_status Place_Compute(const Place_Input *input, Place_Result *out)

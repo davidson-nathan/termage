@@ -4,14 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 typedef struct Capture
@@ -98,8 +98,7 @@ static int CaptureContains(const Capture *capture, const char *text)
     return 0;
 }
 
-static termage_status TestSmallEncodedDraw(Context *context,
-                                           const Image *image,
+static termage_status TestSmallEncodedDraw(Context *context, const Image *image,
                                            const termage_placement *placement)
 {
     (void)image;
@@ -107,16 +106,16 @@ static termage_status TestSmallEncodedDraw(Context *context,
     return Context_Emit(context, "x", 1U);
 }
 
-static const BackendVTable s_smallEncodedBackend = {
-    TERMAGE_PROTOCOL_NONE,
-    TestSmallEncodedDraw,
-    NULL,
-    NULL,
-    NULL,
-    {false, false, false, false, false, false, false, false, false, false,
-     false, false, false, false},
-    NULL,
-    NULL};
+static const BackendVTable s_smallEncodedBackend = {TERMAGE_PROTOCOL_NONE,
+                                                    TestSmallEncodedDraw,
+                                                    NULL,
+                                                    NULL,
+                                                    NULL,
+                                                    {false, false, false, false, false, false,
+                                                     false, false, false, false, false, false,
+                                                     false, false},
+                                                    NULL,
+                                                    NULL};
 
 static int TestSessionRegionAndCursor(void)
 {
@@ -130,6 +129,13 @@ static int TestSessionRegionAndCursor(void)
     Capture capture;
     uint64_t nextDue = 0U;
     int callsAfterFailure;
+    termage_origin origin = {.col = 4U, .row = 2U, .preserve_cursor = 1};
+    termage_placement placement = {.cols = 5U,
+                                   .rows = 4U,
+                                   .preserve_aspect = 0,
+                                   .halign = -1,
+                                   .valign = -1,
+                                   .padding = {.top = 1U, .right = 1U, .bottom = 1U, .left = 2U}};
 
     memset(&config, 0, sizeof config);
     memset(&capture, 0, sizeof capture);
@@ -145,35 +151,35 @@ static int TestSessionRegionAndCursor(void)
     context->metrics.grid_cols = 80U;
     context->metrics.grid_rows = 24U;
     context->metricsExact = true;
+    CHECK(termage_set_origin(publicContext, &origin) == TERMAGE_STATUS_OK);
 
-    CHECK(termage_animation_create(publicContext, &publicAnimation) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, red, 1U, 1U, 4U, 10U) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, blue, 1U, 1U, 4U, 10U) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, red, 1U, 1U, 4U, 10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, blue, 1U, 1U, 4U, 10U)
+          == TERMAGE_STATUS_OK);
     CHECK(termage_animation_set_loop(publicAnimation, 0U) == TERMAGE_STATUS_OK);
 
-    CHECK(termage_animation_play(publicAnimation, NULL, 100U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(publicAnimation, &placement, 100U, &nextDue) == TERMAGE_STATUS_OK);
     animation = (Animation *)publicAnimation;
     CHECK(animation->renderer != NULL);
-    CHECK(animation->renderer->targetCellCols == 1U);
-    CHECK(animation->renderer->targetCellRows == 1U);
-    CHECK(CaptureContains(&capture, "\x1b" "7"));
+    CHECK(animation->renderer->targetCellCols == 2U);
+    CHECK(animation->renderer->targetCellRows == 2U);
+    CHECK(context->rendererTargetCellCol == 7U);
+    CHECK(context->rendererTargetCellRow == 4U);
+    CHECK(CaptureContains(&capture, "\x1b[4;7H"));
+    CHECK(CaptureContains(&capture, "\x1b"
+                                    "7"));
     CHECK(context->writerPendingPacketBytes == TERMAGE_WRITER_PENDING_PACKET_BYTES);
-    CHECK(AnimationRenderer_ReprepareResize(animation) ==
-          TERMAGE_STATUS_UNSUPPORTED);
+    CHECK(AnimationRenderer_ReprepareResize(animation) == TERMAGE_STATUS_UNSUPPORTED);
 
-    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(animation->redrawCount == 2U);
-    CHECK(capture.calls == 3);
-    CHECK(CaptureContains(&capture, "\x1b" "8"));
+    CHECK(capture.calls == 2);
+    CHECK(CaptureContains(&capture, "\x1b"
+                                    "8"));
 
     capture.failNext = 1;
-    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_IO);
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) == TERMAGE_STATUS_IO);
     CHECK(animation->renderer != NULL);
     CHECK(animation->renderer->prepared == false);
     CHECK(context->rendererSessionActive == false);
@@ -184,7 +190,11 @@ static int TestSessionRegionAndCursor(void)
 
     CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
     CHECK(capture.count >= 2U);
-    CHECK(memcmp(capture.data + capture.count - 2U, "\x1b" "8", 2U) == 0);
+    CHECK(memcmp(capture.data + capture.count - 2U,
+                 "\x1b"
+                 "8",
+                 2U)
+          == 0);
     CHECK(context->rendererSessionActive == false);
 
     termage_animation_destroy(publicAnimation);
@@ -210,9 +220,8 @@ static int TestWriterBudgetAndTmux(void)
     context = (Context *)publicContext;
     context->tmuxWrap = true;
 
-    CHECK(Writer_BeginPacket(context,
-                             (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES + 1U) ==
-          TERMAGE_STATUS_IO);
+    CHECK(Writer_BeginPacket(context, (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES + 1U)
+          == TERMAGE_STATUS_IO);
     CHECK(Writer_BeginPacket(context, 1U) == TERMAGE_STATUS_OK);
     start = context->emitBuffer.count;
     CHECK(Context_Emit(context, "\x1b[2J", 4U) == TERMAGE_STATUS_OK);
@@ -250,8 +259,7 @@ static int TestEncodedPacketBudgetDoesNotUseRawEstimate(void)
     context->metrics.grid_rows = 4096U;
     context->metricsExact = true;
 
-    CHECK(termage_animation_create(publicContext, &publicAnimation) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
     animation = (Animation *)publicAnimation;
     animation->width = 4096U;
     animation->height = 4096U;
@@ -278,6 +286,6 @@ static int TestEncodedPacketBudgetDoesNotUseRawEstimate(void)
 
 int main(void)
 {
-    return TestSessionRegionAndCursor() != 0 || TestWriterBudgetAndTmux() != 0 ||
-           TestEncodedPacketBudgetDoesNotUseRawEstimate() != 0;
+    return TestSessionRegionAndCursor() != 0 || TestWriterBudgetAndTmux() != 0
+           || TestEncodedPacketBudgetDoesNotUseRawEstimate() != 0;
 }

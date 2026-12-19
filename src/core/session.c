@@ -278,8 +278,6 @@ static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *rendere
     result.cellRow += offset.row;
     renderer->targetPixelWidth = result.outWpx;
     renderer->targetPixelHeight = result.outHpx;
-    result.cellCol += offset.col;
-    result.cellRow += offset.row;
     renderer->targetCellCol = result.cellCol;
     renderer->targetCellRow = result.cellRow;
     renderer->targetCellCols = result.cellCols;

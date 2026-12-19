@@ -24,8 +24,12 @@ typedef struct Capture
 static int capture(void *arg, const void *data, size_t size)
 {
     Capture *c = arg;
-    const char origin[] = "\x1b[3;5H";
-    if (size < sizeof origin - 1U || memcmp(data, origin, sizeof origin - 1U) != 0)
+    const char topLeftOrigin[] = "\x1b[4;6H";
+    const char bottomRightOrigin[] = "\x1b[3;5H";
+    if ((size < sizeof topLeftOrigin - 1U
+         || memcmp(data, topLeftOrigin, sizeof topLeftOrigin - 1U) != 0)
+        && (size < sizeof bottomRightOrigin - 1U
+            || memcmp(data, bottomRightOrigin, sizeof bottomRightOrigin - 1U) != 0))
         c->invalid = 1;
     c->count++;
     c->bytes += size;
@@ -46,7 +50,7 @@ int main(void)
         termage_surface *s = NULL;
         termage_surface_stats stats = {0};
         termage_origin o = {.col = 4, .row = 2};
-        termage_placement p = {.cols = 4, .rows = 2};
+        termage_placement p = {.cols = 4, .rows = 2, .padding = {.top = 1, .left = 1}};
         termage_frame_view frame = TERMAGE_FRAME_VIEW_INIT;
         uint8_t rgba[4 * 4 * 4];
         memset(rgba, 255, sizeof rgba);
@@ -68,8 +72,17 @@ int main(void)
         }
         CHECK(termage_surface_get_stats(s, &stats) == TERMAGE_STATUS_OK);
         CHECK(stats.frames == 101 && stats.bytes_written == c.bytes && c.count > 0);
-        CHECK(termage_surface_clear(s) == TERMAGE_STATUS_OK);
+        p.cols = 4;
+        p.padding = (termage_cell_padding){.right = 1, .bottom = 1};
+        CHECK(termage_surface_configure(s, &o, &p) == TERMAGE_STATUS_OK);
+        CHECK(termage_surface_present(s, &frame) == TERMAGE_STATUS_OK);
+        CHECK(termage_surface_get_stats(s, &stats) == TERMAGE_STATUS_OK);
+        CHECK(stats.frames == 102);
         frame.width = 2;
+        CHECK(termage_surface_present(s, &frame) == TERMAGE_STATUS_OK);
+        CHECK(termage_surface_get_stats(s, &stats) == TERMAGE_STATUS_OK);
+        CHECK(stats.frames == 103);
+        CHECK(termage_surface_clear(s) == TERMAGE_STATUS_OK);
         frame.format = TERMAGE_PIXFMT_BGRA32;
         CHECK(termage_surface_present(s, &frame) == TERMAGE_STATUS_OK);
         CHECK(termage_surface_destroy(s) == TERMAGE_STATUS_OK);
