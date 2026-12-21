@@ -24,6 +24,15 @@ Choose the playback interface by who owns the clock.
 | Decoded finite animation with a surface helper | — | Pace `Surface::Present` yourself | Pace `Surface::present` yourself | `surface.Play` |
 | Existing event-loop animation | Set origin, then use `termage_animation_play` | `SetOrigin`, then `Animation::Play` | `set_origin`, then `Animation::play` | `SetOrigin`, then `Animation.Play` |
 
+The higher-level bindings expose the same choices:
+
+| Use case | Python | JavaScript and TypeScript |
+| --- | --- | --- |
+| Album art or preview | `surface.draw(img)` | `surface.draw(image)` |
+| Frames paced by an audio or video player | `surface.present_rgba(...)` | `surface.present(...)` |
+| Decoded finite animation with a surface helper | Pace `present_rgba` yourself | Pace `present` yourself |
+| Existing event-loop animation | `set_origin`, then `Animation.play` | `setOrigin`, then `Animation.play` |
+
 ### C example
 
 This helper creates a surface on a detected or protocol-pinned context.
@@ -166,6 +175,56 @@ resize the rectangle, and `Surface::set_occlusions` to keep cell-rendered
 popups visible. Rust also allows a borrowed `Animation` and `Surface` to
 coexist; schedule frames on the host clock and submit their pixels with
 `present`.
+
+### Python surface
+
+```python
+import termage
+
+with termage.Context(termage.Config(write_fd=1)) as context:
+    surface = context.surface(
+        origin=(4, 2, 1, 0),
+        placement=termage.Placement(cols=60, rows=16),
+    )
+    try:
+        surface.present_rgba(rgba, width, height, stride)
+    finally:
+        surface.close()
+```
+
+The origin tuple is `(col, row, preserve_cursor, synchronized_output)`.
+`Surface.present_rgba` submits RGBA32 pixels. The surface also exposes `draw`,
+`configure`, `set_layer`, `set_occlusions`, `clear`, and a `stats` property.
+Keep it open across frames and close it before its context. Contexts are not
+thread-safe, so serialize calls or use one context per thread.
+
+### JavaScript and TypeScript surface
+
+```js
+import { Context } from '@nathansan/termage';
+
+const context = new Context({ write: (bytes) => process.stdout.write(bytes) });
+const surface = context.createSurface({
+  col: 4, row: 2, preserveCursor: true,
+  cols: 60, rows: 16,
+});
+try {
+  surface.present(rgba, width, height, stride, 2);
+} finally {
+  surface.close();
+  context.close();
+}
+```
+
+`createSurface` takes a flat `SurfaceOptions` object that combines the `Origin`
+fields (`col`, `row`, `preserveCursor`, `synchronizedOutput`) with the
+`PlacementOptions` fields (`cols`, `rows`, `offsetXPx`, `offsetYPx`,
+`preserveAspect`, `hAlign`, `vAlign`). `Surface.present` takes a `Buffer` or
+`Uint8Array`, width, height, stride, and an optional pixel format (`2` is
+RGBA32). The wrapper also provides `draw`, `configure`, `setOcclusions`,
+`setLayer`, `clear`, and `getStats`. Detection is the only asynchronous context
+call: `detect()` runs on the libuv worker pool and rejects concurrent calls on
+the same context with `Context is busy`.
 
 ## Draw a still image
 
@@ -491,3 +550,47 @@ With the Kitty graphics protocol, `tick` is a no-op only for non-streaming
 playback when verified terminal-driven animation is active. Kitty basic and
 streaming playback use host pacing through `next_due_ms`; `stop` ends either
 mode.
+
+### Binding host loops
+
+The Python and JavaScript bindings use the same `play(now)` and `tick(now)`
+deadline contract. In Python, `Context.detect()` blocks the calling thread, so
+run the loop on the thread that owns the context:
+
+```python
+import time
+from pathlib import Path
+
+import termage
+
+with termage.Context(termage.Config(write_fd=1)) as context:
+    animation = termage.Animation.load(context, Path("animated.gif").read_bytes(), "gif")
+    try:
+        due = animation.play(int(time.monotonic() * 1000))
+        while due:
+            time.sleep(max(0, due / 1000 - time.monotonic()))
+            due = animation.tick(int(time.monotonic() * 1000))
+    finally:
+        animation.close()
+```
+
+In Node.js, `detect()` is the only asynchronous context call. Animation
+playback stays on the event loop:
+
+```js
+import { Animation, Context } from '@nathansan/termage';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const context = new Context({ write: (bytes) => process.stdout.write(bytes) });
+const animation = Animation.load(context, 'animated.gif');
+let due = animation.play(Date.now());
+while (due !== 0) {
+  await sleep(Math.max(0, due - Date.now()));
+  due = animation.tick(Date.now());
+}
+animation.close();
+context.close();
+```
+
+TypeScript callers use the same loop through the package's declarations. See the
+[JavaScript and TypeScript quickstart](bindings.md#javascript-and-typescript).

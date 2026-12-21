@@ -14,8 +14,33 @@ PUBLIC_FUNCTION_RE = re.compile(
     r"(termage_[a-z0-9_]+)[ \t]*\("
 )
 BINDING_SYMBOL_RE = re.compile(r"\b(termage_[a-z0-9_]+)\b")
+# Vendored amalgamation snapshots declare the whole C ABI. Counting them as a
+# binding surface would pass coverage without proving any wrapper exists.
+VENDORED_C_AMALGAMATION = frozenset(
+    {
+        "bindings/python/csrc/termage.c",
+        "bindings/python/csrc/termage.h",
+        "bindings/nodejs/csrc/termage.c",
+        "bindings/nodejs/csrc/termage.h",
+    }
+)
 SURFACE_EXCEPTIONS = {
     "go": {"termage_animation_set_source"},
+    # The Node-API addon exposes one generic image loader and does not surface
+    # these context, image, and drawing entry points individually.
+    "nodejs": {
+        "termage_clear_region",
+        "termage_context_get_cell_metrics",
+        "termage_context_get_layer_caps",
+        "termage_context_get_protocol",
+        "termage_image_create_rgba",
+        "termage_image_load_file",
+        "termage_image_load_gif",
+        "termage_image_load_jpeg",
+        "termage_image_load_png",
+        "termage_image_load_png_file",
+        "termage_image_load_webp",
+    },
 }
 
 
@@ -38,6 +63,8 @@ def binding_symbols_glob(
     for path in sorted(root.glob(pattern)):
         if not path.is_file():
             continue
+        if path.relative_to(root).as_posix() in VENDORED_C_AMALGAMATION:
+            continue
         if exclude_name_suffix is not None and path.name.endswith(
             exclude_name_suffix
         ):
@@ -59,6 +86,13 @@ def main() -> int:
             exclude_name_suffix="_test.go",
         )
         | binding_symbols(root / "bindings/go/termage_cgo.h"),
+        "python": binding_symbols_glob(root, "bindings/python/src/termage/*.py"),
+        "nodejs": (
+            binding_symbols_glob(root, "bindings/nodejs/src/*.c")
+            | binding_symbols_glob(root, "bindings/nodejs/lib/*.js")
+            | binding_symbols_glob(root, "bindings/nodejs/lib/*.mjs")
+            | binding_symbols(root / "bindings/nodejs/index.d.ts")
+        ),
     }
 
     failed = False

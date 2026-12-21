@@ -1,0 +1,36 @@
+{
+  "name": "@nathansan/termage",
+  "version": "0.2.0",
+  "description": "Terminal image rendering for Node.js",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nathansandev/termage.git"
+  },
+  "main": "lib/index.js",
+  "module": "lib/index.mjs",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./lib/index.mjs",
+      "require": "./lib/index.js"
+    }
+  },
+  "files": [
+    "binding.gyp",
+    "csrc/",
+    "src/",
+    "lib/",
+    "index.d.ts",
+    "THIRD_PARTY_LICENSES.txt"
+  ],
+  "os": ["!win32"],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "gypfile": true,
+  "engines": { "node": ">=18" },
+  "scripts": { "install": "node-gyp rebuild", "test": "node --expose-gc --test" }
+}

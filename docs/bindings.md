@@ -1,7 +1,10 @@
-# Use Termage from C, C++, Rust, and Go
+# Use Termage from C, C++, Rust, Go, Python, JavaScript, and TypeScript
 
-Termage provides a C library and bindings for C++, Rust, and Go on Unix. For C and C++, start with the release bundle. Rust and Go can fetch their
-bindings from GitHub. For a shared or static system installation, see
+Termage provides a C library and bindings for C++, Rust, Go, Python, JavaScript,
+and TypeScript on Unix. Windows is not supported. For C and C++, start with the
+release bundle. Rust and Go can fetch their bindings from GitHub, and the Python
+and Node.js packages build from a source checkout. For a shared or static
+system installation, see
 [Build, install, and package Termage](build-install-package.md).
 
 ## Prepare the release bundle
@@ -148,6 +151,128 @@ Go `Config` supports per-context cell-renderer options through its
 [Cell renderers](renderers.md) for option values and behavior.
 The [embedded surface guide](embedding.md#embedded-images-video-and-animations)
 covers direct frame submission and Go's automatic animation helper.
+
+## Python
+
+The `termage` Python package is an out-of-line cffi API-mode binding for CPython
+3.10+ and PyPy. It compiles the bundled Termage amalgamation locally, so install
+a C compiler first. From a source checkout:
+
+```sh
+python -m pip install ./bindings/python
+```
+
+Run the sample in an interactive terminal:
+
+```sh
+TERMAGE_PROTOCOL=halfblock python samples/python/showpng.py samples/data/gradient.png 20
+```
+
+The high-level API wraps contexts, images, placements, surfaces, and animations:
+
+```python
+import termage
+
+with termage.Context(termage.Config(write_fd=1)) as context:
+    image = context.load_file("picture.png")
+    try:
+        context.detect(0)
+        context.draw(image, termage.Placement(cols=40))
+        context.flush()
+    finally:
+        image.close()
+```
+
+Threading contract:
+
+- A `Context` is not thread-safe. Serialize access or use one context per
+  thread.
+- cffi releases the GIL around native calls. Write callbacks run on the calling
+  thread.
+- An exception raised by a write callback is captured and raised as
+  `TermageIoError` on the next native operation. It never unwinds through C.
+- Images may outlive their context. Animations and surfaces must be closed
+  before their parent context.
+
+`Context.detect(tty_fd)` is synchronous and blocks the calling thread. Finite
+animation playback uses host-clock deadlines: `Animation.play(now_ms)` returns
+the next due time and `Animation.tick(now_ms)` advances it. Streaming animation
+uses bounded native queues and copied frame submissions. See the
+[Python binding guide](../bindings/python/README.md).
+
+## JavaScript and TypeScript
+
+The `@nathansan/termage` npm package provides CommonJS and ESM APIs over a
+Node-API 8 native addon. Its `index.d.ts` declares the TypeScript surface, so
+JavaScript and TypeScript callers use the same classes, option objects, and
+numeric enum values. Termage supports Unix only; Windows is not supported.
+Install Node.js 18 or newer, a C compiler, `make`, and Python 3, then:
+
+```sh
+npm install @nathansan/termage
+```
+
+Installation runs `node-gyp rebuild` and compiles the bundled amalgamation.
+node-gyp downloads Node headers from nodejs.org unless `npm_config_nodedir`
+points at a local copy. From a source checkout, run `npm install` in
+`bindings/nodejs` instead.
+
+From a source checkout, run the sample from the repository root:
+
+```sh
+TERMAGE_PROTOCOL=halfblock node samples/nodejs/showpng.js samples/data/gradient.png 20
+```
+
+The CommonJS quickstart:
+
+```js
+const { Context } = require('@nathansan/termage');
+const context = new Context({ write: (bytes) => process.stdout.write(bytes) });
+const image = context.loadImage('picture.png');
+try {
+  context.draw(image, { cols: 40 });
+  context.flush();
+} finally {
+  image.close();
+  context.close();
+}
+```
+
+Detection is asynchronous. In an ES module or async function:
+
+```js
+import { Context } from '@nathansan/termage';
+
+const context = new Context({ write: (bytes) => process.stdout.write(bytes) });
+await context.detect(0);
+const image = context.loadImage('picture.png');
+context.draw(image, { cols: 40 });
+context.flush();
+image.close();
+context.close();
+```
+
+Threading and async contract:
+
+- `detect(fd)` returns a Promise. Native detection runs on libuv's worker pool,
+  so the JavaScript event loop stays responsive.
+- While detection is in flight, other calls on the same context reject with
+  `Context is busy`. Await the Promise before reusing the context.
+- Every other method is synchronous on the JavaScript thread. Contexts
+  serialize calls; do not share one context across concurrent async operations.
+- Write callback exceptions return a failure to C instead of unwinding into
+  the addon.
+
+TypeScript consumers read the declarations from the same package. When
+`skipLibCheck` is off, install `@types/node` and use TypeScript 5.2 or newer:
+the declarations reference `Buffer` and declare `[Symbol.dispose]`, which
+requires the `ESNext.Disposable` library.
+
+Animation timestamps accept safe-integer `number` values or non-negative
+`bigint` values. `pushFrameCopy` copies pixels before returning.
+`pushFrameRef` borrows the buffer until Termage invokes its release callback, so
+do not mutate queued pixels. See the
+[JavaScript binding guide](../bindings/nodejs/README.md).
 
 ## Release bundle contents
 

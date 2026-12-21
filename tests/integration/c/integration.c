@@ -90,7 +90,7 @@ int main(void)
 
     {
         const termage_placement placement = {
-            4U, 2U, 0, -1, -1, 0, 0U, 0U
+            .cols = 4U, .rows = 2U, .halign = -1, .valign = -1
         };
         if (termage_draw(context, image, &placement) != TERMAGE_STATUS_OK
             || termage_flush(context) != TERMAGE_STATUS_OK)

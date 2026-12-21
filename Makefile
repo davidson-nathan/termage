@@ -48,7 +48,7 @@ ci:
 	$(MAKE) go-version
 	cd bindings/go && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go vet -tags termage_version_generated ./...
 	cd bindings/go && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go test -tags termage_version_generated ./...
-	bash tests/fixtures/crosslang/run.sh build/ci
+	bash scripts/check-bindings-contract.sh build/ci
 
 # Build the C showpng sample -> build/showpng_c
 c-sample-build: lib

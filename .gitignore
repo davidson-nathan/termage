@@ -3,6 +3,7 @@
 /dev/*
 /dev/docs/
 tmp/
+node_modules/
 
 # Rust binding build artifacts
 bindings/rust/target/

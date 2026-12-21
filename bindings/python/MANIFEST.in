@@ -1,0 +1,2 @@
+include csrc/termage.c
+include csrc/termage.h

@@ -2,15 +2,17 @@
 
 # termage
 
-![Bindings: C++, Rust, Go](https://img.shields.io/badge/Bindings-C%2B%2B%20%7C%20Rust%20%7C%20Go-blue)
+![Bindings: C++, Rust, Go, Python, JavaScript, TypeScript](https://img.shields.io/badge/Bindings-C%2B%2B%20%7C%20Rust%20%7C%20Go%20%7C%20Python%20%7C%20JavaScript%20%7C%20TypeScript-blue)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
 **termage** is a Unix-only C library for detecting terminal image protocols,
 decoding common image formats, and rendering images in terminal applications. It
-provides a C ABI with C++, Rust, and Go bindings. Linux is covered by CI.
+provides a C ABI with C++, Rust, Go, Python, JavaScript, and TypeScript
+bindings. Linux is covered by CI.
 
 Termage supports six renderers, automatic terminal detection, common still-image
-formats and GIF/WebP animation, and reusable bindings for C++, Rust, and Go.
+formats and GIF/WebP animation, and reusable bindings for C++, Rust, Go, Python,
+JavaScript, and TypeScript.
 Choose Kitty graphics, iTerm2, or SIXEL for pixel output, or use Halfblock,
 Dot-cell, and BlockFit when terminal graphics are unavailable.
 
@@ -124,6 +126,31 @@ go get github.com/nathansandev/termage/bindings/go@latest
 The module builds the bundled C library. Install a C compiler and enable cgo,
 then follow the [Go quickstart](docs/bindings.md#go) for a runnable example.
 
+### Python
+
+The `termage` package uses cffi and builds the bundled C library locally.
+Install CPython 3.10+ or PyPy and a C compiler, then run:
+
+```sh
+python -m pip install ./bindings/python
+```
+
+See the [Python quickstart](docs/bindings.md#python) for a runnable example and
+the threading contract.
+
+### JavaScript and TypeScript
+
+The `@nathansan/termage` npm package is a Node-API addon built with node-gyp.
+Its `index.d.ts` declares the TypeScript surface, so JavaScript and TypeScript
+use the same API. Install Node.js 18 or newer, a C compiler, `make`, and
+Python 3, then run:
+
+```sh
+npm install @nathansan/termage
+```
+
+See the [JavaScript and TypeScript quickstart](docs/bindings.md#javascript-and-typescript).
+
 ## Documentation
 
 ### Display images
@@ -135,7 +162,7 @@ then follow the [Go quickstart](docs/bindings.md#go) for a runnable example.
 
 ### Integrate Termage
 
-- [C, C++, Rust, and Go integration](docs/bindings.md)
+- [C, C++, Rust, Go, Python, JavaScript, and TypeScript integration](docs/bindings.md)
 - [Embed Termage in a terminal application](docs/embedding.md)
 - [C API reference](docs/api.md)
 - [Image formats, loaders, and limits](docs/image-formats.md)
@@ -152,5 +179,6 @@ Static SVG decoding is optional. Enable it in the source CMake build with
   [tmux passthrough](docs/protocols/tmux.md)
 
 Language-specific details are available in the [Go](bindings/go/README.md),
-[Rust](bindings/rust/README.md), and [C++](bindings/cpp/README.md) binding
-guides.
+[Rust](bindings/rust/README.md), [C++](bindings/cpp/README.md),
+[Python](bindings/python/README.md), and
+[Node.js and TypeScript](bindings/nodejs/README.md) binding guides.

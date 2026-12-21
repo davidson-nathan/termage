@@ -3,7 +3,7 @@
 Use this guide to install Termage as a system library, choose codec
 dependencies, or prepare release archives. To compile Termage into an
 application from the release bundle, see
-[C, C++, Rust, and Go integration](bindings.md).
+[C, C++, Rust, Go, Python, JavaScript, and TypeScript integration](bindings.md).
 
 ## Install and link Termage
 
@@ -41,6 +41,42 @@ cc main.c -o myapp $(pkg-config --cflags --libs termage)
 If pkg-config cannot find Termage, add the directory containing the installed
 `termage.pc` to `PKG_CONFIG_PATH`. For a custom prefix, your system may also
 need the installed library directory on its runtime library search path.
+
+## Build and install language bindings
+
+The Python and Node.js bindings are Unix-only and build from source in this
+repository. Each requires a C compiler for the bundled Termage amalgamation.
+The binding packages do not ship prebuilt binaries; build them locally.
+
+### Python
+
+```sh
+python -m pip install ./bindings/python
+```
+
+Use `python -m pip install -e ./bindings/python` for an editable checkout
+install. The package uses cffi out-of-line API mode and requires CPython 3.10+
+or PyPy. Build and check distribution artifacts with:
+
+```sh
+python -m build bindings/python
+twine check bindings/python/dist/*
+```
+
+### Node.js and TypeScript
+
+```sh
+cd bindings/nodejs
+npm install
+npm pack --dry-run
+```
+
+Node.js 18 or newer is required. `npm install` runs `node-gyp rebuild`, which
+compiles the Node-API addon and the bundled amalgamation. The same
+`@nathansan/termage` package serves JavaScript and TypeScript; `index.d.ts` is
+the TypeScript surface, and TypeScript consumers need `@types/node` and
+TypeScript 5.2 or newer when `skipLibCheck` is off. Install the published
+package with `npm install @nathansan/termage`.
 
 ## Build and stage an installation
 

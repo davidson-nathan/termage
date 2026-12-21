@@ -1,15 +1,7 @@
-name: Release
+name: Termage release archives
 
 on:
-  push:
-    tags:
-      - 'v*'
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Exact release tag to package
-        required: true
-        type: string
+  workflow_call:
 
 jobs:
   release:
@@ -18,14 +10,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ github.ref }}
       - name: Validate release tag and derive version
         id: release-version
         env:
-          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           tag="$(sh scripts/version.sh exact-tag)"
@@ -41,7 +33,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake g++ python3
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: tests/integration/go/go.mod
           cache: false
@@ -108,14 +100,32 @@ jobs:
                 "$go_tag" "$release_commit"
             git push origin "$tag_ref"
           fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: release-sdk-*
+          merge-multiple: true
+          path: dist/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm-package
+          path: dist/release
+      - name: Verify SDK and npm downloads
+        working-directory: dist/release
+        run: |
+          sdks=( termage-sdk-*.tar.gz )
+          [[ ${#sdks[@]} == 4 ]]
+          sha256sum --check --strict -- termage-sdk-*.sha256 nathansan-termage-*.tgz.sha256
       - name: Attach artifacts to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release-version.outputs.tag }}
           name: ${{ steps.release-version.outputs.tag }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
           body: |
             ### Downloads
 
+            - **SDK archives** - C and C++ headers, libraries and pkg-config files for Linux and macOS (x64 and ARM64).
+            - **npm tarball** - Node.js sources and TypeScript declarations. Installation builds the native addon.
             - **Source archive** - Build and install Termage with CMake.
             - **Bundle archive** - Embed Termage in a C, C++, or Rust project.
             - **Amalgamation archive** - Use Termage as a standalone C source file and header.
@@ -125,6 +135,8 @@ jobs:
             See the [installation guide](https://github.com/${{ github.repository }}/blob/${{ steps.release-version.outputs.tag }}/docs/build-install-package.md) and [bindings guide](https://github.com/${{ github.repository }}/blob/${{ steps.release-version.outputs.tag }}/docs/bindings.md).
           fail_on_unmatched_files: true
           files: |
+            dist/release/termage-sdk-*.tar.gz*
+            dist/release/nathansan-termage-*.tgz*
             dist/release/termage-${{ steps.release-version.outputs.version }}-amalgamation.tar.gz
             dist/release/termage-${{ steps.release-version.outputs.version }}-amalgamation.tar.gz.sha256
             dist/release/termage-${{ steps.release-version.outputs.version }}-bundle.tar.gz
