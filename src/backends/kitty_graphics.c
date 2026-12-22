@@ -160,9 +160,13 @@ static bool KittyGraphics_AllowsFileTransport(void)
     return KittyGraphics_IsKittyTerminal() || KittyGraphics_IsGhostty();
 }
 
+/* Darwin hides the timespec members when only POSIX interfaces are enabled. */
 static struct timespec KittyGraphics_FileModificationTime(const struct stat *fileStat)
 {
-#if defined(__APPLE__)
+#if defined(__APPLE__) && defined(_POSIX_C_SOURCE) && !defined(_DARWIN_C_SOURCE)
+    struct timespec result = {fileStat->st_mtime, fileStat->st_mtimensec};
+    return result;
+#elif defined(__APPLE__)
     return fileStat->st_mtimespec;
 #else
     return fileStat->st_mtim;
@@ -171,7 +175,10 @@ static struct timespec KittyGraphics_FileModificationTime(const struct stat *fil
 
 static struct timespec KittyGraphics_FileChangeTime(const struct stat *fileStat)
 {
-#if defined(__APPLE__)
+#if defined(__APPLE__) && defined(_POSIX_C_SOURCE) && !defined(_DARWIN_C_SOURCE)
+    struct timespec result = {fileStat->st_ctime, fileStat->st_ctimensec};
+    return result;
+#elif defined(__APPLE__)
     return fileStat->st_ctimespec;
 #else
     return fileStat->st_ctim;

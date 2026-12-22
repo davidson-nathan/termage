@@ -38,9 +38,16 @@ fi
 "$PYTHON" -m pytest -q "$ROOT/bindings/python/tests/test_contract.py"
 
 NODE="${NODE:-node}"
-if [[ ! -f "$ROOT/bindings/nodejs/build/Release/termage.node" ]]; then
+addon="$ROOT/bindings/nodejs/build/Release/termage.node"
+if [[ ! -f "$addon" ]]; then
     (cd "$ROOT/bindings/nodejs" && npm install --silent --no-package-lock)
+elif [[ -n "$(find "$ROOT/bindings/nodejs/src" "$ROOT/bindings/nodejs/csrc" \
+    "$ROOT/bindings/nodejs/binding.gyp" "$ROOT/bindings/nodejs/package.json" \
+    -type f -newer "$addon" -print -quit)" ]]; then
+    (cd "$ROOT/bindings/nodejs" && npm rebuild --silent)
 fi
 "$NODE" --test "$ROOT/bindings/nodejs/test/contract.test.mjs"
 
-bash "$ROOT/scripts/check-npm-package.sh" --typescript
+if [[ "${TERMAGE_SKIP_NPM_PACKAGE_CHECK:-0}" != 1 ]]; then
+    bash "$ROOT/scripts/check-npm-package.sh" --typescript
+fi

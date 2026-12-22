@@ -13,6 +13,11 @@
 # is available.
 set -euo pipefail
 
+if [[ "${TERMAGE_PUBLISH_DRY_RUN:-0}" == 1 ]]; then
+  TERMAGE_SOURCE_TAR=1
+  TERMAGE_SIGN=0
+fi
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
@@ -25,8 +30,8 @@ sh "$ROOT/scripts/version.sh" generate rust-module "$ROOT/bindings/rust/termage-
 echo "==> check-release-bundle: checking release bundle freshness"
 bash "$ROOT/scripts/check-release-bundle.sh"
 
-echo "==> check-go-amalgamation: checking committed Go snapshot freshness"
-bash "$ROOT/scripts/check-go-amalgamation.sh"
+echo "==> checking committed Go snapshot freshness"
+bash "$ROOT/scripts/check-amalgamation.sh" go
 
 out="$ROOT/dist/release"
 stage="$out/stage-amalg-$version"
@@ -92,21 +97,53 @@ tar -C "$out" -czf "$out/$bundle_tar" "termage-${version}-bundle"
 rm -rf "$bundle_stage"
 ( cd "$out" && sha256sum "$bundle_tar" >"${bundle_tar}.sha256" )
 
-# Source tarball: optional. Prefer a pre-made tree list so this script does
-# not require git write/read plumbing in restricted environments.
+# Source tarball is optional.
 if [[ "${TERMAGE_SOURCE_TAR:-0}" == "1" ]]; then
   src_tar="termage-${version}-source.tar.gz"
   src_stage="$out/termage-${version}-source"
   rm -rf "$src_stage"
   mkdir -p "$src_stage"
-  # Copy the public source surface (no build trees, no generated dist/).
-  for path in CMakeLists.txt LICENSE THIRD_PARTY_LICENSES.txt README.md Makefile cmake pkgconfig \
-              include src vendor tools scripts docs samples tests \
-              bindings .clang-format; do
-    if [[ -e "$ROOT/$path" ]]; then
-      cp -a "$ROOT/$path" "$src_stage/$path"
-    fi
-  done
+  # Copy tracked working-tree files when Git is available. Source archives
+  # without Git use the same allowlist with build outputs excluded.
+  python3 - "$ROOT" "$src_stage" <<'PY'
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+root, stage = map(Path, sys.argv[1:])
+paths = ["CMakeLists.txt", "LICENSE", "THIRD_PARTY_LICENSES.txt", "README.md",
+         "Makefile", "cmake", "pkgconfig", "include", "src", "vendor",
+         "tools", "scripts", "docs", "samples", "tests", "benchmarks", "bindings", ".clang-format"]
+try:
+    top = subprocess.check_output(["git", "rev-parse", "--show-toplevel"],
+                                  cwd=root, stderr=subprocess.DEVNULL, text=True).strip()
+except (OSError, subprocess.CalledProcessError):
+    top = ""
+if top and Path(top).resolve() == root.resolve():
+    files = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--", *paths], cwd=root)
+    for entry in files.split(b"\0"):
+        if not entry:
+            continue
+        rel = Path(os.fsdecode(entry))
+        source, dest = root / rel, stage / rel
+        if not os.path.lexists(source):
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, dest, follow_symlinks=False)
+else:
+    ignored = shutil.ignore_patterns(
+        ".git", "node_modules", "build", "build-*", "target", "__pycache__",
+        "*.egg-info", ".venv", "venv", ".pytest_cache", "*.o", "*.so",
+        "*.so.*", "*.dylib", "*.a", "*.pyc", "*.node")
+    for name in paths:
+        source, dest = root / name, stage / name
+        if source.is_dir():
+            shutil.copytree(source, dest, symlinks=True, ignore=ignored)
+        elif source.exists():
+            shutil.copy2(source, dest)
+PY
   printf '%s\n' "$version" > "$src_stage/.termage-version"
   tar -C "$out" -czf "$out/$src_tar" "termage-${version}-source"
   rm -rf "$src_stage"
@@ -115,6 +152,19 @@ if [[ "${TERMAGE_SOURCE_TAR:-0}" == "1" ]]; then
 else
   echo "==> skip source tarball (set TERMAGE_SOURCE_TAR=1 to enable)"
 fi
+
+# Verify every requested archive and its checksum before reporting success.
+archives=("$amalg_tar" "$bundle_tar")
+if [[ "${TERMAGE_SOURCE_TAR:-0}" == "1" ]]; then
+  archives+=("$src_tar")
+fi
+for archive in "${archives[@]}"; do
+  [[ -s "$out/$archive" && -s "$out/$archive.sha256" ]] || {
+    echo "error: missing release archive or checksum: $archive" >&2
+    exit 1
+  }
+  (cd "$out" && sha256sum --check --strict "$archive.sha256")
+done
 
 if [[ "${TERMAGE_SIGN:-0}" == "1" ]] && command -v gpg >/dev/null 2>&1; then
   gpg --detach-sign --armor "$out/$amalg_tar" || true

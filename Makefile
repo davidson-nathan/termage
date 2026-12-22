@@ -31,24 +31,12 @@ test: go-amalgamation-sync
 # Keep the existing library target as an alias for sample workflows.
 lib: build
 
-# Run the main Linux CI gate locally before committing.
+# Run the same single-platform checks as push CI. Release packaging is separate.
 ci:
-	$(MAKE) check-go-amalgamation
-	$(MAKE) go-amalgamation-sync
-	cmake -B build/ci -DTERMAGE_WARNINGS_AS_ERRORS=ON
-	cmake --build build/ci -j
-	ctest --test-dir build/ci --output-on-failure
-	scripts/abi-check.sh build/ci/libtermage.so
-	python3 tools/check_docs.py
-	python3 tools/check_snippets.py
-	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include samples/cpp/showpng.cpp build/ci/libtermage.a -lm -o build/ci/showpng_cpp
-	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include bindings/cpp/tests/api.cpp build/ci/libtermage.a -lm -o build/ci/termage_cpp_api
-	build/ci/termage_cpp_api
-	cd bindings/rust && cargo build --workspace && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings
-	$(MAKE) go-version
-	cd bindings/go && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go vet -tags termage_version_generated ./...
-	cd bindings/go && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go test -tags termage_version_generated ./...
-	bash scripts/check-bindings-contract.sh build/ci
+	bash scripts/ci-check.sh native
+	bash scripts/ci-check.sh python
+	bash scripts/ci-check.sh node
+	bash scripts/ci-check.sh contract
 
 # Build the C showpng sample -> build/showpng_c
 c-sample-build: lib
@@ -133,11 +121,11 @@ rust-sample-run: rust-sample-build
 
 # Refresh the generated Go binding amalgamation.
 go-amalgamation-sync:
-	bash scripts/sync-go-amalgamation.sh
+	bash scripts/sync-amalgamation.sh go
 
 # CI freshness check: run before any automatic snapshot regeneration.
 check-go-amalgamation:
-	bash scripts/check-go-amalgamation.sh
+	bash scripts/check-amalgamation.sh go
 
 go-version:
 	sh scripts/version.sh generate go-module bindings/go/version_generated.go
@@ -166,7 +154,7 @@ release: go-amalgamation-sync
 # List all targets
 help:
 	@echo "Targets:"
-	@echo "  ci           - run the main Linux CI build, tests, ABI, docs, and generated-Go checks"
+	@echo "  ci           - run the push CI checks on the current platform"
 	@echo "  build        - refresh Go bindings and build the C library"
 	@echo "  test         - refresh Go bindings, build, and run C tests"
 	@echo "  check-go-amalgamation - fail if the committed Go snapshot is stale"

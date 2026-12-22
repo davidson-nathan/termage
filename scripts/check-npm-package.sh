@@ -104,6 +104,7 @@ if (JSON.stringify(actual) !== JSON.stringify(expected)) {
 }
 NODE
 
+expected_count=$(node -p 'JSON.parse(process.argv[1])[0].files.length' "$pack_json")
 header_version=$(
 	node - "$source_dir/csrc/termage.h" <<'NODE'
 const fs = require('fs');
@@ -134,7 +135,7 @@ if [[ -n "$release_version" ]]; then
 		npm publish --dry-run --access public --tag "$dist_tag" >"$out_dir/publish-dry-run.log" 2>&1
 	)
 	grep -Eq 'name: +@nathansan/termage' "$out_dir/publish-dry-run.log"
-	grep -Eq 'total files: +19' "$out_dir/publish-dry-run.log"
+	grep -Eq "total files: +$expected_count([^0-9]|$)" "$out_dir/publish-dry-run.log"
 	grep -Fq "+ @nathansan/termage@$release_version" "$out_dir/publish-dry-run.log"
 fi
 

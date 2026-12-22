@@ -5,7 +5,7 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
 targets=("$@")
-if ((${#targets[@]} == 0)); then
+if (( $# == 0 )); then
 	targets=(go python nodejs)
 fi
 
@@ -24,11 +24,17 @@ out_dir_for() {
 }
 
 for target in "${targets[@]}"; do
+	out_dir_for "$target" >/dev/null
+done
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/termage-amalgamation.XXXXXX")
+trap 'rm -r -- "$tmp"' EXIT
+python3 tools/amalgamate.py --out-dir "$tmp" \
+	--version "$version" --version-header-fallback
+
+for target in "${targets[@]}"; do
 	out_dir=$(out_dir_for "$target")
-	python3 tools/amalgamate.py \
-		--out-dir "$out_dir" \
-		--version "$version" \
-		--version-header-fallback
+	cp "$tmp/termage.c" "$tmp/termage.h" "$out_dir/"
 	cp THIRD_PARTY_LICENSES.txt "bindings/$target/THIRD_PARTY_LICENSES.txt"
 	if [[ "$target" != go ]]; then
 		cp LICENSE "bindings/$target/LICENSE"

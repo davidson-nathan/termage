@@ -116,33 +116,41 @@ jobs:
           [[ ${#sdks[@]} == 4 ]]
           sha256sum --check --strict -- termage-sdk-*.sha256 nathansan-termage-*.tgz.sha256
       - name: Attach artifacts to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.release-version.outputs.tag }}
-          name: ${{ steps.release-version.outputs.tag }}
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          body: |
-            ### Downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release-version.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          notes=$(mktemp)
+          trap 'rm -f "$notes"' EXIT
+          cat > "$notes" <<NOTES
+          ### Downloads
 
-            - **SDK archives** - C and C++ headers, libraries and pkg-config files for Linux and macOS (x64 and ARM64).
-            - **npm tarball** - Node.js sources and TypeScript declarations. Installation builds the native addon.
-            - **Source archive** - Build and install Termage with CMake.
-            - **Bundle archive** - Embed Termage in a C, C++, or Rust project.
-            - **Amalgamation archive** - Use Termage as a standalone C source file and header.
+          - **SDK archives** - C and C++ headers, libraries and pkg-config files for Linux and macOS.
+          - **npm tarball** - Node.js sources and TypeScript declarations.
+          - **Source archive** - Build and install Termage with CMake.
+          - **Bundle archive** - Embed Termage in a C, C++, or Rust project.
+          - **Amalgamation archive** - Use Termage as a standalone C source file and header.
 
-            Verify your download with its matching SHA-256 checksum file.
+          Verify downloads with their matching SHA-256 checksum files.
 
-            See the [installation guide](https://github.com/${{ github.repository }}/blob/${{ steps.release-version.outputs.tag }}/docs/build-install-package.md) and [bindings guide](https://github.com/${{ github.repository }}/blob/${{ steps.release-version.outputs.tag }}/docs/bindings.md).
-          fail_on_unmatched_files: true
-          files: |
-            dist/release/termage-sdk-*.tar.gz*
-            dist/release/nathansan-termage-*.tgz*
-            dist/release/termage-${{ steps.release-version.outputs.version }}-amalgamation.tar.gz
-            dist/release/termage-${{ steps.release-version.outputs.version }}-amalgamation.tar.gz.sha256
-            dist/release/termage-${{ steps.release-version.outputs.version }}-bundle.tar.gz
-            dist/release/termage-${{ steps.release-version.outputs.version }}-bundle.tar.gz.sha256
-            dist/release/termage-${{ steps.release-version.outputs.version }}-source.tar.gz
-            dist/release/termage-${{ steps.release-version.outputs.version }}-source.tar.gz.sha256
+          See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/build-install-package.md) and [bindings guide](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/bindings.md).
+          NOTES
+          prerelease=false
+          if [[ "$RELEASE_TAG" == *-* ]]; then prerelease=true; fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --title "$RELEASE_TAG" --notes-file "$notes" --prerelease="$prerelease"
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --notes-file "$notes" --prerelease="$prerelease"
+          fi
+          files=(dist/release/termage-sdk-*.tar.gz* dist/release/nathansan-termage-*.tgz*)
+          for kind in amalgamation bundle source; do
+            archive="dist/release/termage-$RELEASE_VERSION-$kind.tar.gz"
+            files+=("$archive" "$archive.sha256")
+          done
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+          gh release edit "$RELEASE_TAG" --draft=false
       - name: Warm the Go module proxy
         continue-on-error: true
         env:

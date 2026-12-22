@@ -6,19 +6,13 @@
 # terminal are present. Never builds anything.
 set -eu
 
-skip()
-{
-    printf 'SKIP: tmux conformance: %s\n' "$*" >&2
-    exit 77
-}
+. "$(dirname "$0")/terminal-check-common.sh"
+skip() { terminal_check_skip tmux "$*"; }
 
-root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+root=$(terminal_check_root)
 sample=${TERMAGE_SHOWPNG:-$root/build/showpng_c}
 probecap=${TERMAGE_PROBECAP:-$root/build/tools/probecap}
-fake=${TERMAGE_FAKE_TERMINAL:-$root/build/tests/termage_fake_terminal}
-if [ ! -x "$fake" ] && [ -x "$root/build/termage_fake_terminal" ]; then
-    fake=$root/build/termage_fake_terminal
-fi
+fake=$(terminal_check_fake "$root")
 image=${TERMAGE_TMUX_IMAGE:-$root/samples/data/gradient.png}
 unit=${TERMAGE_KITTY_UNIT:-$root/build/tests/test_kitty_graphics}
 if [ ! -x "$unit" ] && [ -x "$root/build/test_kitty_graphics" ]; then
@@ -54,7 +48,7 @@ if ! command -v tmux >/dev/null 2>&1; then
     exit 0
 fi
 
-if [ ! -t 0 ] || [ ! -t 1 ]; then
+if ! terminal_check_is_tty; then
     if [ "$ran" -eq 0 ]; then
         skip 'no harness and stdin/stdout are not a tty'
     fi
@@ -94,25 +88,24 @@ if [ -n "${TMUX:-}" ]; then
 fi
 
 session="termage-tmux-conf-$$"
+cfg=$(mktemp)
 cleanup()
 {
-    tmux -f /dev/null kill-session -t "$session" >/dev/null 2>&1 || true
+    tmux -L "$session" kill-server >/dev/null 2>&1 || true
+    rm -f "$cfg"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 # Minimal config: passthrough on (tmux 3.3+). Older tmux may ignore the option.
-cfg=$(mktemp)
 printf 'set -g allow-passthrough on\nset -g status off\n' >"$cfg"
 
 printf 'tmux conformance: live session %s (allow-passthrough on)\n' "$session"
-tmux -f "$cfg" new-session -d -s "$session" -x 80 -y 24 \
+tmux -L "$session" -f "$cfg" new-session -d -s "$session" -x 80 -y 24 \
     "TERMAGE_PROTOCOL=${TERMAGE_PROTOCOL:-kitty} $sample $image 32 10; sleep 2"
 # Capture pane bytes for leftover-escape inspection (best-effort).
 sleep 1
-pane=$(tmux -f "$cfg" capture-pane -t "$session" -p -e 2>/dev/null || true)
-tmux -f "$cfg" kill-session -t "$session" >/dev/null 2>&1 || true
-trap - EXIT INT TERM
-rm -f "$cfg"
+pane=$(tmux -L "$session" capture-pane -t "$session" -p -e 2>/dev/null || true)
 
 printf 'tmux pane capture (truncated):\n'
 printf '%s\n' "$pane" | head -n 20

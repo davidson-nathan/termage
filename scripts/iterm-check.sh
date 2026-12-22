@@ -6,19 +6,13 @@
 # must build the sample, probecap, and (for the harness) termage_fake_terminal.
 set -eu
 
-skip()
-{
-    printf 'SKIP: iTerm2 conformance: %s\n' "$*" >&2
-    exit 77
-}
+. "$(dirname "$0")/terminal-check-common.sh"
+skip() { terminal_check_skip iTerm2 "$*"; }
 
-root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+root=$(terminal_check_root)
 sample=${TERMAGE_SHOWPNG:-$root/build/showpng_c}
 probecap=${TERMAGE_PROBECAP:-$root/build/tools/probecap}
-fake=${TERMAGE_FAKE_TERMINAL:-$root/build/tests/termage_fake_terminal}
-if [ ! -x "$fake" ] && [ -x "$root/build/termage_fake_terminal" ]; then
-    fake=$root/build/termage_fake_terminal
-fi
+fake=$(terminal_check_fake "$root")
 image=${TERMAGE_ITERM_IMAGE:-$root/samples/data/gradient.png}
 ran=0
 
@@ -34,7 +28,7 @@ else
 fi
 
 # --- live terminal smoke (optional) --------------------------------------
-if [ ! -t 0 ] || [ ! -t 1 ]; then
+if ! terminal_check_is_tty; then
     if [ "$ran" -eq 0 ]; then
         skip 'no fake harness and stdin/stdout are not a tty'
     fi

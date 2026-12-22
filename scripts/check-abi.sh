@@ -7,8 +7,8 @@
 #    superset of the header function list (additive-only).
 #
 # Usage:
-#   scripts/abi-check.sh
-#   scripts/abi-check.sh build/libtermage.so
+#   scripts/check-abi.sh
+#   scripts/check-abi.sh build/libtermage.so
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,8 +30,8 @@ trap 'rm -rf "$tmp"' EXIT
 
 # Function names declared in the public header.
 # Note: `const char *termage_…` often has no space after `*`.
-# Portability: POSIX classes only. The macos-latest CI leg runs this script
-# under BSD grep/sed, whose regex engine does not support the GNU \s / \b
+# Portability: POSIX classes only. macOS runs this script under BSD grep/sed,
+# whose regex engine does not support the GNU \s / \b
 # escapes. `[^[:alnum:]_]` is the word-boundary equivalent here: the grep
 # above guarantees the function name is preceded by a return type or `*`,
 # never by another word character.

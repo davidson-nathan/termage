@@ -4,19 +4,16 @@
 # build anything: callers must build the sample and probecap first.
 set -eu
 
-skip()
-{
-    printf 'SKIP: SIXEL conformance: %s\n' "$*" >&2
-    exit 77
-}
+. "$(dirname "$0")/terminal-check-common.sh"
+skip() { terminal_check_skip SIXEL "$*"; }
 
-[ -t 0 ] || skip 'stdin is not a tty'
-[ -t 1 ] || skip 'stdout is not a tty'
+terminal_check_is_tty || skip 'stdin or stdout is not a tty'
 [ -n "${TERM:-}" ] || skip 'TERM is unset'
 
-sample=${TERMAGE_SHOWPNG:-build/showpng_c}
-probecap=${TERMAGE_PROBECAP:-build/tools/probecap}
-image=${TERMAGE_SIXEL_IMAGE:-samples/data/gradient.png}
+root=$(terminal_check_root)
+sample=${TERMAGE_SHOWPNG:-$root/build/showpng_c}
+probecap=${TERMAGE_PROBECAP:-$root/build/tools/probecap}
+image=${TERMAGE_SIXEL_IMAGE:-$root/samples/data/gradient.png}
 reference=${TERMAGE_SIXEL_TOOL:-img2sixel}
 
 [ -x "$sample" ] || skip "sample is missing or not executable: $sample"

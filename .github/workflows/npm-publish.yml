@@ -95,8 +95,14 @@ jobs:
           path: termage-sdk-*.tar.gz*
           if-no-files-found: error
 
+  compatibility:
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-validation.yml
+
   approve:
-    needs: verify
+    needs: [verify, compatibility]
     runs-on: ubuntu-24.04
     environment: release-approval
     permissions: {}

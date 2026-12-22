@@ -8,13 +8,13 @@ and a C17 compiler.
 Refresh the snapshot from the repository root with:
 
 ```sh
-bash scripts/sync-go-amalgamation.sh
+bash scripts/sync-amalgamation.sh go
 ```
 
 Check byte identity and version coupling with:
 
 ```sh
-bash scripts/check-go-amalgamation.sh
+bash scripts/check-amalgamation.sh go
 ```
 
 The snapshot includes code covered by the Apache-2.0 license and vendored miniz,

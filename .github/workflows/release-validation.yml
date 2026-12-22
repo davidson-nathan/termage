@@ -1,0 +1,76 @@
+name: Release validation
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Compatibility (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.22.x'
+          cache: false
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y cmake g++
+      - name: Ensure Rust tools are available
+        run: rustup component add clippy rustfmt
+      - name: Native, Rust and Go checks
+        run: bash scripts/ci-check.sh native
+      - name: Python tests
+        run: bash scripts/ci-check.sh python
+      - name: Node.js tests
+        run: bash scripts/ci-check.sh node
+      - name: Cross-language binding contracts
+        run: bash scripts/ci-check.sh contract
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          node-version: '18'
+      - name: Node.js 18 tests
+        if: matrix.os == 'ubuntu-24.04'
+        run: bash scripts/ci-check.sh node
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          node-version: '20'
+      - name: Node.js 20 tests
+        if: matrix.os == 'ubuntu-24.04'
+        run: bash scripts/ci-check.sh node
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          node-version: '24'
+      - name: Node.js 24 tests
+        if: matrix.os == 'ubuntu-24.04'
+        run: bash scripts/ci-check.sh node
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          python-version: '3.10'
+      - name: Python 3.10 tests
+        if: matrix.os == 'ubuntu-24.04'
+        run: bash scripts/ci-check.sh python
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          python-version: '3.13'
+      - name: Python 3.13 tests
+        if: matrix.os == 'ubuntu-24.04'
+        run: bash scripts/ci-check.sh python

@@ -1,120 +1,43 @@
-name: Linux CI
+name: CI
 
 on:
   push:
+    branches: ['**']
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  ci:
-    name: Build and Test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install native dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake python3 g++
-      - name: Install Rust components
-        run: rustup component add clippy rustfmt
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.22.x"
-      - name: Run local CI gate
-        run: make ci
-
-  amalgamation:
-    name: Amalgamation freshness
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Check Go, Python, and Node.js snapshots
-        run: bash scripts/check-amalgamation.sh
-
-  bindings-abi:
-    name: Bindings ABI coverage
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Check public termage_* function coverage
-        run: python3 scripts/check-bindings-abi.py
-
-  bindings-python:
-    name: Bindings (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+  test:
+    name: Test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12", "3.13"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - name: Check amalgamation freshness
-        run: bash scripts/check-amalgamation.sh python
-      - name: Install build tooling
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install cffi setuptools wheel pytest
-      - name: Build and install the package
-        run: python -m pip install --no-build-isolation -e bindings/python
-      - name: Run the Python test suite
-        run: python -m pytest bindings/python/tests
-
-  bindings-nodejs:
-    name: Bindings (Node.js ${{ matrix.node-version }}, ${{ matrix.os }})
+        os: [ubuntu-24.04, macos-26]
     runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04]
-        node-version: ["18", "20", "22", "24"]
-        include:
-          - os: ubuntu-24.04-arm
-            node-version: "24"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
-          node-version: ${{ matrix.node-version }}
-      - name: Check amalgamation freshness
-        run: bash scripts/check-amalgamation.sh nodejs
-      - name: Build the Node-API addon
-        working-directory: bindings/nodejs
-        run: npm install --no-package-lock
-      - name: Run the Node.js test suite
-        working-directory: bindings/nodejs
-        run: npm test
-      - name: Check the npm package and TypeScript consumer
-        run: bash scripts/check-npm-package.sh --typescript
-
-  bindings-contract:
-    name: Binding contracts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install native dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake python3 g++
-      - uses: actions/setup-python@v5
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          python-version: "3.12"
-      - uses: actions/setup-go@v5
+          node-version: '22'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
-          go-version: "1.22.x"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - name: Build the C library
-        run: |
-          cmake -B build -DTERMAGE_WARNINGS_AS_ERRORS=ON
-          cmake --build build -j
-      - name: Run binding contracts
-        run: bash scripts/check-bindings-contract.sh build
+          go-version: '1.22.x'
+          cache: false
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y cmake g++
+      - name: Ensure Rust tools are available
+        run: rustup component add clippy rustfmt
+      - name: Native, Rust and Go checks
+        run: bash scripts/ci-check.sh native
+      - name: Python tests
+        run: bash scripts/ci-check.sh python
+      - name: Node.js tests
+        run: bash scripts/ci-check.sh node
+      - name: Cross-language binding contracts
+        run: bash scripts/ci-check.sh contract
