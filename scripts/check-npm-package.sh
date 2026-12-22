@@ -84,6 +84,7 @@ fi
 
 pack_json=$(npm pack --json --pack-destination "$out_dir" "$source_dir")
 tarball="$out_dir/nathansan-termage-${release_version:-$(node -p "require('$source_dir/package.json').version")}.tgz"
+tar -xOf "$tarball" package/THIRD_PARTY_LICENSES.txt | cmp "$ROOT/licenses/THIRD_PARTY_LICENSES.txt" -
 node - "$pack_json" "$tarball" <<'NODE'
 const fs = require('fs');
 const [json, tarball] = process.argv.slice(2);

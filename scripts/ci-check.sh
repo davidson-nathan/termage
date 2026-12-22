@@ -13,6 +13,8 @@ native)
     ctest --test-dir build/ci --output-on-failure --no-tests=error
     if [[ "$(uname -s)" == Linux ]]; then
         bash scripts/check-abi.sh build/ci/libtermage.so
+    elif [[ "$(uname -s)" == Darwin ]]; then
+        bash scripts/check-abi.sh build/ci/libtermage.dylib
     else
         bash scripts/check-abi.sh
     fi

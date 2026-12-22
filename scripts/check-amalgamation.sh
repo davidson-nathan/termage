@@ -47,7 +47,7 @@ for target in "${targets[@]}"; do
             exit 1
         fi
     done
-    if ! cmp -s THIRD_PARTY_LICENSES.txt "bindings/$target/THIRD_PARTY_LICENSES.txt"; then
+    if ! cmp -s licenses/THIRD_PARTY_LICENSES.txt "bindings/$target/THIRD_PARTY_LICENSES.txt"; then
         printf 'error: bindings/%s/THIRD_PARTY_LICENSES.txt is stale\n' "$target" >&2
         exit 1
     fi

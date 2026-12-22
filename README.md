@@ -1,5 +1,3 @@
-<img align="right" src="icons/saturn.png" alt="Termage terminal with pixel-art Saturn" width="128" height="128">
-
 # termage
 
 ![Bindings: C++, Rust, Go, Python, JavaScript, TypeScript](https://img.shields.io/badge/Bindings-C%2B%2B%20%7C%20Rust%20%7C%20Go%20%7C%20Python%20%7C%20JavaScript%20%7C%20TypeScript-blue)

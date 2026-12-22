@@ -12,6 +12,7 @@ license = { file = "LICENSE" }
 dependencies = ["cffi>=1.16"]
 
 [tool.setuptools]
+license-files = ["LICENSE", "THIRD_PARTY_LICENSES.txt"]
 package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]

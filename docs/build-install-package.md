@@ -149,6 +149,10 @@ selected. Use `pkg-config --static` to obtain this private dependency closure.
 
 ## Build and verify release archives
 
+The source tree keeps third-party notices in
+`licenses/THIRD_PARTY_LICENSES.txt`. Installed and bundled copies retain the
+filename `THIRD_PARTY_LICENSES.txt`.
+
 `make release` creates the amalgamation archive, bundle archive, and source
 archive under `dist/release/`, each with a SHA-256 sidecar. The source archive
 is included by this target; the release script can omit it when

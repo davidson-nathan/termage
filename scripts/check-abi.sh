@@ -78,8 +78,12 @@ if [[ -n "$SHARED" ]]; then
     echo "error: shared library not found: $SHARED" >&2
     exit 1
   fi
-  # Dynamic exports (prefer nm -D; fall back to readelf).
-  if nm -D --defined-only "$SHARED" >/dev/null 2>&1; then
+  # Mach-O uses a leading underscore on C symbols and has no nm -D.
+  if [[ "$(uname -s)" == Darwin ]]; then
+    nm -gU "$SHARED" | awk '/ T / { sub(/^_/, "", $3); print $3 }' \
+      | normalize_symbol_names >"$tmp/exported.txt"
+  # ELF dynamic exports (prefer nm -D; fall back to readelf).
+  elif nm -D --defined-only "$SHARED" >/dev/null 2>&1; then
     nm -D --defined-only "$SHARED" | awk '/ T / { print $3 }' \
       | normalize_symbol_names >"$tmp/exported.txt"
   else

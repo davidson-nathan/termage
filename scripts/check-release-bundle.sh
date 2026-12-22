@@ -17,10 +17,10 @@ macro_value() {
     local name="$1"
     local file="$2"
     if [[ "$name" == "TERMAGE_VERSION_STRING" ]]; then
-        sed -n "s/^#define[[:space:]]\+$name[[:space:]]\+\"\([^\"]*\)\".*/\1/p" "$file" \
+        sed -n "s/^#define[[:space:]][[:space:]]*$name[[:space:]][[:space:]]*\"\([^\"]*\)\".*/\1/p" "$file" \
             | sed -n '1p'
     else
-        sed -n "s/^#define[[:space:]]\+$name[[:space:]]\+\([^[:space:]]*\).*/\1/p" "$file" \
+        sed -n "s/^#define[[:space:]][[:space:]]*$name[[:space:]][[:space:]]*\([^[:space:]]*\).*/\1/p" "$file" \
             | sed -n '1p'
     fi
 }
@@ -29,10 +29,10 @@ rust_constant_value() {
     local name="$1"
     local file="$2"
     if [[ "$name" == "TERMAGE_VERSION_STRING" ]]; then
-        sed -n "s/^pub const[[:space:]]\+$name:[[:space:]]*&str[[:space:]]*=[[:space:]]*\"\([^\"]*\)\";.*/\1/p" "$file" \
+        sed -n "s/^pub const[[:space:]][[:space:]]*$name:[[:space:]]*&str[[:space:]]*=[[:space:]]*\"\([^\"]*\)\";.*/\1/p" "$file" \
             | sed -n '1p'
     else
-        sed -n "s/^pub const[[:space:]]\+$name:[[:space:]]*u32[[:space:]]*=[[:space:]]*\([^;]*\);.*/\1/p" "$file" \
+        sed -n "s/^pub const[[:space:]][[:space:]]*$name:[[:space:]]*u32[[:space:]]*=[[:space:]]*\([^;]*\);.*/\1/p" "$file" \
             | sed -n '1p'
     fi
 }
@@ -67,6 +67,9 @@ if ! python3 tools/make_release_bundle.py --out-dir "$bundle_a"; then
 fi
 if ! python3 tools/make_release_bundle.py --out-dir "$bundle_b"; then
     fail "error: second release bundle generation failed"
+fi
+if ! cmp licenses/THIRD_PARTY_LICENSES.txt "$bundle_a/THIRD_PARTY_LICENSES.txt"; then
+    fail "error: bundled third-party licenses differ from source"
 fi
 if ! diff -r "$bundle_a" "$bundle_b" >/dev/null; then
     fail "error: generated release bundles differ between runs"

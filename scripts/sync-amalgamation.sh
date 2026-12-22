@@ -35,7 +35,7 @@ python3 tools/amalgamate.py --out-dir "$tmp" \
 for target in "${targets[@]}"; do
 	out_dir=$(out_dir_for "$target")
 	cp "$tmp/termage.c" "$tmp/termage.h" "$out_dir/"
-	cp THIRD_PARTY_LICENSES.txt "bindings/$target/THIRD_PARTY_LICENSES.txt"
+	cp licenses/THIRD_PARTY_LICENSES.txt "bindings/$target/THIRD_PARTY_LICENSES.txt"
 	if [[ "$target" != go ]]; then
 		cp LICENSE "bindings/$target/LICENSE"
 	fi

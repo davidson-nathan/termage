@@ -1,2 +1,4 @@
+include LICENSE
+include THIRD_PARTY_LICENSES.txt
 include csrc/termage.c
 include csrc/termage.h

@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 
 #include "codec/codec.h"
 #include "core.h"
@@ -1533,10 +1534,8 @@ static int TestLocalFilePathAndFallbacks(void)
     size_t payloadSize = 0U;
     Buffer replacementPng;
     uint8_t replacementPixel[4] = {0U, 255U, 0U, 255U};
-    char cwd[4096];
-    char expectedAbsolute[4096 + 64];
-    size_t cwdLength;
-    size_t separatorLength;
+    char *expectedAbsolute = NULL;
+    char *expectedPath = NULL;
     int relativeCreated = 0;
     FileTransportEnv savedEnv;
 
@@ -1549,10 +1548,6 @@ static int TestLocalFilePathAndFallbacks(void)
     CHECK(PngEncode_RgbaToPng(replacementPixel, 1U, 1U, 4U, &replacementPng) == TERMAGE_STATUS_OK);
     CHECK(ReadGoldenPng(&source, &sourceSize) == 0);
     /* rgb_gradient.png is 8x6; retained f=100 transport must advertise that. */
-    CHECK(getcwd(cwd, sizeof cwd) != NULL);
-    cwdLength = strlen(cwd);
-    separatorLength = cwdLength > 0U && cwd[cwdLength - 1U] == '/' ? 0U : 1U;
-
     descriptor = mkstemp(path);
     CHECK(descriptor >= 0);
     CHECK(WriteAll(descriptor, source, sourceSize) == 0);
@@ -1563,13 +1558,11 @@ static int TestLocalFilePathAndFallbacks(void)
     CHECK(WriteAll(descriptor, source, sourceSize) == 0);
     CHECK(close(descriptor) == 0);
     relativeCreated = 1;
-    CHECK(cwdLength + separatorLength + strlen(relativePath) + 1U <= sizeof expectedAbsolute);
-    memcpy(expectedAbsolute, cwd, cwdLength);
-    if (separatorLength != 0U)
-    {
-        expectedAbsolute[cwdLength] = '/';
-    }
-    memcpy(expectedAbsolute + cwdLength + separatorLength, relativePath, strlen(relativePath) + 1U);
+    /* Kitty receives canonical paths. On macOS /tmp commonly resolves to
+     * /private/tmp, and the working directory may also contain symlinks. */
+    expectedPath = realpath(path, NULL);
+    expectedAbsolute = realpath(relativePath, NULL);
+    CHECK(expectedPath != NULL && expectedAbsolute != NULL);
 
     CHECK(SetupCtx(&context, &capture) == 0);
     ctx = (Context *)context;
@@ -1593,8 +1586,8 @@ static int TestLocalFilePathAndFallbacks(void)
     CHECK(!CaptureContainsCString(&capture, "t=d"));
     CHECK(CollectAllPayloads(&capture, &payload, &payloadSize) == 0);
     CHECK(B64Decode(payload, payloadSize, &encodedPath, &encodedPathSize) == 0);
-    CHECK(encodedPathSize == strlen(path));
-    CHECK(memcmp(encodedPath, path, encodedPathSize) == 0);
+    CHECK(encodedPathSize == strlen(expectedPath));
+    CHECK(memcmp(encodedPath, expectedPath, encodedPathSize) == 0);
     free(encodedPath);
     encodedPath = NULL;
     free(payload);
@@ -1615,6 +1608,29 @@ static int TestLocalFilePathAndFallbacks(void)
     CHECK(B64Decode(payload, payloadSize, &encodedPath, &encodedPathSize) == 0);
     CHECK(encodedPathSize == strlen(expectedAbsolute));
     CHECK(memcmp(encodedPath, expectedAbsolute, encodedPathSize) == 0);
+    free(encodedPath);
+    encodedPath = NULL;
+    free(payload);
+    payload = NULL;
+    termage_image_destroy(relativeImage);
+    relativeImage = NULL;
+    CHECK(unlink(relativePath) == 0);
+    relativeCreated = 0;
+
+    /* Exercise canonicalization even on systems where /tmp is not a symlink. */
+    CHECK(symlink(path, relativePath) == 0);
+    relativeCreated = 1;
+    CaptureClear(&capture);
+    Buffer_Clear(&ctx->emitBuffer);
+    CHECK(termage_image_load_png_file(context, relativePath, &relativeImage) == TERMAGE_STATUS_OK);
+    CHECK(strcmp(((Image *)relativeImage)->sourcePath, relativePath) == 0);
+    CHECK(vtable->Draw(ctx, (Image *)relativeImage, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=T,f=100,t=f"));
+    CHECK(CollectAllPayloads(&capture, &payload, &payloadSize) == 0);
+    CHECK(B64Decode(payload, payloadSize, &encodedPath, &encodedPathSize) == 0);
+    CHECK(encodedPathSize == strlen(expectedPath));
+    CHECK(memcmp(encodedPath, expectedPath, encodedPathSize) == 0);
     free(encodedPath);
     encodedPath = NULL;
     free(payload);
@@ -1683,6 +1699,8 @@ static int TestLocalFilePathAndFallbacks(void)
     termage_image_destroy(image);
     termage_context_destroy(context);
     free(source);
+    free(expectedPath);
+    free(expectedAbsolute);
     Buffer_Destroy(&replacementPng);
     CaptureFree(&capture);
     if (relativeCreated != 0)

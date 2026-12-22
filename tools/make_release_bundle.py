@@ -70,7 +70,7 @@ def reset_output(out_dir: Path, repo_root: Path) -> None:
     if out_dir == repo_root:
         raise ValueError("output directory must not be the repository root")
     protected_roots = tuple(
-        repo_root / name for name in ("src", "include", "bindings", "vendor")
+        repo_root / name for name in ("src", "include", "bindings", "vendor", "licenses")
     )
     if any(
         out_dir == protected or protected in out_dir.parents
@@ -261,7 +261,7 @@ decode and demux sources. Their license notices are copied into
 
 def write_licenses(repo_root: Path, out_dir: Path) -> None:
     copy_file(repo_root / "LICENSE", out_dir / "LICENSE")
-    copy_file(repo_root / "THIRD_PARTY_LICENSES.txt", out_dir / "THIRD_PARTY_LICENSES.txt")
+    copy_file(repo_root / "licenses/THIRD_PARTY_LICENSES.txt", out_dir / "THIRD_PARTY_LICENSES.txt")
 
 
 def write_wrappers(repo_root: Path, out_dir: Path, version: str) -> None:

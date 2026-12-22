@@ -21,6 +21,26 @@ fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+write_checksum() {
+  local archive="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$archive" >"$archive.sha256"
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$archive" >"$archive.sha256"
+  else
+    echo "error: sha256sum or shasum is required" >&2
+    return 1
+  fi
+}
+
+verify_checksum() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum --check --strict "$1"
+  else
+    shasum -a 256 -c "$1"
+  fi
+}
+
 version="$(sh "$ROOT/scripts/version.sh" full)"
 sh "$ROOT/scripts/version.sh" generate c-header "$ROOT/include/termage_version_generated.h"
 sh "$ROOT/scripts/version.sh" generate go-module "$ROOT/bindings/go/version_generated.go"
@@ -60,7 +80,7 @@ rm -f "$out/termage-selftest"
 echo "==> packing amalgamation tarball"
 cp "$ROOT/dist/termage.c" "$stage/termage.c"
 cp "$ROOT/dist/termage.h" "$stage/termage.h"
-cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_LICENSES.txt" "$stage/"
+cp "$ROOT/LICENSE" "$ROOT/licenses/THIRD_PARTY_LICENSES.txt" "$stage/"
 # Optional README for the tarball
 cat >"$stage/README.txt" <<EOF
 termage ${version} amalgamation
@@ -86,7 +106,7 @@ rm -rf "$pack_root"
 mv "$stage" "$pack_root"
 tar -C "$out" -czf "$out/$amalg_tar" "termage-${version}-amalgamation"
 rm -rf "$pack_root"
-( cd "$out" && sha256sum "$amalg_tar" >"${amalg_tar}.sha256" )
+( cd "$out" && write_checksum "$amalg_tar" )
 
 echo "==> packing release bundle tarball"
 bundle_tar="termage-${version}-bundle.tar.gz"
@@ -95,7 +115,7 @@ rm -rf "$bundle_stage"
 python3 "$ROOT/tools/make_release_bundle.py" --out-dir "$bundle_stage"
 tar -C "$out" -czf "$out/$bundle_tar" "termage-${version}-bundle"
 rm -rf "$bundle_stage"
-( cd "$out" && sha256sum "$bundle_tar" >"${bundle_tar}.sha256" )
+( cd "$out" && write_checksum "$bundle_tar" )
 
 # Source tarball is optional.
 if [[ "${TERMAGE_SOURCE_TAR:-0}" == "1" ]]; then
@@ -113,7 +133,7 @@ import subprocess
 import sys
 
 root, stage = map(Path, sys.argv[1:])
-paths = ["CMakeLists.txt", "LICENSE", "THIRD_PARTY_LICENSES.txt", "README.md",
+paths = ["CMakeLists.txt", "LICENSE", "licenses", "README.md",
          "Makefile", "cmake", "pkgconfig", "include", "src", "vendor",
          "tools", "scripts", "docs", "samples", "tests", "benchmarks", "bindings", ".clang-format"]
 try:
@@ -144,10 +164,12 @@ else:
         elif source.exists():
             shutil.copy2(source, dest)
 PY
+  mkdir -p "$src_stage/licenses"
+  cp "$ROOT/licenses/THIRD_PARTY_LICENSES.txt" "$src_stage/licenses/"
   printf '%s\n' "$version" > "$src_stage/.termage-version"
   tar -C "$out" -czf "$out/$src_tar" "termage-${version}-source"
   rm -rf "$src_stage"
-  ( cd "$out" && sha256sum "$src_tar" >"${src_tar}.sha256" )
+  ( cd "$out" && write_checksum "$src_tar" )
   echo "==> wrote $out/$src_tar"
 else
   echo "==> skip source tarball (set TERMAGE_SOURCE_TAR=1 to enable)"
@@ -163,7 +185,7 @@ for archive in "${archives[@]}"; do
     echo "error: missing release archive or checksum: $archive" >&2
     exit 1
   }
-  (cd "$out" && sha256sum --check --strict "$archive.sha256")
+  (cd "$out" && verify_checksum "$archive.sha256")
 done
 
 if [[ "${TERMAGE_SIGN:-0}" == "1" ]] && command -v gpg >/dev/null 2>&1; then

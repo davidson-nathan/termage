@@ -21,6 +21,7 @@ _termage_clear_screen
 _termage_context_create
 _termage_context_destroy
 _termage_context_get_cell_metrics
+_termage_context_get_layer_caps
 _termage_context_get_protocol
 _termage_detect
 _termage_draw
@@ -39,5 +40,15 @@ _termage_probe_begin
 _termage_probe_end
 _termage_probe_feed
 _termage_probe_read_passthrough
+_termage_set_origin
 _termage_status_string
+_termage_surface_clear
+_termage_surface_configure
+_termage_surface_create
+_termage_surface_destroy
+_termage_surface_draw
+_termage_surface_get_stats
+_termage_surface_present
+_termage_surface_set_layer
+_termage_surface_set_occlusions
 _termage_version
