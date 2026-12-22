@@ -339,10 +339,20 @@ int show_file(const char *path)
 Use when the host already reads the tty (editors, multiplexers, async apps).
 termage only emits queries and parses responses you forward.
 
-### Worked epoll sketch (Linux)
+Start a probe with `termage_probe_begin` and flush the queries to the terminal.
+Forward each read to `termage_probe_feed` until the host's deadline, then call
+`termage_probe_end`. Drain `termage_probe_read_passthrough` into the host's
+input decoder so keystrokes and unrecognized replies are preserved.
 
+### Linux event loop with epoll
+
+This C example uses `epoll` to wait for terminal input on Linux. The host must
+configure the terminal for reading before starting the probe and restore its
+settings afterward. Integrate the passthrough bytes with the host's input
+decoder where indicated.
+
+<!-- snippet: embedding-epoll platform=linux -->
 ```c
-/* snippet: embedding-epoll */
 #include "termage.h"
 
 #include <sys/epoll.h>
@@ -358,7 +368,7 @@ static int write_stdout(void *user, const void *data, size_t size)
     size_t off = 0;
     while (off < size) {
         ssize_t n = write(STDOUT_FILENO, p + off, size - off);
-        if (n < 0)
+        if (n <= 0)
             return -1;
         off += (size_t)n;
     }
@@ -375,6 +385,7 @@ int probe_with_epoll(int tty_fd)
     uint8_t buf[512];
 
     memset(&cfg, 0, sizeof cfg);
+    cfg.write_fd = -1;
     cfg.write_fn = write_stdout;
     if (termage_context_create(&ctx, &cfg) != TERMAGE_STATUS_OK)
         return -1;
@@ -432,10 +443,14 @@ fail:
 }
 ```
 
-### Worked Rust-async sketch
+### Rust host loop
 
+The Rust example uses a reader that returns `WouldBlock` when no input is
+available. In an async application, use the runtime's readiness mechanism and
+deadline timer to avoid blocking its executor.
+
+<!-- snippet: embedding-rust-async -->
 ```rust
-// snippet: embedding-rust-async
 // Uses the safe `termage` crate over termage-sys.
 // Async shape is fine without a runtime; swap Read for your event-loop wait.
 use std::io::{Read, Write};

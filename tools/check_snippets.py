@@ -2,7 +2,9 @@
 """Compile documentation code snippets marked with ``snippet: <name>``.
 
 Scans ``docs/*.md`` for fenced blocks that contain a machine-readable
-``snippet: <name>`` marker. Each snippet is written to a temp file and
+``snippet: <name>`` marker. An HTML comment immediately before a fence
+may specify `platform=linux` or `platform=macos`. Legacy markers inside
+fences are also supported. Each applicable snippet is written to a temp file and
 compile-checked:
 
 * C (`` ```c ``): ``clang -std=c17 -Wall -Wextra -Wpedantic -Werror -c``
@@ -18,10 +20,16 @@ import re
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 # Marker inside a fenced block: `snippet: name` (comment or prose).
 SNIPPET_MARKER_RE = re.compile(r"snippet:\s*([A-Za-z0-9_-]+)")
+METADATA_RE = re.compile(
+    r"^\s*<!--\s*snippet:\s*([A-Za-z0-9_-]+)"
+    r"(?:\s+platform=([A-Za-z0-9_-]+))?\s*-->\s*$"
+)
+PLATFORMS = {"linux": "linux", "macos": "darwin"}
 # Opening fence with a language tag (c, rust, …).
 FENCE_OPEN_RE = re.compile(r"^```([A-Za-z0-9_+-]+)\s*$")
 FENCE_CLOSE_RE = re.compile(r"^```\s*$")
@@ -33,13 +41,31 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def extract_snippets(md_path: Path) -> list[tuple[str, str, str]]:
-    """Return ``(name, lang, code)`` for every marked fence in *md_path*."""
+@dataclass(frozen=True)
+class Snippet:
+    name: str
+    lang: str
+    code: str
+    platform: str | None = None
+
+
+def platform_applies(platform: str | None, host: str) -> bool:
+    """Return whether a snippet should compile on this Python platform."""
+    return platform is None or host == PLATFORMS[platform]
+
+
+def extract_snippets(md_path: Path) -> list[Snippet]:
+    """Extract marked fences and validate their platform metadata."""
     text = md_path.read_text(encoding="utf-8")
     lines = text.splitlines(keepends=True)
-    found: list[tuple[str, str, str]] = []
+    found: list[Snippet] = []
     i = 0
     while i < len(lines):
+        if lines[i].strip().startswith("<!-- snippet:"):
+            if not METADATA_RE.fullmatch(lines[i].strip()):
+                raise SystemExit(f"error: {md_path}:{i + 1}: invalid snippet metadata")
+            if i + 1 >= len(lines) or not FENCE_OPEN_RE.match(lines[i + 1].rstrip("\n")):
+                raise SystemExit(f"error: {md_path}:{i + 1}: snippet metadata must precede a fence")
         open_m = FENCE_OPEN_RE.match(lines[i].rstrip("\n"))
         if not open_m:
             i += 1
@@ -56,16 +82,23 @@ def extract_snippets(md_path: Path) -> list[tuple[str, str, str]]:
             )
             raise SystemExit(1)
         body = lines[body_start:j]
-        # Marker may appear on any line of the fence body (usually first).
+        # Metadata belongs to the immediately following fence.
+        previous = lines[i - 1].strip() if i else ""
+        metadata = METADATA_RE.fullmatch(previous)
         name: str | None = None
-        marker_idx: int | None = None
-        for k, line in enumerate(body):
-            m = SNIPPET_MARKER_RE.search(line)
-            if m:
-                name = m.group(1)
-                marker_idx = k
-                break
-        if name is not None and marker_idx is not None:
+        platform: str | None = None
+        if metadata:
+            name, platform = metadata.groups()
+            if platform is not None and platform not in PLATFORMS:
+                raise SystemExit(f"error: {md_path}:{i}: unknown platform {platform!r}")
+        else:
+            # Compatibility with markers inside existing code examples.
+            for line in body:
+                m = SNIPPET_MARKER_RE.search(line)
+                if m:
+                    name = m.group(1)
+                    break
+        if name is not None:
             if lang not in SUPPORTED_LANGS:
                 print(
                     f"error: {md_path}: snippet {name!r} has unsupported "
@@ -73,9 +106,7 @@ def extract_snippets(md_path: Path) -> list[tuple[str, str, str]]:
                     file=sys.stderr,
                 )
                 raise SystemExit(1)
-            # From the marker line through the line before the closing fence.
-            code = "".join(body[marker_idx:])
-            found.append((name, lang, code))
+            found.append(Snippet(name, lang, "".join(body), platform))
         i = j + 1
     return found
 
@@ -160,10 +191,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: no markdown files under {docs_dir}", file=sys.stderr)
         return 1
 
-    snippets: list[tuple[str, str, str, Path]] = []
+    snippets: list[tuple[Snippet, Path]] = []
     for md in md_files:
-        for name, lang, code in extract_snippets(md):
-            snippets.append((name, lang, code, md))
+        for snippet in extract_snippets(md):
+            snippets.append((snippet, md))
 
     if not snippets:
         print("error: no snippet: markers found under docs/*.md", file=sys.stderr)
@@ -171,7 +202,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # Detect duplicate names across files.
     seen: dict[str, Path] = {}
-    for name, lang, code, md in snippets:
+    for snippet, md in snippets:
+        name = snippet.name
         if name in seen:
             print(
                 f"error: duplicate snippet name {name!r} in {md} and {seen[name]}",
@@ -183,9 +215,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"found {len(snippets)} snippet(s) under {docs_dir}")
     with tempfile.TemporaryDirectory(prefix="termage-snippets-") as tmp_name:
         tmp = Path(tmp_name)
-        for name, lang, code, md in snippets:
+        compiled = 0
+        skipped = 0
+        for snippet, md in snippets:
+            name, lang, code = snippet.name, snippet.lang, snippet.code
             print(f"— {md.relative_to(root) if root in md.parents else md}: "
                   f"{name} ({lang})")
+            if not platform_applies(snippet.platform, sys.platform):
+                print(f"skip: {name!r} (requires {snippet.platform}; host {sys.platform})")
+                skipped += 1
+                continue
             if lang == "c":
                 compile_c(name, code, tmp, root)
             elif lang == "rust":
@@ -193,8 +232,9 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"error: unsupported language {lang!r}", file=sys.stderr)
                 return 1
+            compiled += 1
 
-    print(f"ok: all {len(snippets)} documentation snippet(s) compiled")
+    print(f"ok: {compiled} documentation snippet(s) compiled, {skipped} skipped")
     return 0
 
 

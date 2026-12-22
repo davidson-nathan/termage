@@ -19,6 +19,7 @@ native)
         bash scripts/check-abi.sh
     fi
     python3 tools/check_docs.py
+    python3 -m unittest discover -s tests/tools
     python3 tools/check_snippets.py
     "${CXX:-c++}" -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include \
         samples/cpp/showpng.cpp build/ci/libtermage.a -lm -o build/ci/showpng_cpp
