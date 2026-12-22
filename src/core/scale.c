@@ -5,15 +5,13 @@
 #include "geometry.h"
 
 #include <stdlib.h>
-#if defined(__APPLE__) && (defined(__x86_64__) || defined(__i386__))
-#include <sys/sysctl.h>
-#endif
 #ifdef TERMAGE_BENCH_INSTRUMENT
 #include <time.h>
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
 #if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
 #include <immintrin.h>
 #endif
 #if defined(__aarch64__) || defined(__ARM_NEON)
@@ -149,13 +147,21 @@ static void Scale_SampleBox(const Image *src, uint32_t dstW, uint32_t dstH, uint
 
 static int Scale_HasAvx2(void)
 {
-#if defined(__APPLE__)
-    int available = 0;
-    size_t size = sizeof available;
-    return sysctlbyname("hw.optional.avx2_0", &available, &size, NULL, 0) == 0 && available;
-#else
-    return __builtin_cpu_supports("avx2") != 0;
-#endif
+    unsigned int eax, ebx, ecx, edx;
+    unsigned int xcr0Low, xcr0High;
+
+    /* AVX requires CPU support and OS support for saving XMM and YMM state. */
+    if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx) ||
+        (ecx & (bit_AVX | bit_OSXSAVE)) != (bit_AVX | bit_OSXSAVE))
+    {
+        return 0;
+    }
+    __asm__ volatile("xgetbv" : "=a"(xcr0Low), "=d"(xcr0High) : "c"(0));
+    if ((xcr0Low & 6U) != 6U)
+    {
+        return 0;
+    }
+    return __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) && (ebx & bit_AVX2) != 0;
 }
 
 /* Horizontal box sum over [x0, x1) on one row. Accumulates into 8x u32 lanes
