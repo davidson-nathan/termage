@@ -273,7 +273,12 @@ jobs:
           set -euo pipefail
           notes=$(mktemp)
           trap 'rm -f "$notes"' EXIT
-          cat > "$notes" <<NOTES
+          if [[ "$(git cat-file -t "refs/tags/$RELEASE_TAG")" == tag ]]; then
+            git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' \
+              "refs/tags/$RELEASE_TAG" > "$notes"
+          fi
+          cat >> "$notes" <<NOTES
+
           ### Downloads
 
           - **SDK archives** - C and C++ headers, libraries and pkg-config files for Linux and macOS.

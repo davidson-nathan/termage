@@ -163,9 +163,21 @@ top-level directory.
 
 ## Publish a GitHub release
 
-Push a release tag such as `v0.2.0` to start the **release** workflow.
-It builds and verifies the archives, runs the bundle consumer tests, and
-publishes the GitHub release with all three archives and their SHA-256 sidecars.
+Push a release tag such as `v0.2.0` to start the **Release** workflow.
+The workflow builds and verifies the archives, runs compatibility tests, and
+waits for the `release-approval` environment before publishing the GitHub
+release. It also creates the matching Go subdirectory tag and publishes the
+tested npm package through the `npm` environment.
 
-For a Go module release, also push the matching subdirectory tag, such as
-`bindings/go/v0.2.0`, on the same commit.
+To include reviewed release notes, create an annotated tag on the eligible
+main commit with the notes in a file, then push only that tag. For example,
+after preparing version 0.2.1:
+
+```sh
+git tag --annotate --file release-notes.md v0.2.1 "$(git rev-parse HEAD)"
+git push origin refs/tags/v0.2.1
+```
+
+Use the repository's configured signing policy. The workflow appends download
+instructions to the tag message. Lightweight tags retain the download
+instructions alone.
