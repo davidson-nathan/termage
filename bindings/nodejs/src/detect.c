@@ -42,7 +42,7 @@ static napi_value args(napi_env env, napi_callback_info info, napi_value *a, siz
 }
 napi_value context_draw(napi_env env, napi_callback_info info)
 {
-    napi_value a[3], v;
+    napi_value a[3];
     size_t n = 3;
     if (napi_get_cb_info(env, info, &n, a, NULL, NULL) != napi_ok || n < 2)
         return context_error(env, "draw requires Context and Image");
@@ -150,7 +150,7 @@ static void complete(napi_env env, napi_status status, void *data)
 }
 napi_value detect_async(napi_env env, napi_callback_info info)
 {
-    napi_value a[2], promise, name, resource;
+    napi_value a[2], promise, name;
     size_t n = 2;
     if (napi_get_cb_info(env, info, &n, a, NULL, NULL) != napi_ok || !n)
         return context_error(env, "detect requires Context");

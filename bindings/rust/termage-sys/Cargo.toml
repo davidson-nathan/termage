@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+repository.workspace = true
 description = "Low-level FFI bindings to the termage C library"
 links = "termage"
 readme = "README.md"

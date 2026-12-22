@@ -132,8 +132,8 @@ static int source_next(void *userdata, termage_frame_ref *out)
         || napi_get_named_property(e, result, "height", &field) != napi_ok
         || !uint32_arg(e, field, &height)
         || napi_get_named_property(e, result, "stride", &field) != napi_ok
-        || !uint32_arg(e, field, &stride) || !width || !height || width > SIZE_MAX / 4
-        || stride < (size_t)width * 4 || (size_t)stride > SIZE_MAX / height
+        || !uint32_arg(e, field, &stride) || !width || !height || width > stride / 4U
+        || (size_t)stride > SIZE_MAX / height
         || (size_t)stride * height > length)
         return -1;
     node_frame_ref *hold = calloc(1, sizeof(*hold));
@@ -467,7 +467,7 @@ INFO_FN(size, 1)
 INFO_FN(frame_delay, 2)
 INFO_FN(frame_pixels, 3) static napi_value action(napi_env e, napi_callback_info i, int kind)
 {
-    napi_value a[4], out;
+    napi_value a[4];
     size_t n = 4;
     napi_get_cb_info(e, i, &n, a, NULL, NULL);
     node_animation *v = n ? get_anim(e, a[0]) : NULL;
@@ -564,7 +564,7 @@ ACTION_FN(end_stream, 4) static napi_value push(napi_env e, napi_callback_info i
     if (n < 6 || !bytes(e, a[1], &p, &z) || !uint32_arg(e, a[2], &w) || !uint32_arg(e, a[3], &h)
         || !uint32_arg(e, a[4], &stride))
         return fail(e, "invalid animation frame");
-    if (!w || !h || !stride || w > SIZE_MAX / 4 || stride < (size_t)w * 4
+    if (!w || !h || !stride || w > stride / 4U
         || (size_t)stride > SIZE_MAX / h || (size_t)stride * h > z)
         return fail(e, "pixel buffer is shorter than stride * height");
     if (mode == 1)
@@ -684,7 +684,8 @@ static napi_value set_source(napi_env e, napi_callback_info i)
         return fail(e, "unable to retain animation source");
     }
     source->env = e;
-    termage_frame_source_ops ops = TERMAGE_FRAME_SOURCE_OPS_INIT;
+    termage_frame_source_ops ops = {
+        .struct_size = (uint32_t)sizeof(ops), .version = TERMAGE_FRAME_SOURCE_OPS_VERSION};
     ops.next_frame = source_next;
     ops.seek = source_seek;
     ops.close = source_close;

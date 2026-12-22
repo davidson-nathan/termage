@@ -34,7 +34,7 @@ python)
     python3 -m venv "$venv"
     "$venv/bin/python" -m pip install --upgrade pip
     "$venv/bin/python" -m pip install cffi setuptools wheel pytest
-    "$venv/bin/python" -m pip install --no-build-isolation -e bindings/python
+    "$venv/bin/python" -m pip install -e bindings/python
     "$venv/bin/python" -m pytest bindings/python/tests
     ;;
 node)

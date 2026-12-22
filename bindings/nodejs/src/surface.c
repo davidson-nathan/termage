@@ -289,7 +289,7 @@ napi_value surface_occlusions(napi_env e, napi_callback_info i)
 }
 napi_value surface_layer(napi_env e, napi_callback_info i)
 {
-    napi_value a[2], q;
+    napi_value a[2];
     size_t n = 2;
     napi_get_cb_info(e, i, &n, a, NULL, NULL);
     node_surface *s = n ? surface_arg(e, a[0]) : NULL;

@@ -58341,6 +58341,8 @@ static void Scale_SampleNearest(const Image *src, uint32_t dstW, uint32_t dstH, 
     }
 }
 
+/* NEON targets always use the vector implementation below. */
+#if !((defined(__GNUC__) || defined(__clang__)) && (defined(__aarch64__) || defined(__ARM_NEON)))
 static void Scale_SampleBox(const Image *src, uint32_t dstW, uint32_t dstH, uint8_t *dst)
 {
     uint32_t y;
@@ -58420,6 +58422,8 @@ static void Scale_SampleBox(const Image *src, uint32_t dstW, uint32_t dstH, uint
         }
     }
 }
+
+#endif
 
 #if defined(__GNUC__) || defined(__clang__)
 
