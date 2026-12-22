@@ -52,6 +52,16 @@ numeric_version() {
 }
 
 resolve() {
+	if [ -n "${TERMAGE_RELEASE_VERSION:-}" ]; then
+		if ! is_semver "$TERMAGE_RELEASE_VERSION"; then
+			printf 'error: invalid release version: %s\n' "$TERMAGE_RELEASE_VERSION" >&2
+			exit 2
+		fi
+		FULL=$TERMAGE_RELEASE_VERSION
+		NUMERIC=$(numeric_version "$FULL")
+		COMMIT=$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || printf unknown)
+		return
+	fi
 	FULL=
 	NUMERIC=
 	COMMIT=unknown
