@@ -38,6 +38,25 @@
 #include <time.h>
 #include <unistd.h>
 
+/* Responder children must send the complete reply or fail the benchmark. */
+static void Bench_WriteReply(int fd, const char *reply, size_t length)
+{
+    while (length > 0)
+    {
+        ssize_t written = write(fd, reply, length);
+        if (written < 0 && errno == EINTR)
+        {
+            continue;
+        }
+        if (written <= 0)
+        {
+            _exit(EXIT_FAILURE);
+        }
+        reply += (size_t)written;
+        length -= (size_t)written;
+    }
+}
+
 static double Bench_NowMs(void)
 {
     struct timespec ts;
@@ -133,16 +152,16 @@ static double Bench_ProbeOnce(int skipKittyWait, int queryMask, int timeoutMs,
         {
             if (queryMask == PROBE_QUERY_CELL)
             {
-                (void)write(master, cellOnly, sizeof cellOnly - 1u);
+                Bench_WriteReply(master, cellOnly, sizeof cellOnly - 1u);
             }
             else
             {
-                (void)write(master, da1Cell, sizeof da1Cell - 1u);
+                Bench_WriteReply(master, da1Cell, sizeof da1Cell - 1u);
             }
         }
         if (answerKittyGraphics)
         {
-            (void)write(master, kittyGraphicsOk, sizeof kittyGraphicsOk - 1u);
+            Bench_WriteReply(master, kittyGraphicsOk, sizeof kittyGraphicsOk - 1u);
         }
         Bench_SleepMs(500L);
         _exit(0);
@@ -335,10 +354,10 @@ static int Bench_LateKittyDrain(void)
     {
         (void)close(slave);
         /* DA1 + cell immediately — triggers adaptive early-exit. */
-        (void)write(master, da1Cell, sizeof da1Cell - 1u);
+        Bench_WriteReply(master, da1Cell, sizeof da1Cell - 1u);
         Bench_SleepMs(30L);
         /* Late Kitty graphics reply (tmux / slow path). */
-        (void)write(master, kittyGraphicsOk, sizeof kittyGraphicsOk - 1u);
+        Bench_WriteReply(master, kittyGraphicsOk, sizeof kittyGraphicsOk - 1u);
         Bench_SleepMs(500L);
         _exit(0);
     }
@@ -492,7 +511,7 @@ static int Bench_RealXtermDa1Sixel(void)
     {
         (void)close(slave);
         /* DA1 (with sixel attr 4) + cell immediately. */
-        (void)write(master, da1Cell, sizeof da1Cell - 1u);
+        Bench_WriteReply(master, da1Cell, sizeof da1Cell - 1u);
         Bench_SleepMs(500L);
         _exit(0);
     }

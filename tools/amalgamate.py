@@ -52,6 +52,7 @@ NON_PORTABLE_SYSTEM_HEADERS = frozenset(
         "avx2intrin.h",
         "intrin.h",
         "x86intrin.h",
+        "sys/sysctl.h",
         "wasm_simd128.h",
         "msa.h",
         # Android / NDK

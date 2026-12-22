@@ -58291,6 +58291,9 @@ termage_status Quantize_Rgba(const uint8_t *pixels, uint32_t width,
 #endif
 
 
+#if defined(__APPLE__) && (defined(__x86_64__) || defined(__i386__))
+#include <sys/sysctl.h>
+#endif
 #ifdef TERMAGE_BENCH_INSTRUMENT
 #endif
 
@@ -58428,6 +58431,17 @@ static void Scale_SampleBox(const Image *src, uint32_t dstW, uint32_t dstH, uint
 #if defined(__GNUC__) || defined(__clang__)
 
 #if defined(__x86_64__) || defined(__i386__)
+
+static int Scale_HasAvx2(void)
+{
+#if defined(__APPLE__)
+    int available = 0;
+    size_t size = sizeof available;
+    return sysctlbyname("hw.optional.avx2_0", &available, &size, NULL, 0) == 0 && available;
+#else
+    return __builtin_cpu_supports("avx2") != 0;
+#endif
+}
 
 /* Horizontal box sum over [x0, x1) on one row. Accumulates into 8x u32 lanes
  * holding two interleaved RGBA pixels (R G B A R G B A), then reduces. Per-row
@@ -58742,7 +58756,7 @@ TERMAGE_SCALE_BOX_BUFFER_IMPL(const Image *src, uint32_t width, uint32_t height,
     {
 #if defined(__GNUC__) || defined(__clang__)
 #if defined(__x86_64__) || defined(__i386__)
-        if (__builtin_cpu_supports("avx2"))
+        if (Scale_HasAvx2())
         {
             Scale_SampleBoxAvx2(src, width, height, outPixels);
         }
