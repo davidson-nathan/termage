@@ -6,9 +6,12 @@ on:
       dry_run:
         type: boolean
         default: false
+      preview_version:
+        type: string
+        default: ''
 
 env:
-  TERMAGE_RELEASE_VERSION: ${{ inputs.dry_run && '0.0.0-dry-run' || '' }}
+  TERMAGE_RELEASE_VERSION: ${{ inputs.dry_run && inputs.preview_version || '' }}
 
 jobs:
   release:

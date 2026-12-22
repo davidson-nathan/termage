@@ -4,6 +4,11 @@ on:
   push:
     tags: ['v*.*.*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Preview only (e.g. 0.2.0)'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -13,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TERMAGE_RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && '0.0.0-dry-run' || '' }}
+  TERMAGE_RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
 
 jobs:
   version:
@@ -28,14 +33,23 @@ jobs:
       - id: resolve
         shell: bash
         run: |
+          version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9-]+)*)?$'
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            echo "version=$(sh scripts/version.sh full)" >> "$GITHUB_OUTPUT"
+            if [[ ! "$TERMAGE_RELEASE_VERSION" =~ $version_pattern ]]; then
+              echo "error: enter a release version such as 0.2.0 or 0.2.0-rc.1" >&2
+              exit 1
+            fi
+            version=$(sh scripts/version.sh full)
+            echo "version=$version" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           [[ "$GITHUB_REF_TYPE" == tag ]]
           git merge-base --is-ancestor HEAD origin/main
-          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9-]+)*)?$ ]]
-          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          [[ "$GITHUB_REF_NAME" == v* ]]
+          version=${GITHUB_REF_NAME#v}
+          [[ "$version" =~ $version_pattern ]]
+          TERMAGE_RELEASE_VERSION="$version" sh scripts/version.sh full > /dev/null
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   package:
     needs: version
@@ -132,6 +146,7 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       dry_run: ${{ github.event_name == 'workflow_dispatch' }}
+      preview_version: ${{ github.event_name == 'workflow_dispatch' && needs.version.outputs.version || '' }}
 
   npm:
     if: github.event_name != 'workflow_dispatch'
