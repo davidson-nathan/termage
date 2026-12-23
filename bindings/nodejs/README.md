@@ -1,30 +1,27 @@
 # Termage for Node.js
 
-`@nathansan/termage` renders images, animations, and surfaces in the terminal
-through a Node-API 8 native addon. The CommonJS and ES module entry points
-expose the same API. The bundled
-`index.d.ts` provides TypeScript declarations.
-
-The package supports Unix. Its manifest excludes Windows (`win32`).
+Render images, animations, and drawing surfaces in your terminal with Node.js.
+The package supports ES modules and CommonJS and includes TypeScript declarations.
 
 ## Install
+
+Termage requires Node.js 18 or newer on Unix. Windows is not supported.
+
+Install a C compiler, `make`, and Python 3, then run the following command.
 
 ```sh
 npm install @nathansan/termage
 ```
 
-The package ships no prebuilt binaries. Installation runs `node-gyp rebuild`,
-which compiles the addon and the bundled Termage amalgamation, so the machine
-needs:
-
-- Node.js 18 or newer
-- a C compiler
-- `make`
-- Python 3
-- Node headers: node-gyp downloads them from nodejs.org, or you can point it at
-  a local copy with `npm_config_nodedir`
+The package builds its native addon from source during installation.
+`node-gyp` downloads the Node.js headers automatically. To use local headers,
+set `npm_config_nodedir` to the root of your Node.js source or headers directory.
 
 ## Display an image
+
+Save this example as `display.mjs` and run `node display.mjs` from the directory
+containing `picture.png`. The context reads terminal responses from standard
+input (fd 0) and writes the image to standard output (fd 1).
 
 ```js
 import { Context } from '@nathansan/termage';
@@ -44,72 +41,73 @@ try {
 }
 ```
 
-The CommonJS entry point exports the same values:
+Always await `detect()` before using the same context again. Detection works
+with a file descriptor or no writer. It rejects the promise if you supply a
+JavaScript `write` callback. Use `finally` to close resources even if rendering fails.
+
+For CommonJS, replace the import with the following line and put the code
+that uses `await` inside an async function.
 
 ```js
 const { Context } = require('@nathansan/termage');
 ```
 
-`detect()` returns a Promise. Await it before making another call on the same
-context. Detection requires a file-descriptor sink or no writer. Contexts
-with a JavaScript `write` callback reject asynchronous detection. Close images
-and contexts when finished.
+## Play an animation
+
+For a finite GIF or animated WebP, `play()` returns the time of the next
+update in milliseconds. Wait until that time, then call `tick()` to get the
+next deadline. The loop ends when the deadline is zero.
+
+```js
+import { setTimeout as sleep } from 'node:timers/promises';
+import { Animation, Context } from '@nathansan/termage';
+
+const context = new Context({ writeFd: 1 });
+try {
+  await context.detect(0);
+  const animation = Animation.load(context, 'animated.gif');
+  try {
+    let due = animation.play(Date.now());
+    while (due > 0) {
+      await sleep(Math.max(0, Number(due) - Date.now()));
+      due = animation.tick(Date.now());
+    }
+  } finally {
+    animation.close();
+  }
+} finally {
+  context.close();
+}
+```
+
+Timestamps can be non-negative safe integers or `bigint` values.
+
+### Stream frames
+
+Start with `Animation.create()` and configure playback with `setOptions()`.
+Choose how to supply frames based on who owns the pixel data.
+
+- `pushFrameCopy()` copies the pixels immediately. You can reuse the buffer
+  as soon as the call returns.
+- `pushFrameRef()` borrows the buffer until the native release callback runs.
+  The addon keeps the buffer alive. Leave its contents unchanged while queued.
+- `setSource()` pulls frames from a synchronous `nextFrame()` callback. Return
+  a frame descriptor or `null` at the end of the stream. You can also provide
+  `seek()`, `close()`, and `cancel()` callbacks.
+
+Use `play()` and `tick()` as above. If you push frames, call `endStream()` after
+the last frame. To read decoded pixels, `framePixels()` returns a separate copy.
 
 ## TypeScript
 
-The declarations in `index.d.ts` cover the classes, options, and exported
-values. When `skipLibCheck` is off, use TypeScript 5.2 or newer and install
-`@types/node`. The declarations reference `Buffer` and `[Symbol.dispose]`, which
-requires the `ESNext.Disposable` library.
+The bundled `index.d.ts` uses `Buffer` and `Symbol.dispose`. If you have
+`skipLibCheck` disabled, use TypeScript 5.2 or newer, install `@types/node`,
+and include `ESNext.Disposable` in your TypeScript libraries.
 
 ## Version
 
 `version()` returns the version compiled into the native library. Source
 builds may report a development version based on Git metadata.
 
-## Animation
-
-Load a finite GIF or WebP and schedule ticks using the returned deadline.
-Timestamps accept non-negative safe integer numbers or `bigint` values.
-
-```js
-const { Animation, Context } = require('@nathansan/termage');
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const context = new Context({ writeFd: 1 });
-
-async function play() {
-  try {
-    await context.detect(0);
-    const animation = Animation.load(context, 'animated.gif');
-    try {
-      let due = animation.play(Date.now());
-      while (due > 0) {
-        await sleep(Math.max(0, Number(due) - Date.now()));
-        due = animation.tick(Date.now());
-      }
-    } finally {
-      animation.close();
-    }
-  } finally {
-    context.close();
-  }
-}
-
-play().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
-```
-
-Streaming animations use `Animation.create()`, `pushFrameCopy()` or
-`pushFrameRef()`, `setSource()`, `setOptions()`, `play()`/`tick()`, and
-`endStream()`. `pushFrameCopy()` copies pixel data before returning.
-`pushFrameRef()` borrows the supplied buffer until Termage invokes its native
-release callback, so the addon retains the buffer and callers must not mutate
-it while it is queued. `setSource()` accepts a synchronous `nextFrame()`
-callback that returns a frame descriptor or `null` at end of stream, with
-optional `seek()`, `close()`, and `cancel()` callbacks. `framePixels()` returns
-an independent copy of decoded pixels.
-
-See the [language quickstarts](../../docs/bindings.md#javascript-and-typescript)
+See the [language quickstarts](https://github.com/nathansandev/termage/blob/main/docs/bindings.md#javascript-and-typescript)
 for detection and module examples.

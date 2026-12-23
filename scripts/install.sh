@@ -18,7 +18,7 @@ Options:
   --prefix DIRECTORY Install under DIRECTORY (default: $HOME/.local)
   -h, --help         Show this help
 
-Requires curl, tar, CMake, a C23-capable C compiler, and sha256sum or shasum.
+Requires curl, tar, CMake, and a C23-capable C compiler.
 The default build uses the bundled JPEG and WebP codecs.
 EOF
 }
@@ -85,28 +85,18 @@ else
     tag="v$VERSION"
 fi
 
-archive="termage-$VERSION-source.tar.gz"
-checksum="$archive.sha256"
-release_base="$RELEASES_URL/download/$tag"
+archive_url="https://github.com/$REPOSITORY/archive/refs/tags/$tag.tar.gz"
 printf 'Installing Termage %s into %s\n' "$VERSION" "$PREFIX"
-curl -fsSL "$release_base/$archive" -o "$tmp_dir/$archive" || \
-    fail "could not download release archive $archive"
-curl -fsSL "$release_base/$checksum" -o "$tmp_dir/$checksum" || \
-    fail "could not download checksum file $checksum"
+curl -fsSL "$archive_url" -o "$tmp_dir/source.tar.gz" || \
+    fail "could not download GitHub source archive for $tag"
 
-if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$tmp_dir" && sha256sum --check --strict "$checksum") || \
-        fail "release archive checksum verification failed"
-elif command -v shasum >/dev/null 2>&1; then
-    (cd "$tmp_dir" && shasum -a 256 -c "$checksum") || \
-        fail "release archive checksum verification failed"
-else
-    fail "sha256sum or shasum is required to verify the release archive"
-fi
-
-tar -xzf "$tmp_dir/$archive" -C "$tmp_dir" || fail "could not unpack release archive"
-source_dir="$tmp_dir/termage-$VERSION-source"
+source_dir="$tmp_dir/source"
+mkdir "$source_dir"
+tar -xzf "$tmp_dir/source.tar.gz" -C "$source_dir" --strip-components=1 || \
+    fail "could not unpack release archive"
 [ -f "$source_dir/CMakeLists.txt" ] || fail "release archive has an unexpected layout"
+# GitHub archives omit the Git metadata used to determine the build version.
+printf '%s\n' "$VERSION" > "$source_dir/.termage-version"
 
 cmake -S "$source_dir" -B "$tmp_dir/build" \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \

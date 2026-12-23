@@ -126,7 +126,7 @@ repository requires authentication, configure Git credentials and set
 `GOPRIVATE=github.com/nathansandev/termage` for the fetch.
 
 To run the sample with a local checkout instead, download and extract
-`termage-<version>-source.tar.gz` from GitHub Releases or clone the repository.
+GitHub’s **Source code (tar.gz)** for the release or clone the repository.
 From that source tree, run the existing viewer with Go 1.22 or newer and a C
 compiler:
 

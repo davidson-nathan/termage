@@ -1,21 +1,26 @@
 # Termage for Python
 
-The `termage` package provides a cffi API-mode binding for CPython 3.10+
-and PyPy on Unix. It builds the bundled C library locally, so installation
-requires a C compiler.
+Render images and animations in a Unix terminal with CPython or PyPy.
+Windows is not supported.
 
 ## Install from a checkout
 
-From the repository root, run
+Use Python 3.10 or newer and a C compiler. The package builds the bundled
+C library during installation. Run this command from the repository root.
 
 ```sh
 python -m pip install ./bindings/python
 ```
 
 For an editable development install, add `-e` before the path.
-The native `c_version()` value matches the Python distribution version.
+Call `termage.c_version()` to check the native library version. It matches
+the Python package version.
 
 ## Display an image
+
+Run this example in an interactive terminal with `picture.png` in the working
+directory. The context probes the terminal through standard input and writes
+the image to standard output.
 
 ```python
 import termage
@@ -30,22 +35,26 @@ with termage.Context(termage.Config(write_fd=1)) as context:
         image.close()
 ```
 
-Run this example in an interactive terminal. Replace `picture.png` with a local
-image path. To run the repository's viewer instead, use
+To try the bundled sample image, run the viewer from the repository root.
 
 ```sh
 TERMAGE_PROTOCOL=halfblock python samples/python/showpng.py samples/data/gradient.png 20
 ```
 
-## Resource and threading rules
+## Cleanup and threading
 
 - Contexts are not thread-safe. Serialize access or use one context per thread.
 - Write callbacks receive immutable `bytes`. Exceptions are captured and
   reported as `TermageIoError` on the next native operation.
 - Images may outlive their context. Close animations and surfaces before
   closing their parent context.
-- `detect()` blocks while probing. Finite animations use host-clock deadlines
-  with `play()` and `tick()`. Streaming animations use bounded queues.
+- `detect()` blocks until the terminal probe finishes.
 
-See the [language quickstarts](../../docs/bindings.md#python) and
-[embedding guide](../../docs/embedding.md) for playback and surface examples.
+## Animation
+
+For finite animations, use your application clock to schedule `tick()` at
+the deadlines returned by `play()` and subsequent ticks. Streaming animations
+use bounded queues.
+
+See the [language quickstarts](https://github.com/nathansandev/termage/blob/main/docs/bindings.md#python) and
+[embedding guide](https://github.com/nathansandev/termage/blob/main/docs/embedding.md) for playback and surface examples.

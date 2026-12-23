@@ -1,29 +1,36 @@
 # termage-sys
 
-Low-level Rust FFI declarations for the [Termage C ABI](../../../include/termage.h).
-Use the safe [`termage` crate](../termage/README.md) for ownership and lifetime
-checks in application code.
+Use `termage-sys` to call the [Termage C API](https://github.com/nathansandev/termage/blob/main/include/termage.h)
+directly from Rust on Unix. Windows is not supported. For automatic cleanup
+and lifetime checks, use the safe [`termage` crate](https://github.com/nathansandev/termage/blob/main/bindings/rust/termage/README.md).
 
-## Build the native library
+## Build from source
 
-The default `static` feature compiles the C sources and vendored codecs with the
-[`cc` crate](https://crates.io/crates/cc). A C compiler is required. The build
-script follows the source lists in `CMakeLists.txt` and configures the vendored
-WebP sources with `HAVE_CONFIG_H`.
-
-To link an installed `libtermage` instead, disable default features and make the
-matching library available to the linker.
+The default `static` feature uses the [`cc` crate](https://crates.io/crates/cc)
+to compile the C sources and bundled codecs. Install a C compiler and a POSIX
+shell, then add the dependency to your application's `Cargo.toml`.
 
 ```toml
 [dependencies]
-termage-sys = { path = "path/to/bindings/rust/termage-sys", default-features = false }
+termage-sys = { git = "https://github.com/nathansandev/termage.git" }
+```
+
+## Link an installed library
+
+Install pkg-config and make the matching `libtermage` available to the linker.
+Check that `pkg-config --modversion termage` reports the installed version,
+then disable the default features in `Cargo.toml`.
+
+```toml
+[dependencies]
+termage-sys = { git = "https://github.com/nathansandev/termage.git", default-features = false }
 ```
 
 ## Maintain the bindings
 
-The declarations are maintained against `include/termage.h` and are included
-in the crate. Consumers do not need libclang or bindgen. When changing the
-public header, review the raw declarations and the safe wrapper together.
+The crate includes the declarations, so consumers do not need libclang or
+bindgen. When changing `include/termage.h`, review the raw declarations and
+the safe wrapper together.
 
-See the [C API reference](../../../docs/api.md) for ownership, status codes, and
+See the [C API reference](https://github.com/nathansandev/termage/blob/main/docs/api.md) for ownership, status codes, and
 threading requirements.

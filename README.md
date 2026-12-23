@@ -147,6 +147,7 @@ for runnable examples and language-specific guidance.
 
 - [C, C++, Rust, Go, Python, JavaScript, and TypeScript integration](docs/bindings.md)
 - [Embed Termage in a terminal application](docs/embedding.md)
+- [Play video and animations](docs/playback.md)
 - [C API reference](docs/api.md)
 - [Image formats, loaders, and limits](docs/image-formats.md)
 - [Installation guide](docs/installation.md)

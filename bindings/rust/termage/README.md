@@ -1,10 +1,12 @@
-# termage
+# Termage for Rust
 
-The safe Rust binding for the [Termage terminal image library](https://github.com/nathansandev/termage)
-wraps the C ABI with owned handles, `Drop` cleanup, and `Result` errors.
+Render images and animations in a Unix terminal. The safe `termage` crate
+releases native resources through `Drop` and returns errors through `Result`.
+Windows is not supported.
 
 ## Add the dependency
 
+Install a C compiler and a POSIX shell to build the bundled C sources.
 Add the following to your application's `Cargo.toml`.
 
 ```toml
@@ -12,13 +14,12 @@ Add the following to your application's `Cargo.toml`.
 termage = { git = "https://github.com/nathansandev/termage.git" }
 ```
 
-The default build compiles the bundled C sources. Install a C compiler and a
-POSIX shell. To pin a revision, add `rev = "COMMIT_SHA"` to the dependency.
+To pin a revision, add `rev = "COMMIT_SHA"` to the dependency.
 
 ## Display an image
 
-Save this example as `src/main.rs` and provide a `photo.png` in the working
-directory.
+Save this as `src/main.rs` and put `picture.png` in your project root. The
+example uses half-block characters to display the image at 40 columns.
 
 ```rust
 use termage::{Config, Context, Placement, Protocol};
@@ -29,7 +30,7 @@ fn main() -> Result<(), termage::Error> {
             .write_fd(1)
             .protocol_override(Protocol::Halfblock),
     )?;
-    let image = ctx.load_png_file("photo.png")?;
+    let image = ctx.load_png_file("picture.png")?;
     let place = Placement::builder().cols(40).preserve_aspect(true).build();
     ctx.draw(&image, Some(&place))?;
     ctx.flush()?;
@@ -41,10 +42,11 @@ Run with `cargo run` in an interactive terminal.
 
 ## Animation and surfaces
 
-Create animations with `ctx.create_animation()`, or load GIF and WebP files
-with `ctx.load_gif_animation(...)` and `ctx.load_webp_animation(...)`.
+Use `ctx.load_gif_animation(...)` or `ctx.load_webp_animation(...)` to load
+a file. To supply frames yourself, start with `ctx.create_animation()`.
+Use `ctx.new_surface(...)` to draw in a reserved terminal rectangle.
 Animations and surfaces borrow their creating context and are dropped before it.
 
-See the [Rust binding guide](../README.md) for build options and the
-[embedding guide](../../../docs/embedding.md) for surface usage. The repository
-viewer is in [samples/rust/showpng.rs](../../../samples/rust/showpng.rs).
+See the [Rust binding guide](https://github.com/nathansandev/termage/blob/main/bindings/rust/README.md) for build options and the
+[embedding guide](https://github.com/nathansandev/termage/blob/main/docs/embedding.md) for surface usage. The repository
+viewer is in [samples/rust/showpng.rs](https://github.com/nathansandev/termage/blob/main/samples/rust/showpng.rs).

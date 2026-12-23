@@ -1,5 +1,7 @@
 # Embed Termage in a terminal application
 
+For complete playback examples, see [Play video and animations](playback.md).
+
 Start with [drawing a still image](#draw-a-still-image). Your application owns
 terminal I/O, the event loop, and terminal state. Use
 [blocking detection](#quick-path-blocking-detect) in a simple program. Use the

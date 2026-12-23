@@ -41,3 +41,5 @@ jobs:
         run: bash scripts/ci-check.sh node
       - name: Cross-language binding contracts
         run: bash scripts/ci-check.sh contract
+      - name: Release naming and installer checks
+        run: bash scripts/test-release-names.sh

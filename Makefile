@@ -149,7 +149,7 @@ bundle: go-amalgamation-sync
 
 # Build the complete local release archive set under dist/release.
 release: go-amalgamation-sync
-	TERMAGE_SOURCE_TAR=1 TERMAGE_SIGN=0 bash scripts/make-release.sh
+	TERMAGE_SIGN=0 bash scripts/make-release.sh
 
 # List all targets
 help:

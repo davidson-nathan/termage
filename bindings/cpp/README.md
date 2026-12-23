@@ -1,43 +1,67 @@
 # Termage for C++20
 
-The C++ binding is a header-only RAII layer over the frozen C ABI. It uses
-move-only `Context`, `Image`, `Animation`, and `Surface` handles plus
-status-bearing `Result<T>` values; no C++ exception is allowed to cross the C
-boundary.
+Render images and animations in a Unix terminal with the header-only C++20
+wrapper. Link your application against the Termage C library. Windows is
+not supported.
 
-Include the umbrella header in your application.
+## Display an image
+
+Save this as `app.cpp` alongside `picture.png`. The example uses half-block
+characters to display the image at 40 columns without probing the terminal.
 
 ```cpp
 #include <termage/termage.hpp>
+#include <utility>
+
+int main() {
+    termage::Config config;
+    config.WriteFd(1);
+    config.ProtocolOverride(termage::Protocol::Halfblock);
+    auto result = termage::Context::Create(config);
+    if (!result.Ok()) return 1;
+    auto context = std::move(result).Value();
+
+    auto image = context.LoadPngFile("picture.png");
+    if (!image.Ok()) return 1;
+    termage::Placement placement;
+    placement.Cols(40).PreserveAspect(true);
+    if (context.Draw(image.Value(), placement) != termage::Status::Ok) return 1;
+    return context.Flush() == termage::Status::Ok ? 0 : 1;
+}
 ```
 
-For a source checkout, add `bindings/cpp/include` to the include path. The
-umbrella header includes the focused modules for configuration, placement,
-images, animation, and context management.
+## Build with an installed library
 
-## Link an installed library
+The [installation guide](https://github.com/nathansandev/termage/blob/main/docs/installation.md) covers both the C library
+and the C++ headers. If you installed them under `$HOME/.local`, run the
+following commands in your application directory.
 
 ```sh
 c++ -std=c++20 -I"$HOME/.local/include" app.cpp \
     -L"$HOME/.local/lib" -ltermage -lm -o app
+./app
 ```
 
-The source project's CMake install places both the C headers and this
-header-only C++ wrapper under the prefix's `include/` directory. To install a
-release, follow the [installation guide](../../docs/installation.md). You can
-also use `pkg-config --cflags --libs termage` to obtain compiler and linker flags.
+If you use pkg-config, get the compiler and linker flags with
+`pkg-config --cflags --libs termage`.
 
 ## Build from vendored sources
 
-From the repository root, generate the C amalgamation and copy it and the C++
-headers into your application. Run the compilation commands from the application
-root after copying the files.
+From the Termage repository root, set `app` to your application directory
+and copy the generated C source and headers into it.
 
 ```sh
+app=/path/to/your/application
 python3 tools/amalgamate.py
-mkdir -p third_party/termage/include
-cp dist/termage.c dist/termage.h third_party/termage/
-cp -r bindings/cpp/include/termage third_party/termage/include/
+mkdir -p "$app/third_party/termage/include"
+cp dist/termage.c dist/termage.h "$app/third_party/termage/"
+cp -R bindings/cpp/include/termage "$app/third_party/termage/include/"
+```
+
+Then compile the C source and link it with your C++ application.
+
+```sh
+cd "$app"
 cc -std=c17 -Ithird_party/termage -c third_party/termage/termage.c -o termage.o
 c++ -std=c++20 -Ithird_party/termage/include -Ithird_party/termage \
     app.cpp termage.o -lm -o app
@@ -45,28 +69,27 @@ c++ -std=c++20 -Ithird_party/termage/include -Ithird_party/termage \
 
 ## Resource lifetimes
 
-`Animation` is bound to its creating `Context`. The wrapper tracks bound
-animations and destroys them before the C context during normal scope teardown;
-an explicitly released raw handle remains the caller's responsibility and must
-be destroyed before its context. Images are independent caller-owned handles and
-may outlive their context, but drawing requires a live context.
+The move-only handles release their resources when they go out of scope.
+A context destroys its animations and surfaces before releasing the native
+context. If you release a raw animation handle, destroy it yourself before
+its context. Images can outlive their context, but drawing requires a live one.
 
 ## Embedded surfaces
 
-`Context::CreateSurface` creates a caller-paced renderer for a reserved terminal
-rectangle. The context tracks its surfaces and closes them before destroying the
-native context. Use `Surface::Present` for a `termage_frame_view` or
-`Surface::Draw` for an existing image. `SurfaceOptions` combines an `Origin`
-with a `Placement`; `SurfaceStats` reports submission and writer totals. Calls
-sharing a terminal writer should be serialized.
+Use `Context::CreateSurface` to reserve a terminal rectangle. Set its origin
+and placement in `SurfaceOptions`. Serialize calls that share a terminal writer.
 
-`Placement` takes a `Layer` via `Placement::SetLayer` and a `CellPadding` via
-`Placement::Padding`. Build layers with `Layer::AboveText`, `Layer::BehindText`,
-or `Layer::BehindBackground`. `Context::GetLayerCapabilities` returns the
-`termage_layer_cap` bitmask for the resolved backend; `Surface::SetOcclusions`
-and `Surface::ClearOcclusions` mask cell-rendered popups, and
-`Surface::SetLayer` restacks without clearing the surface.
-See the [embedding guide](../../docs/embedding.md#embedded-images-video-and-animations)
+- Draw an image with `Surface::Draw` or submit a `termage_frame_view` with
+  `Surface::Present` on your own clock. Check `SurfaceStats` for submission
+  and writer totals.
+- Set cell padding with `Placement::Padding`. Pass `Layer::AboveText`,
+  `Layer::BehindText`, or `Layer::BehindBackground` to `Placement::SetLayer`.
+- Check `Context::GetLayerCapabilities` before changing layers. Use
+  `Surface::SetLayer` to restack without clearing the surface.
+- Mask popups on cell backends with `Surface::SetOcclusions` and remove
+  the mask with `Surface::ClearOcclusions`.
+
+See the [embedding guide](https://github.com/nathansandev/termage/blob/main/docs/embedding.md#embedded-images-video-and-animations)
 for placement, compositor and cleanup guidance.
 
-For a complete viewer, see [samples/cpp/showpng.cpp](../../samples/cpp/showpng.cpp).
+For a complete viewer, see [samples/cpp/showpng.cpp](https://github.com/nathansandev/termage/blob/main/samples/cpp/showpng.cpp).

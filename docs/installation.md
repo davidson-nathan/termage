@@ -7,15 +7,16 @@ prerequisites. Release archives are available on
 ## C and C++ library installation
 
 The installer builds a release from source and installs the library, public
-headers, and pkg-config metadata. It requires curl, tar, CMake 3.21+, a
-C23-capable compiler, and sha256sum or shasum.
+headers, and pkg-config metadata. It requires curl, tar, CMake 3.21+, and a
+C23-capable compiler.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nathansandev/termage/main/scripts/install.sh | sh
 ```
 
-The installer verifies the release archive and installs the latest release under
-`$HOME/.local`. To choose a version or prefix, download the script and pass
+The installer downloads GitHub’s source archive over HTTPS and builds the
+latest release under `$HOME/.local`. This archive has no separate Termage
+checksum file. To choose a version or prefix, download the script and pass
 options to it explicitly.
 
 ```sh

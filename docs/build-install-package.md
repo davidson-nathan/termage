@@ -6,28 +6,24 @@ For examples, see the [language quickstarts](bindings.md).
 
 ## Install and link Termage
 
-Download the source archive and its checksum from
-[GitHub Releases](https://github.com/nathansandev/termage/releases).
+Use GitHub’s **Source code (tar.gz)** download for the release tag.
 The source build requires CMake 3.21 or newer, a POSIX shell, and a C23-capable
 compiler. The commands below install under `~/.local` with the bundled JPEG
 and WebP codecs.
 
 ```sh
 version=0.3.0
-archive="termage-$version-source.tar.gz"
-release="https://github.com/nathansandev/termage/releases/download/v$version"
-curl -fLO "$release/$archive" &&
-  curl -fLO "$release/$archive.sha256" &&
-  sha256sum -c "$archive.sha256" &&
-  tar -xzf "$archive" &&
-  cd "termage-$version-source" &&
+curl -fL "https://github.com/nathansandev/termage/archive/refs/tags/v$version.tar.gz" -o termage.tar.gz &&
+  mkdir "termage-$version" &&
+  tar -xzf termage.tar.gz -C "termage-$version" --strip-components=1 &&
+  cd "termage-$version" &&
+  printf '%s\n' "$version" > .termage-version &&
   cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$HOME/.local" -DTERMAGE_BUILD_TESTS=OFF &&
   cmake --build build --parallel &&
   cmake --install build
 ```
 
-If your system provides `shasum`, use `shasum -a 256 -c "$archive.sha256"` for
-the checksum step. You can also build from a Git checkout. For a system-wide
+You can also build from a Git checkout. For a system-wide
 install, configure with `-DCMAKE_INSTALL_PREFIX=/usr/local` and use elevated
 permissions for `cmake --install build` if required.
 
@@ -152,10 +148,21 @@ The source tree keeps third-party notices in
 `licenses/THIRD_PARTY_LICENSES.txt`. Installed and bundled copies retain the
 filename `THIRD_PARTY_LICENSES.txt`.
 
-`make release` creates the amalgamation archive, bundle archive, and source
-archive under `dist/release/`, each with a SHA-256 sidecar. The source archive
-is included by this target; the release script can omit it when
-`TERMAGE_SOURCE_TAR` is disabled. The amalgamation archive contains the
+`make release` creates the amalgamation and bundle archives under
+`dist/release/`. The GitHub workflow adds the npm package and four SDKs.
+Each of these downloads has a matching `.sha256` file.
+
+| Download | Filename |
+| --- | --- |
+| Standalone C | `termage-<version>-amalgamation.tar.gz` |
+| C, C++ and Rust bundle | `termage-<version>-bundle.tar.gz` |
+| Node.js | `termage-<version>-npm.tgz` |
+| Native SDK | `termage-<version>-sdk-<os>-<arch>.tar.gz` |
+
+SDK names use `linux` or `macos` and `x64` or `arm64`. GitHub provides the
+full source tree separately as ZIP and tar.gz downloads.
+
+The amalgamation archive contains the
 standalone C source and header, `LICENSE`, `THIRD_PARTY_LICENSES.txt`, and a
 `README.txt`. The bundle archive contains `termage-<version>-bundle/` as its
 top-level directory.
