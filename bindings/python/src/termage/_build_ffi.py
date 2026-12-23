@@ -1,11 +1,29 @@
 from pathlib import Path
 import ctypes
+import re
 from cffi import FFI
 
 project_root = Path(__file__).resolve().parents[2]
 # setuptools rejects absolute paths in extension sources/include_dirs, so the
 # C sources are declared relative to the setup.py directory (the project root).
 csrc = (project_root / "csrc").relative_to(project_root).as_posix()
+
+# The committed amalgamation uses a tag-independent fallback. Stamp the Python
+# build with the distribution version so c_version() matches the wheel.
+manifest = (project_root / "pyproject.toml").read_text(encoding="utf-8")
+project = re.search(r"(?ms)^\[project\]\s*\n(.*?)(?=^\[|\Z)", manifest)
+version_match = re.search(
+    r'(?m)^version\s*=\s*"((\d+)\.(\d+)\.(\d+)[^"]*)"', project.group(1)
+) if project else None
+if not version_match:
+    raise ValueError("Expected a project version in pyproject.toml")
+version, major, minor, patch = version_match.groups()
+version_macros = [
+    ("TERMAGE_VERSION_MAJOR", major),
+    ("TERMAGE_VERSION_MINOR", minor),
+    ("TERMAGE_VERSION_PATCH", patch),
+    ("TERMAGE_VERSION_STRING", f'"{version}"'),
+]
 ffibuilder = FFI()
 if ctypes.sizeof(ctypes.c_ulong) == 8:
     uint64_decl = "typedef unsigned long uint64_t;"
@@ -129,6 +147,7 @@ termage_status termage_animation_tick(termage_animation *,uint64_t,uint64_t *);
 termage_status termage_animation_stop(termage_animation *);
 """)
 ffibuilder.set_source("termage._ffi", '#include "termage.h"', include_dirs=[csrc],
-                      sources=[f"{csrc}/termage.c"], libraries=["m"], extra_compile_args=["-std=c17"])
+                      sources=[f"{csrc}/termage.c"], libraries=["m"], define_macros=version_macros,
+                      extra_compile_args=["-std=c17"])
 if __name__ == "__main__":
     ffibuilder.compile(verbose=True)

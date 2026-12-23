@@ -2,7 +2,8 @@
 
 The public C API is declared in [include/termage.h](../include/termage.h).
 Fallible functions return a `termage_status`. Destroy functions accept null
-handles.
+handles. The reference groups declarations by symbol. Use the links below to
+find common tasks and review ownership before creating handles.
 
 - [Configure a context](#termage_config) and
   [detect the terminal](#termage_detect).
@@ -17,6 +18,17 @@ handles.
 See [Draw a still image](embedding.md#draw-a-still-image) for a walkthrough and
 [probe-feed detection](embedding.md#probe-feed-pattern-host-event-loop) for
 applications with their own event loop.
+
+## Reference conventions
+
+- **Status:** Check each returned `termage_status` before using output values.
+  Use `termage_status_string` for a readable description.
+- **Ownership:** Release caller-owned handles with their matching destroy
+  functions. See [ownership and lifetimes](#ownership-and-lifetimes).
+- **Coordinates:** Placements use terminal cells. Review
+  [`termage_placement`](#termage_placement) for sizing and layer options.
+- **Concurrency:** Serialize access to a context. See the
+  [threading summary](#threading-summary).
 
 ## ABI compatibility and release versions
 
@@ -44,7 +56,7 @@ tags. The cell-renderer configuration fields changed the layout of
 `termage_placement`, so the current ABI series is `3` (`libtermage.so.3` on Linux).
 Rebuild clients against the matching header before linking to ABI series 3.
 
-### Canonical ownership model
+### Ownership and lifetimes
 
 Every public handle is caller-owned. A context owns its emit/probe state and the
 Kitty graphics IDs it has successfully registered, but it does **not** own
@@ -279,6 +291,7 @@ ______________________________________________________________________
 typedef struct termage_context termage_context;
 typedef struct termage_image termage_image;
 typedef struct termage_animation termage_animation;
+typedef struct termage_surface termage_surface;
 ```
 
 ______________________________________________________________________
@@ -289,7 +302,7 @@ ______________________________________________________________________
 const char *termage_version(void);
 ```
 
-**Returns:** static NUL-terminated version string (e.g. `"0.2.0"`). Never NULL.
+**Returns:** static NUL-terminated version string (e.g. `"0.3.0"`). Never NULL.
 Thread-safe.
 
 ______________________________________________________________________

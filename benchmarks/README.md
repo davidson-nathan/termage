@@ -1,12 +1,16 @@
 # Termage benchmarks
 
-All benchmark sources, runners and saved results live here. CMake places the executables under `build/benchmarks/`.
+This directory contains benchmark runners, build helpers, and saved results.
+CMake builds the executables under `build/benchmarks/`.
 
-The runner uses the existing C `bench_render` target. It covers Blockfit, Halfblock, Dot-cell, Kitty, iTerm2 and Sixel with still and animated inputs. The standard suite includes photo, gradient and localized changes. The quick suite is useful for checking the setup.
+## Compare rendering performance
 
-## Run a comparison
+The `bench_render` target covers BlockFit, Halfblock, Dot-cell, Kitty, iTerm2,
+and SIXEL with still and animated inputs. The standard suite includes photo,
+gradient, and localized-change workloads. Use the quick suite to check setup.
 
-From the repository root, with Python 3, CMake, a C compiler, Git and tar available:
+From the repository root, with Python 3, CMake, a C compiler, Git, and tar
+available, run
 
 ```sh
 python3 benchmarks/build.py --ref da2249d0f2e67179793d4a06daebda6c6120f520 --output /tmp/termage-baseline
@@ -15,35 +19,67 @@ python3 benchmarks/run.py --baseline /tmp/termage-baseline/build/benchmarks/benc
   --current /tmp/termage-current/build/benchmarks/bench_render --suite standard
 ```
 
-Use fresh output paths for each build. The build helper snapshots tracked and non-ignored untracked working files, including staged and unstaged edits, without modifying the repository. Ignored files are excluded. For the specified historical commit it adds the benchmark harness and timing hooks to the temporary copy. Other commits must already contain the `bench_render` target and compatible output.
+Use fresh output paths. The build helper snapshots tracked and non-ignored
+untracked files, including staged and unstaged changes. It adds the harness and
+timing hooks to a temporary copy of the historical commit shown above. Other
+commits must already provide a compatible benchmark target.
 
-For a current-only run, omit `--baseline`. Use `--suite quick` for a shorter run or `--output /path/to/new.csv` to choose the result file. The runner refuses to overwrite an existing file.
+For a current-only run, omit `--baseline`. Use `--suite quick` for a shorter
+run or `--output /path/to/new.csv` to choose a result file. The runner refuses
+to overwrite an existing file.
 
-Detection has a separate runner because it measures terminal probe latency and checks protocol responses.
+## Measure detection
+
+The detection runner measures terminal probe latency and checks responses.
 
 ```sh
 python3 benchmarks/run_detect.py --baseline /tmp/termage-baseline/build/benchmarks/bench_detect \
   --current /tmp/termage-current/build/benchmarks/bench_detect --runs 5
 ```
 
-Detection CSVs also go under `benchmarks/results/`.
+Detection CSVs are also written under `benchmarks/results/`.
 
-## Results
+## Interpret results
 
-Each run writes one CSV under `benchmarks/results/` by default. Pass `--raw-dir /path/to/new-directory` to also save raw JSON and metadata. The CSV includes binary hashes and settings for new runs. Metadata describes the checkout running the script and cannot prove which source produced an externally supplied binary.
+Each run writes a CSV under `benchmarks/results/` by default. Use
+`--raw-dir /path/to/new-directory` to save raw JSON and metadata. New CSVs
+include binary hashes and settings. Checkout metadata alone cannot establish
+which source produced an externally supplied binary.
 
-The saved [December comparison](results/2026-12-18.csv) includes render, forced-PNG Kitty and detection results. It compares commit `da2249d` with the working tree at `43fa721` including staged changes. Render builds used GCC Release, vendored codecs and CPU 0. The standard suite used five alternating runs, 80×24 cells, 10 measured frames and three warmup frames. Forced PNG used three runs. Detection used five runs.
+The [December comparison](results/2026-12-18.csv) includes rendering, forced-PNG
+Kitty, and detection results. It compares `da2249d` with the working tree at
+`43fa721`, including staged changes. Render builds used GCC Release, vendored
+codecs, and CPU 0. The standard suite used five alternating runs, 80×24 cells,
+10 measured frames, and three warmup frames. Forced PNG used three runs and
+detection used five.
 
-Values are medians across runs. Render CPU and wall metrics are frame medians or p95 values as named. Positive `reduction_pct` means the current value is lower. The historical baseline needed a temporary harness adapter. Actual terminal I/O was excluded. See [optimization notes](optimizations.md) for the source-level explanation.
+Values are medians across runs. Render CPU and wall metrics report frame medians
+or p95 values as named. A positive `reduction_pct` means the current value is
+lower. The historical baseline required a temporary harness adapter. Actual
+terminal I/O was excluded. See [optimization notes](optimizations.md) for details.
 
 ## Measurement details
 
-- Each case runs all six backends. Repetitions alternate version order. The summary takes the median of each run's frame median and reports CPU time reduction relative to the baseline.
-- CPU and wall times cover drawing and flushing, with a counting callback for output. Input loading, frame preparation, submission and animation waits are outside the timed region. The benchmark measures simulated output bytes, including protocol overhead.
-- Animation measurements depend on playback scheduling and retained state. Zero bytes can indicate reuse. The historical baseline has no dropped-frame counter, so its zeros are unavailable values.
-- Run on an otherwise quiet machine with matching compiler settings and environment. CPU affinity can be set externally, for example with `taskset -c 0 python3 benchmarks/run.py ...` where CPU 0 is available. Small changes can be noise.
-- Edit `suites.json` to adjust dimensions, frame counts, repetitions or cases. Supported modes are `still` and `anim`, and workloads are `photo`, `gradient` and `localized`.
+- Each case runs all six backends. Repetitions alternate version order. The
+  summary reports the median of each run's frame median.
+- CPU and wall times cover drawing and flushing through a counting callback.
+  Loading, frame preparation, submission, and animation waits are outside the
+  timed region. Output byte counts include protocol overhead.
+- Animation results depend on scheduling and retained state. Zero bytes can
+  indicate reuse. The historical baseline has no dropped-frame counter, so its
+  zero values are unavailable measurements.
+- Use a quiet machine and matching compiler settings. Where CPU 0 is available,
+  `taskset -c 0 python3 benchmarks/run.py ...` can pin the runner. Small
+  differences may reflect noise.
+- Edit `suites.json` to adjust dimensions, frame counts, repetitions, or cases.
+  Modes are `still` and `anim`. Workloads are `photo`, `gradient`, and
+  `localized`.
 
-The underlying executable also supports individual protocols and renderer settings. Run it with no arguments for defaults or consult the [renderer documentation](../docs/renderers.md) for options.
+Run `bench_render` without arguments for defaults. See the
+[renderer guide](../docs/renderers.md) for settings.
 
-Run the framework unit tests with `python3 -m unittest discover -s benchmarks -p 'test_*.py'`.
+## Test the runner
+
+```sh
+python3 -m unittest discover -s benchmarks -p 'test_*.py'
+```

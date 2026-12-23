@@ -4,11 +4,10 @@ Termage sends SIXEL images as six-pixel raster bands.
 
 ## Placement and palette
 
-An exact stretched SIXEL placement may draw up to five pixels below its
-requested height. A cell gutter is advisable when placing other graphics
-immediately underneath it. SIXEL raster attributes specify nominal dimensions
-but do not clip encoded pixels. The gallery reserves a gutter and restores its
-separators after each graphic because SIXEL band completion can overdraw them.
+A stretched SIXEL image may extend up to five pixels below its requested
+height. Leave a cell of space before placing other graphics underneath it.
+SIXEL raster attributes specify nominal dimensions without clipping encoded
+pixels. The gallery reserves space and repaints separators after each graphic.
 
 SIXEL graphics are raster data and do not preserve the terminal's text-cell
 background styling. Raster bands can extend below the requested image height, so
@@ -37,12 +36,10 @@ the scroll region, then returns it to the first row that can contain the
 graphic. No absolute CUP is used, so the caller's column and surrounding text
 remain owned by the caller.
 
-The fallback is intentionally conservative: callback sinks, pipes, files, silent
-contexts, unreadable ttys, query failures/timeouts, unknown grids, and graphics
-taller than the viewport receive the historical SIXEL bytes unchanged (apart
-from a query on a real tty that was explicitly eligible for the attempt). The
-compensation is best effort and never turns an otherwise valid draw into a
-failure.
+For callback sinks, pipes, files, silent contexts, unreadable ttys, failed or
+timed-out queries, unknown grids, and graphics taller than the viewport, Termage
+emits the usual SIXEL bytes. An eligible tty may still receive the cursor query.
+Compensation is best effort and does not cause an otherwise valid draw to fail.
 
 ## Known terminal differences
 

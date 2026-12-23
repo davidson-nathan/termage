@@ -1,4 +1,4 @@
-# termage Rust bindings
+# Termage for Rust
 
 The workspace contains `termage-sys` (raw ABI declarations) and `termage` (safe,
 ownership-aware wrappers). The default `static` feature compiles the Unix C
@@ -17,15 +17,15 @@ Cargo resolves the default branch and builds the C sources using a C compiler
 and a POSIX shell. To refresh an existing lockfile, run
 `cargo update -p termage`. To pin a commit, add `rev = "COMMIT_SHA"`.
 
-## Use from a local checkout or bundle
+## Use a local checkout or bundle
 
 ```sh
 cargo add --path bindings/rust/termage
 cargo run -p termage --example showpng -- samples/data/chicky_512.png
 ```
 
-For a manually vendored consumer, copy the generated bundle to
-`thirdparty/termage/` and use the exact parent-free path dependency:
+For a vendored application, copy the generated bundle to
+`thirdparty/termage/` and use this path dependency.
 
 ```toml
 [dependencies]
@@ -36,6 +36,8 @@ The bundled Rust crates use a child path for `termage-sys`, set
 `publish = false`, and compile the bundled C source with the `cc` crate. A C
 compiler is required. Use the Git dependency or a local path to obtain the
 crate.
+
+## Lifetimes and surfaces
 
 Animation and surface values borrow their creating `Context` in the safe API,
 which makes the required destroy-before-context ordering explicit. The raw
@@ -57,3 +59,6 @@ popups and `Surface::set_layer` to restack without clearing the surface.
 exported from the crate root.
 See the [embedding guide](../../docs/embedding.md#embedded-images-video-and-animations)
 for placement, compositor and cleanup guidance.
+
+For a minimal application, see the [safe crate guide](termage/README.md).
+For raw FFI declarations, see the [sys crate guide](termage-sys/README.md).

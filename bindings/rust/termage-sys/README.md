@@ -1,31 +1,29 @@
 # termage-sys
 
-Raw FFI bindings to the termage C ABI (`include/termage.h`).
+Low-level Rust FFI declarations for the [Termage C ABI](../../../include/termage.h).
+Use the safe [`termage` crate](../termage/README.md) for ownership and lifetime
+checks in application code.
 
-## Build
+## Build the native library
 
-By default (`static` feature, on) `build.rs` compiles the library sources and
-vendored codecs from the repository root via the
-[`cc`](https://crates.io/crates/cc) crate. No system libtermage install is
-required.
+The default `static` feature compiles the C sources and vendored codecs with the
+[`cc` crate](https://crates.io/crates/cc). A C compiler is required. The build
+script follows the source lists in `CMakeLists.txt` and configures the vendored
+WebP sources with `HAVE_CONFIG_H`.
 
-The amalgamation under `dist/` is intentionally **not** the compile input here:
-it does not embed the vendored JPEG/WebP/miniz sources. The build script mirrors
-`CMakeLists.txt` (`TERMAGE_SOURCES` + `TERMAGE_VENDOR_SOURCES`, with
-`HAVE_CONFIG_H` on libwebp files).
-
-Disable the default feature to link a prebuilt `libtermage`:
+To link an installed `libtermage` instead, disable default features and make the
+matching library available to the linker.
 
 ```toml
-termage-sys = { path = "...", default-features = false }
+[dependencies]
+termage-sys = { path = "path/to/bindings/rust/termage-sys", default-features = false }
 ```
 
-## Bindings
+## Maintain the bindings
 
-Bindings are hand-maintained against the frozen ABI in `include/termage.h`
-(allowlist equivalent: every `termage_*` symbol). They are the pregenerated
-fallback so consumers do not need libclang/bindgen.
+The declarations are maintained against `include/termage.h` and are included
+in the crate. Consumers do not need libclang or bindgen. When changing the
+public header, review the raw declarations and the safe wrapper together.
 
-The raw surface includes passthrough probing, explicit GIF loading, and all
-animation create/load/query/playback functions. The safe `termage` crate adds
-ownership and lifetime checks on top of these declarations.
+See the [C API reference](../../../docs/api.md) for ownership, status codes, and
+threading requirements.

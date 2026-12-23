@@ -133,7 +133,7 @@ import subprocess
 import sys
 
 root, stage = map(Path, sys.argv[1:])
-paths = ["CMakeLists.txt", "LICENSE", "licenses", "README.md",
+paths = ["CMakeLists.txt", "LICENSE", "licenses", "README.md", "CHANGELOG.md",
          "Makefile", "cmake", "pkgconfig", "include", "src", "vendor",
          "tools", "scripts", "docs", "samples", "tests", "benchmarks", "bindings", ".clang-format"]
 try:

@@ -1,20 +1,25 @@
-# Half-block golden fixtures (Plan 020)
+# Halfblock golden fixtures
 
-Exact byte streams and the PNG used by `tests/unit/test_halfblock.c`.
+These fixtures provide the input image and exact output bytes used by
+[`test_halfblock.c`](../../unit/test_halfblock.c).
 
-| File | Role | | --- | --- | | `halfblock_quad.png` | 2×2 RGBA (red/lime over
-blue/white) for PNG→draw e2e | | `truecolor_2x1.bin` | SGR truecolor stream for
-2 cols × 1 row, cell 1×2 | | `xterm256_2x1.bin` | Same layout,
-`color_depth_hint = 256` | | `xterm16_2x1.bin` | Same layout,
-`color_depth_hint = 16` | | `truecolor_collapse_2x1.bin` | Identical adjacent
-cells → one SGR (run-length) |
+| File | Purpose |
+| --- | --- |
+| `halfblock_quad.png` | 2×2 RGBA image with red and lime above blue and white, used for PNG-to-draw tests. |
+| `truecolor_2x1.bin` | Truecolor SGR output for two columns and one row, with two pixels per cell. |
+| `xterm256_2x1.bin` | The same layout with `color_depth_hint = 256`. |
+| `xterm16_2x1.bin` | The same layout with `color_depth_hint = 16`. |
+| `truecolor_collapse_2x1.bin` | Identical adjacent cells share one SGR sequence. |
 
-Regenerate (deterministic; no network):
+## Regenerate
+
+From the repository root, run
 
 ```sh
 python3 tools/gen_fixtures.py
+git diff -- tests/fixtures
 ```
 
-The generator also writes PNG decoder goldens under `tests/fixtures/png/`. Do not
-hand-edit the `.bin` files; change `tools/gen_fixtures.py` and re-run so unit
-goldens stay in lockstep with the script.
+The generator also writes PNG decoder fixtures under `tests/fixtures/png/`.
+Update the generator when changing expected output, then review the generated
+files alongside the unit tests.

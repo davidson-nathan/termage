@@ -1,19 +1,16 @@
-# Use Termage from C, C++, Rust, Go, Python, JavaScript, and TypeScript
+# Language integration quickstarts
 
-Termage provides a C library and bindings for C++, Rust, Go, Python, JavaScript,
-and TypeScript on Unix. Windows is not supported. For C and C++, start with the
-release bundle. Rust and Go can fetch their bindings from GitHub, and the Python
-and Node.js packages build from a source checkout. For a shared or static
-system installation, see
-[Build, install, and package Termage](build-install-package.md).
+Use these examples to integrate Termage into a Unix application. For installation
+commands and prerequisites, see the [installation guide](installation.md). For
+source builds and system libraries, see the [build guide](build-install-package.md).
 
 ## Prepare the release bundle
 
-C, C++, and Rust all start from the same release bundle placed at
-`thirdparty/termage/` inside your project. There are two ways to get it:
+The C, C++, and Rust bundle examples assume the bundle is located at
+`thirdparty/termage/` inside your project.
 
-Download `termage-<version>-bundle.tar.gz` from
-[GitHub Releases](https://github.com/nathansandev/termage/releases), extract it,
+Download `termage-<version>-bundle.tar.gz` and its SHA-256 sidecar from
+[GitHub Releases](https://github.com/nathansandev/termage/releases), verify the checksum, extract the archive,
 and move the extracted `termage-<version>-bundle` directory to
 `thirdparty/termage`. From a source checkout, you can instead run `make bundle`
 and copy `dist/bundle` to `thirdparty/termage`.
@@ -24,18 +21,18 @@ an interactive terminal.
 
 ```text
 thirdparty/termage/
-  termage.c              the complete library as one C file
-  termage.h              the public C header
-  CMakeLists.txt         optional CMake entry point
-  cpp/include/termage/   header-only C++ wrapper
-  rust/                  the Rust crate and its low-level sys crate
-  THIRD_PARTY_LICENSES.txt  vendored dependency licenses
+  termage.c                  complete library as one C file
+  termage.h                  public C header
+  CMakeLists.txt             optional CMake entry point
+  cpp/include/termage/       header-only C++ wrapper
+  rust/                      Rust crate and low-level sys crate
+  THIRD_PARTY_LICENSES.txt    vendored dependency licenses
 ```
 
-The bundle's CMake entry point defines a static target. It is not the source
-project's system install, which provides libraries, a header, and pkg-config
-metadata. The amalgamation includes vendored image decoders and does not use
-system JPEG, WebP, or SVG selections.
+The bundle's CMake entry point defines a static target. For installed libraries,
+headers, and pkg-config metadata, use the source build described in the
+[build guide](build-install-package.md). The amalgamation includes vendored image
+decoders and does not use system JPEG, WebP, or SVG selections.
 
 ## C
 
@@ -223,19 +220,27 @@ From a source checkout, run the sample from the repository root:
 TERMAGE_PROTOCOL=halfblock node samples/nodejs/showpng.js samples/data/gradient.png 20
 ```
 
-The CommonJS quickstart:
+For CommonJS, load the package with `require`:
 
 ```js
 const { Context } = require('@nathansan/termage');
-const context = new Context({ write: (bytes) => process.stdout.write(bytes) });
-const image = context.loadImage('picture.png');
-try {
-  context.draw(image, { cols: 40 });
-  context.flush();
-} finally {
-  image.close();
-  context.close();
+const context = new Context({ writeFd: 1 });
+
+async function show() {
+  try {
+    await context.detect(0);
+    const image = context.loadImage('picture.png');
+    try {
+      context.draw(image, { cols: 40 });
+      context.flush();
+    } finally {
+      image.close();
+    }
+  } finally {
+    context.close();
+  }
 }
+show().catch((error) => { console.error(error); process.exitCode = 1; });
 ```
 
 Detection is asynchronous. In an ES module or async function:
@@ -243,7 +248,7 @@ Detection is asynchronous. In an ES module or async function:
 ```js
 import { Context } from '@nathansan/termage';
 
-const context = new Context({ write: (bytes) => process.stdout.write(bytes) });
+const context = new Context({ writeFd: 1 });
 await context.detect(0);
 const image = context.loadImage('picture.png');
 context.draw(image, { cols: 40 });
@@ -256,6 +261,9 @@ Threading and async contract:
 
 - `detect(fd)` returns a Promise. Native detection runs on libuv's worker pool,
   so the JavaScript event loop stays responsive.
+- Asynchronous detection requires a file-descriptor sink or no writer.
+  A JavaScript `write` callback is rejected before the worker starts. Use
+  `writeFd: 1` for terminal output during detection.
 - While detection is in flight, other calls on the same context reject with
   `Context is busy`. Await the Promise before reusing the context.
 - Every other method is synchronous on the JavaScript thread. Contexts

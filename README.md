@@ -1,5 +1,6 @@
 # termage
 
+![Language: C23](https://img.shields.io/badge/Language-C23-blue)
 ![Bindings: C++, Rust, Go, Python, JavaScript, TypeScript](https://img.shields.io/badge/Bindings-C%2B%2B%20%7C%20Rust%20%7C%20Go%20%7C%20Python%20%7C%20JavaScript%20%7C%20TypeScript-blue)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
@@ -34,12 +35,49 @@ The gallery uses the terminal's cell size when the terminal reports it. Run
 
 ### Install
 
-Download the versioned source archive and SHA-256 sidecar from
-[GitHub Releases](https://github.com/nathansandev/termage/releases). Follow the
-[installation guide](docs/build-install-package.md#install-and-link-termage)
-to verify the download, build the C library, and install the C and C++ headers.
+#### C and C++
 
-### C
+Install the release library and headers with the curl installer.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nathansandev/termage/main/scripts/install.sh | sh
+```
+
+If pkg-config cannot find Termage, add its default install directory to the
+search path in your shell.
+
+```sh
+export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+```
+
+#### Rust
+
+```sh
+cargo add termage --git https://github.com/nathansandev/termage.git --tag v0.3.0
+```
+
+#### Go
+
+```sh
+go get github.com/nathansandev/termage/bindings/go@latest
+```
+
+#### Python
+
+```sh
+python -m pip install "git+https://github.com/nathansandev/termage.git@v0.3.0#subdirectory=bindings/python"
+```
+
+#### JavaScript and TypeScript
+
+```sh
+npm install @nathansan/termage
+```
+
+See the [installation guide](docs/installation.md) for prerequisites, C/C++
+vendoring, version selection, and linking instructions.
+
+### C quickstart
 
 This complete program loads the image path passed on the command line and
 displays it in the terminal:
@@ -89,65 +127,12 @@ cc -Iinclude show-image.c build/libtermage.a -lm -o show-image
 ./show-image samples/data/building.jpg
 ```
 
-To install Termage as a system library and link with `pkg-config`, see
-[Install and link Termage](docs/build-install-package.md#install-and-link-termage).
+For installed-library linking, see the [installation guide](docs/installation.md).
 
-### C++
+### More language examples
 
-The C++20 wrapper is header-only and links against the C library. Download
-`termage-<version>-bundle.tar.gz` from [GitHub Releases](https://github.com/nathansandev/termage/releases),
-then follow the [C++ quickstart](docs/bindings.md#c-quickstart) to build an
-example that displays a PNG.
-
-### Rust
-
-Add Termage to your project's `Cargo.toml`:
-
-```toml
-[dependencies]
-termage = { git = "https://github.com/nathansandev/termage.git" }
-```
-
-Cargo resolves the repository’s default branch. Run `cargo update -p termage`
-to refresh an existing lockfile. The crate builds the bundled C library and
-requires a C compiler. See the [Rust quickstart](docs/bindings.md#rust) for a
-runnable example.
-
-### Go
-
-Run this from your Go module:
-
-```sh
-go get github.com/nathansandev/termage/bindings/go@latest
-```
-
-The module builds the bundled C library. Install a C compiler and enable cgo,
-then follow the [Go quickstart](docs/bindings.md#go) for a runnable example.
-
-### Python
-
-The `termage` package uses cffi and builds the bundled C library locally.
-Install CPython 3.10+ or PyPy and a C compiler, then run:
-
-```sh
-python -m pip install ./bindings/python
-```
-
-See the [Python quickstart](docs/bindings.md#python) for a runnable example and
-the threading contract.
-
-### JavaScript and TypeScript
-
-The `@nathansan/termage` npm package is a Node-API addon built with node-gyp.
-Its `index.d.ts` declares the TypeScript surface, so JavaScript and TypeScript
-use the same API. Install Node.js 18 or newer, a C compiler, `make`, and
-Python 3, then run:
-
-```sh
-npm install @nathansan/termage
-```
-
-See the [JavaScript and TypeScript quickstart](docs/bindings.md#javascript-and-typescript).
+See the [C++, Rust, Go, Python, JavaScript and TypeScript quickstarts](docs/bindings.md)
+for runnable examples and language-specific guidance.
 
 ## Documentation
 
@@ -164,6 +149,7 @@ See the [JavaScript and TypeScript quickstart](docs/bindings.md#javascript-and-t
 - [Embed Termage in a terminal application](docs/embedding.md)
 - [C API reference](docs/api.md)
 - [Image formats, loaders, and limits](docs/image-formats.md)
+- [Installation guide](docs/installation.md)
 - [Build, install, and package Termage](docs/build-install-package.md)
 
 Static SVG decoding is optional. Enable it in the source CMake build with

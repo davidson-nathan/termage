@@ -1,9 +1,9 @@
 # Image formats, loaders, and limits
 
-Use `termage_image_load_file` for a path and `termage_image_load` for a byte
-buffer. Both identify the format from the input. Use an explicit decoder when
-your application already knows the expected format, or an animation loader to
-play every frame of a GIF or animated WebP.
+Use `termage_image_load_file` for a path or `termage_image_load` for a byte
+buffer. Both detect the format from the input. If you know the format, use its
+explicit loader. To access every frame of a GIF or animated WebP, use an
+animation loader.
 
 ## Supported formats and loader selection
 
@@ -55,8 +55,8 @@ table. The order is stable and there is no extension-based dispatch:
 | 5 | `GIF8` (the decoder then requires `GIF87a` or `GIF89a`) | GIF |
 | 6 | UTF-8 BOM/whitespace/XML prologue followed by `<svg` within 1 KiB | Static SVG |
 
-The WebP candidate is accepted only when the declared RIFF size is at least the
-four-byte form type and does not extend beyond the supplied buffer. Trailing
+The loader accepts a WebP candidate only when the declared RIFF size is at least
+the size of the four-byte form type and does not extend beyond the supplied buffer. Trailing
 bytes are tolerated for callers that frame a larger stream. A RIFF container
 with another form type, an impossible size, an empty buffer, and unknown bytes
 all produce `TERMAGE_STATUS_DECODE` from the public sniffing loader. The
@@ -101,8 +101,8 @@ PNG files; all other cases use direct bytes or the normal RGBA fallback.
   pkg-config. `WebPGetFeatures`/the equivalent system feature parser runs before
   the RGBA allocation, enforcing the same dimension and pixel limits.
 - `termage_image_load_webp` returns the first frame for an animated container.
-  Use `termage_animation_load_webp` when frame timing and all composited frames
-  are needed; the animation behavior is specified in Plan 070's API chapter.
+  Use `termage_animation_load_webp` for frame timing and all composited
+  frames. See the [animation API](api.md#animation) for playback details.
 - RIFF truncation, invalid chunks, and decode errors return `DECODE`.
 
 ## SVG

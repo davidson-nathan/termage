@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Preview only (e.g. 0.2.0)'
+        description: 'Preview only (e.g. 0.3.0)'
         required: true
         type: string
 
@@ -36,7 +36,7 @@ jobs:
           version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9-]+)*)?$'
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             if [[ ! "$TERMAGE_RELEASE_VERSION" =~ $version_pattern ]]; then
-              echo "error: enter a release version such as 0.2.0 or 0.2.0-rc.1" >&2
+              echo "error: enter a release version such as 0.3.0 or 0.3.0-rc.1" >&2
               exit 1
             fi
             version=$(sh scripts/version.sh full)
@@ -49,6 +49,7 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           [[ "$version" =~ $version_pattern ]]
           TERMAGE_RELEASE_VERSION="$version" sh scripts/version.sh full > /dev/null
+          python3 scripts/check-release-versions.py "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   package:
@@ -289,7 +290,7 @@ jobs:
 
           Verify downloads with their matching SHA-256 checksum files.
 
-          See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/build-install-package.md) and [bindings guide](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/bindings.md).
+          See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/installation.md) and [bindings guide](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/bindings.md).
           NOTES
           prerelease=false
           if [[ "$RELEASE_TAG" == *-* ]]; then prerelease=true; fi

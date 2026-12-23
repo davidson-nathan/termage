@@ -2,7 +2,11 @@ import termage
 import ctypes
 
 def test_native_introspection():
-    assert termage.c_version()
+    from importlib.metadata import version
+    from packaging.version import Version
+
+    # Python package metadata normalizes prereleases to PEP 440.
+    assert Version(termage.c_version()) == Version(version("termage"))
     assert termage.status_string(0) == "ok"
 
 

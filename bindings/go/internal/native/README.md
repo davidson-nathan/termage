@@ -1,22 +1,26 @@
 # Generated native implementation
 
-`termage.c` and `termage.h` are the deterministic amalgamation generated from
-the repository sources and vendored codecs by `tools/amalgamate.py`. The Go
-package compiles this translation unit by default, so consumers need only cgo
-and a C17 compiler.
+The Go module compiles `termage.c` and `termage.h` through cgo by default.
+These files are generated from the repository sources and vendored codecs by
+`tools/amalgamate.py`.
 
-Refresh the snapshot from the repository root with:
+## Refresh the snapshot
+
+From the repository root, run
 
 ```sh
 bash scripts/sync-amalgamation.sh go
 ```
 
-Check byte identity and version coupling with:
+## Verify the snapshot
 
 ```sh
 bash scripts/check-amalgamation.sh go
 ```
 
-The snapshot includes code covered by the Apache-2.0 license and vendored miniz,
-stb_image, and libwebp code. Their notices are in
-[THIRD_PARTY_LICENSES.txt](../../THIRD_PARTY_LICENSES.txt) at the Go module root.
+The check compares generated files and version metadata. Commit the refreshed
+snapshot with the source changes that produced it.
+
+The module's [third-party notices](../../THIRD_PARTY_LICENSES.txt) cover the
+bundled miniz, stb_image, and libwebp code. See the [Go binding guide](../../README.md)
+for consumer setup.

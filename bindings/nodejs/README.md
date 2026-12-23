@@ -1,14 +1,11 @@
 # Termage for Node.js
 
 `@nathansan/termage` renders images, animations, and surfaces in the terminal
-through a Node-API 8 native addon. One API serves JavaScript and TypeScript:
-the CommonJS and ES module entry points export the same classes, option
-objects, and numeric enum values, and the bundled `index.d.ts` declares the
-TypeScript surface.
+through a Node-API 8 native addon. The CommonJS and ES module entry points
+expose the same API. The bundled
+`index.d.ts` provides TypeScript declarations.
 
-Termage supports Unix only. Windows is not supported: the package manifest
-excludes `win32`, so npm rejects the install instead of attempting the source
-build.
+The package supports Unix. Its manifest excludes Windows (`win32`).
 
 ## Install
 
@@ -27,17 +24,24 @@ needs:
 - Node headers: node-gyp downloads them from nodejs.org, or you can point it at
   a local copy with `npm_config_nodedir`
 
-## Use
+## Display an image
 
 ```js
 import { Context } from '@nathansan/termage';
 
-const context = new Context({ write: (bytes) => process.stdout.write(bytes) });
-const image = context.loadImage('picture.png');
-context.draw(image);
-context.flush();
-image.close();
-context.close();
+const context = new Context({ writeFd: 1 });
+try {
+  await context.detect(0);
+  const image = context.loadImage('picture.png');
+  try {
+    context.draw(image);
+    context.flush();
+  } finally {
+    image.close();
+  }
+} finally {
+  context.close();
+}
 ```
 
 The CommonJS entry point exports the same values:
@@ -46,41 +50,55 @@ The CommonJS entry point exports the same values:
 const { Context } = require('@nathansan/termage');
 ```
 
-Contexts serialize calls, and `detect()` returns a Promise. Always close images
-and contexts when their resources are no longer needed.
+`detect()` returns a Promise. Await it before making another call on the same
+context. Detection requires a file-descriptor sink or no writer. Contexts
+with a JavaScript `write` callback reject asynchronous detection. Close images
+and contexts when finished.
 
 ## TypeScript
 
-`index.d.ts` describes the whole API: the 15 named exports, the `Config`,
-`Origin`, `PlacementOptions`, `SurfaceOptions`, `Rect`, `Layer`,
-`SurfaceStats`, `AnimationOptions`, `AnimationSource`, and frame types, and the
-default export object.
-
-When `skipLibCheck` is off, TypeScript consumers need TypeScript 5.2 or newer
-and `@types/node`. The declarations reference `Buffer` and declare
-`[Symbol.dispose]`, which requires the `ESNext.Disposable` library.
+The declarations in `index.d.ts` cover the classes, options, and exported
+values. When `skipLibCheck` is off, use TypeScript 5.2 or newer and install
+`@types/node`. The declarations reference `Buffer` and `[Symbol.dispose]`, which
+requires the `ESNext.Disposable` library.
 
 ## Version
 
-`version()` returns the release version for published builds. A build from an
-unreleased source checkout reports `0.0.0-dev`.
+`version()` returns the version compiled into the native library. Source
+builds may report a development version based on Git metadata.
 
 ## Animation
 
-Finite GIF and WebP animations can be loaded and advanced with host-clock
-timestamps. Timestamps accept safe integer `number` values or non-negative
-`bigint` values when the clock exceeds JavaScript's exact integer range:
+Load a finite GIF or WebP and schedule ticks using the returned deadline.
+Timestamps accept non-negative safe integer numbers or `bigint` values.
 
 ```js
 const { Animation, Context } = require('@nathansan/termage');
-const context = new Context({ protocolOverride: 1, write: (bytes) => process.stdout.write(bytes) });
-const animation = Animation.load(context, 'animated.gif');
-let due = animation.play(BigInt(Date.now()));
-while (due !== 0) {
-  due = animation.tick(due);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const context = new Context({ writeFd: 1 });
+
+async function play() {
+  try {
+    await context.detect(0);
+    const animation = Animation.load(context, 'animated.gif');
+    try {
+      let due = animation.play(Date.now());
+      while (due > 0) {
+        await sleep(Math.max(0, Number(due) - Date.now()));
+        due = animation.tick(Date.now());
+      }
+    } finally {
+      animation.close();
+    }
+  } finally {
+    context.close();
+  }
 }
-animation.close();
-context.close();
+
+play().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 ```
 
 Streaming animations use `Animation.create()`, `pushFrameCopy()` or
@@ -92,3 +110,6 @@ it while it is queued. `setSource()` accepts a synchronous `nextFrame()`
 callback that returns a frame descriptor or `null` at end of stream, with
 optional `seek()`, `close()`, and `cancel()` callbacks. `framePixels()` returns
 an independent copy of decoded pixels.
+
+See the [language quickstarts](../../docs/bindings.md#javascript-and-typescript)
+for detection and module examples.

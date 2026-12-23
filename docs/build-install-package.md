@@ -1,9 +1,8 @@
 # Build, install, and package Termage
 
-Use this guide to install Termage as a system library, choose codec
-dependencies, or prepare release archives. To compile Termage into an
-application from the release bundle, see
-[C, C++, Rust, Go, Python, JavaScript, and TypeScript integration](bindings.md).
+Use this guide to build Termage from source, select codecs, and prepare release
+archives. For application setup, see the [installation guide](installation.md).
+For examples, see the [language quickstarts](bindings.md).
 
 ## Install and link Termage
 
@@ -14,7 +13,7 @@ compiler. The commands below install under `~/.local` with the bundled JPEG
 and WebP codecs.
 
 ```sh
-version=0.2.0
+version=0.3.0
 archive="termage-$version-source.tar.gz"
 release="https://github.com/nathansandev/termage/releases/download/v$version"
 curl -fLO "$release/$archive" &&
@@ -80,9 +79,9 @@ package with `npm install @nathansan/termage`.
 
 ## Build and stage an installation
 
-The source CMake build requires CMake 3.21 or newer, a POSIX shell, and a C23-capable compiler. The
-shared resolver uses Git metadata when available, and generates the version
-header beside its committed fallback during configuration. Its install provides
+The source build requires CMake 3.21 or newer, a POSIX shell, and a C23-capable
+compiler. The version resolver uses Git metadata when available and generates
+the version header beside its committed fallback during configuration. The install provides
 static and shared libraries, C and C++ public headers, and pkg-config metadata.
 It does not install a CMake package config or exported `termage::termage` target.
 
@@ -98,8 +97,8 @@ DESTDIR=/tmp/termage-destdir cmake --install build
 Installing directly under `/usr` instead of staging requires appropriate
 permissions. CMake installs the C headers and `termage/` C++ wrapper headers
 under the include directory, static and shared libraries under the library
-directory, and `termage.pc` under `pkgconfig/` in the library directory. The shared library `VERSION` is the
-Git-derived release version. CMake sets the ABI series independently through
+directory, and `termage.pc` under `pkgconfig/` in the library directory. The shared
+library `VERSION` comes from Git metadata. CMake sets the ABI series through
 `SOVERSION`. The current Linux SONAME is `libtermage.so.3`.
 
 ## Choose codec dependencies
@@ -163,19 +162,28 @@ top-level directory.
 
 ## Publish a GitHub release
 
-Push a release tag such as `v0.2.0` to start the **Release** workflow.
-The workflow builds and verifies the archives, runs compatibility tests, and
+Push a release tag such as `v0.3.0` to start the **Release** workflow.
+Before tagging, verify that the Python, npm, and Rust package versions match
+the intended release.
+
+```sh
+python3 scripts/check-release-versions.py 0.3.0
+```
+
+The release workflow also checks these versions when a tag is pushed. The
+workflow builds and verifies the archives, runs compatibility tests, and
 waits for the `release-approval` environment before publishing the GitHub
 release. It also creates the matching Go subdirectory tag and publishes the
-tested npm package through the `npm` environment.
+tested npm package through the `npm` environment. Python packages can be
+installed from the Git tag as described in the [installation guide](installation.md).
 
 To include reviewed release notes, create an annotated tag on the eligible
 main commit with the notes in a file, then push only that tag. For example,
-after preparing version 0.2.1:
+after preparing version 0.3.0:
 
 ```sh
-git tag --annotate --file release-notes.md v0.2.1 "$(git rev-parse HEAD)"
-git push origin refs/tags/v0.2.1
+git tag --annotate --file release-notes.md v0.3.0 "$(git rev-parse HEAD)"
+git push origin refs/tags/v0.3.0
 ```
 
 Use the repository's configured signing policy. The workflow appends download

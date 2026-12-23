@@ -1,7 +1,6 @@
-# termage Go binding
+# Termage for Go
 
-This package is a Unix-only cgo binding over the public C ABI. The exact import
-is:
+The package provides a Unix cgo binding over the public C ABI. Import it with
 
 ```go
 import "github.com/nathansandev/termage/bindings/go"
@@ -12,8 +11,8 @@ implementation in `internal/native/termage.c` and `internal/native/termage.h`,
 so cgo compiles it as part of a normal Go build. No system `libtermage`,
 pkg-config, or `LD_LIBRARY_PATH` is needed.
 
-CGO and a working C compiler are required. The package uses Unix build
-constraints and does not support Windows or a pure-Go build.
+Enable cgo and install a C compiler. The package uses Unix build constraints
+and does not support Windows or a pure-Go build.
 
 ## Add from GitHub
 
@@ -28,7 +27,9 @@ access requires authentication, configure Git credentials and set
 `GOPRIVATE=github.com/nathansandev/termage` for the fetch. For a local
 `replace` example, see the [Go quickstart](../../docs/bindings.md#go).
 
-## Build
+## Build and test the checkout
+
+From `bindings/go`, generate the version adapters and run the tests.
 
 ```sh
 sh ../../scripts/version.sh generate go-module version_generated.go
@@ -43,8 +44,8 @@ dependency builds, `Version()` uses the Go module version from build metadata
 when the C library reports its development fallback. Local builds without
 module version metadata report `0.0.0-dev`.
 
-The system-library mode is an explicit opt-in. It uses the installed C library
-through pkg-config:
+To test against an installed C library instead, use the `termage_system` build
+tag. This mode requires pkg-config and the matching library headers.
 
 ```sh
 go test -tags termage_system ./...
@@ -56,13 +57,16 @@ release callback exactly once. Rejected pushes release ownership synchronously
 when the C layer has taken ownership; wrapper validation failures do not take
 ownership or invoke the callback.
 
-Refresh the committed amalgamation from the repository root with:
+After changing the native sources, refresh the committed amalgamation from
+the repository root.
 
 ```sh
 make go-amalgamation-sync
 ```
 
 ## Embedded surfaces
+
+The following example creates a surface for a video pane.
 
 Create the surface once on a detected or protocol-pinned context. Use
 zero-based cell coordinates and positive dimensions. Serialize access to the
@@ -109,3 +113,5 @@ func openVideo(ctx *termage.Context) (*termage.Surface, error) {
 If your compositor brackets output itself, leave `PreserveCursor` and
 `SynchronizedOutput` off. See [placement and compositor rules](../../docs/embedding.md#placement-and-compositor-rules)
 for terminal limitations and cleanup behavior.
+
+For a complete viewer, see [samples/go/showpng](../../samples/go/showpng).

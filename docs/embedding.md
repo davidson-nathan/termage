@@ -1,19 +1,27 @@
 # Embed Termage in a terminal application
 
-Start by [drawing a still image](#draw-a-still-image). Your application owns
+Start with [drawing a still image](#draw-a-still-image). Your application owns
 terminal I/O, the event loop, and terminal state. Use
-[blocking detection](#quick-path-blocking-detect) for a simple program or the
-[probe-feed API](#probe-feed-pattern-host-event-loop) when an event loop already
-reads terminal input. See the [animation host loop](#animation-host-loop) for
-scheduling frames.
+[blocking detection](#quick-path-blocking-detect) in a simple program. Use the
+[probe-feed API](#probe-feed-pattern-host-event-loop) if your event loop already
+reads terminal input. For frame scheduling, see the
+[animation host loop](#animation-host-loop).
+
+## Integration checklist
+
+1. Choose [inline drawing](#draw-a-still-image) or a
+   [surface](#embedded-images-video-and-animations) for a reserved rectangle.
+2. Select a detection path and preserve input received during probing.
+3. Serialize terminal writes and restore host-managed terminal state on exit.
+4. Follow the [cleanup checklist](#restore-on-exit-checklist).
 
 ## Embedded images, video and animations
 
 Use a **surface** when your application reserves a rectangular area of the
 terminal. Termage uses a separate encoder and image IDs for each surface.
-Other UI writes may move the cursor between frames. Each output packet
-positions itself again. Keep the host's text renderer out of the reserved
-cells and serialize all calls that share a context or output sink.
+Each output packet repositions itself if other UI writes moved the cursor. Keep
+the host text renderer out of the reserved cells and serialize calls that share
+a context or output sink.
 
 Choose the playback interface by who owns the clock.
 
@@ -151,13 +159,16 @@ The safe wrapper borrows the parent context for the surface lifetime. It
 accepts packed RGB24, RGBA32 or BGRA32 data, and borrows the pixel slice only
 for the synchronous call:
 
+<!-- snippet: embedding-rust-surface -->
 ```rust
 use termage::{Config, Context, Origin, Placement, Protocol, SurfaceOptions};
 
 fn show_frames(frames: &[&[u8]], width: u32, height: u32, stride: u32)
     -> termage::Result<()>
 {
-    let ctx = Context::new(Config::new().protocol_override(Protocol::Halfblock))?;
+    let ctx = Context::new(
+        Config::new().write_fd(1).protocol_override(Protocol::Halfblock)
+    )?;
     let mut video = ctx.new_surface(SurfaceOptions {
         origin: Origin { col: 4, row: 2, preserve_cursor: true,
                          synchronized_output: false },
@@ -182,6 +193,7 @@ coexist; schedule frames on the host clock and submit their pixels with
 import termage
 
 with termage.Context(termage.Config(write_fd=1)) as context:
+    context.detect(0)
     surface = context.surface(
         origin=(4, 2, 1, 0),
         placement=termage.Placement(cols=60, rows=16),
@@ -203,15 +215,19 @@ thread-safe, so serialize calls or use one context per thread.
 ```js
 import { Context } from '@nathansan/termage';
 
-const context = new Context({ write: (bytes) => process.stdout.write(bytes) });
-const surface = context.createSurface({
-  col: 4, row: 2, preserveCursor: true,
-  cols: 60, rows: 16,
-});
+const context = new Context({ writeFd: 1 });
 try {
-  surface.present(rgba, width, height, stride, 2);
+  await context.detect(0);
+  const surface = context.createSurface({
+    col: 4, row: 2, preserveCursor: true,
+    cols: 60, rows: 16,
+  });
+  try {
+    surface.present(rgba, width, height, stride, 2);
+  } finally {
+    surface.close();
+  }
 } finally {
-  surface.close();
   context.close();
 }
 ```
@@ -224,7 +240,8 @@ fields (`col`, `row`, `preserveCursor`, `synchronizedOutput`) with the
 RGBA32). The wrapper also provides `draw`, `configure`, `setOcclusions`,
 `setLayer`, `clear`, and `getStats`. Detection is the only asynchronous context
 call: `detect()` runs on the libuv worker pool and rejects concurrent calls on
-the same context with `Context is busy`.
+the same context with `Context is busy`. Use a file-descriptor sink for
+detection because JavaScript write callbacks cannot run on the worker thread.
 
 ## Draw a still image
 
@@ -297,6 +314,7 @@ The [API reference](api.md) documents ownership, drawing, and flushing.
 
 ## Quick path (blocking detect)
 
+<!-- snippet: embedding-blocking-detect -->
 ```c
 #include "termage.h"
 #include <unistd.h>
@@ -326,7 +344,8 @@ int show_file(const char *path)
     }
 
     st = termage_draw(ctx, img, NULL);
-    (void)termage_flush(ctx);
+    if (st == TERMAGE_STATUS_OK)
+        st = termage_flush(ctx);
 
     termage_image_destroy(img);
     termage_context_destroy(ctx);
@@ -509,10 +528,10 @@ contract; names match the safe `termage` crate (`Config::write_fn`,
 
 Host checklist when you own raw mode:
 
-1. Save termios before entering raw.
-1. Install `atexit` / signal-safe restore where practical (best-effort for
-   `SIGTERM`; unavoidable for `SIGKILL`).
-1. On `SIGWINCH`, refresh cell metrics.
+1. Save the current termios settings before entering raw mode.
+1. Arrange to restore settings on normal exit and after handling termination
+   signals. The process cannot restore settings after `SIGKILL`.
+1. Refresh cell metrics after `SIGWINCH`.
 1. Leave alternate screen / mouse / paste modes as you found them — termage does
    not enable mouse tracking.
 
@@ -579,6 +598,7 @@ from pathlib import Path
 import termage
 
 with termage.Context(termage.Config(write_fd=1)) as context:
+    context.detect(0)
     animation = termage.Animation.load(context, Path("animated.gif").read_bytes(), "gif")
     try:
         due = animation.play(int(time.monotonic() * 1000))
@@ -596,15 +616,22 @@ playback stays on the event loop:
 import { Animation, Context } from '@nathansan/termage';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const context = new Context({ write: (bytes) => process.stdout.write(bytes) });
-const animation = Animation.load(context, 'animated.gif');
-let due = animation.play(Date.now());
-while (due !== 0) {
-  await sleep(Math.max(0, due - Date.now()));
-  due = animation.tick(Date.now());
+const context = new Context({ writeFd: 1 });
+try {
+  await context.detect(0);
+  const animation = Animation.load(context, 'animated.gif');
+  try {
+    let due = animation.play(Date.now());
+    while (due !== 0) {
+      await sleep(Math.max(0, due - Date.now()));
+      due = animation.tick(Date.now());
+    }
+  } finally {
+    animation.close();
+  }
+} finally {
+  context.close();
 }
-animation.close();
-context.close();
 ```
 
 TypeScript callers use the same loop through the package's declarations. See the

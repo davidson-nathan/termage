@@ -1,13 +1,20 @@
 # Use Termage in TUI applications
 
-Termage draws images into a terminal region. A TUI framework owns layout, input,
-and screen state. Termage does not create widgets, enter the alternate screen, or
-read input. Integration gives Termage a rectangle and a serialized terminal
-writer.
+Termage draws images into a terminal region while your TUI framework owns
+layout, input, and screen state. Supply a rectangle and serialize writes to the
+terminal. Your host remains responsible for widgets and terminal modes.
 
 This guide covers C with ncurses, C++ with the header-only wrapper, Go with
-Bubble Tea, and Rust with the `termage` crate. The framework-specific rules also
-apply to other TUI libraries.
+Bubble Tea, and Rust with the `termage` crate. The same ownership rules apply
+to other TUI libraries.
+
+## Choose an example
+
+- [C with ncurses](#c-with-ncurses)
+- [C++ with ncurses](#c-with-ncurses-1)
+- [Go with Bubble Tea](#go-with-bubble-tea)
+- [Rust with Termage](#rust-with-termage)
+- [Troubleshooting](#troubleshooting)
 
 ## Integration models
 
@@ -17,7 +24,7 @@ apply to other TUI libraries.
 | Surface | `termage_surface_create`, `termage_surface_present` or `termage_surface_draw` | A long-lived preview, video pane, or animation with its own encoder and image IDs. |
 | View buffer | `write_fn` into a buffer, then hand the bytes to the framework | The framework can emit raw bytes, or the renderer output is plain text-cell output. |
 
-A surface is the normal choice for a TUI pane. It reserves a non-overlapping
+Use a surface for a long-lived TUI pane. It reserves a non-overlapping
 rectangle and repositions itself for every packet, so other UI writes may move
 the cursor between frames.
 
@@ -291,21 +298,19 @@ int main()
         endwin();
         return 1;
     }
-    termage::Surface surface = std::move(surfaceResult).Value();
-
-    mvprintw(0, 2, "Termage + ncurses (C++ wrapper): press q to quit");
-    refresh();
-    if (surface.Draw(image) != termage::Status::Ok)
+    int exitStatus = 0;
     {
-        endwin();
-        return 1;
+        termage::Surface surface = std::move(surfaceResult).Value();
+        mvprintw(0, 2, "Termage + ncurses (C++ wrapper): press q to quit");
+        refresh();
+        if (surface.Draw(image) != termage::Status::Ok)
+            exitStatus = 1;
+        else
+            while (getch() != 'q')
+                ;
     }
-
-    while (getch() != 'q')
-        ;
-
     endwin();
-    return 0;
+    return exitStatus;
 }
 ```
 
@@ -468,14 +473,18 @@ func (m *model) close() {
 	}
 }
 
-func main() {
+func run() error {
 	m, err := newModel()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 	defer m.close()
-	if _, err := tea.NewProgram(m).Run(); err != nil {
+	_, err = tea.NewProgram(m).Run()
+	return err
+}
+
+func main() {
+	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -583,16 +592,14 @@ With a Rust TUI framework such as ratatui or crossterm, keep the same split:
 
 ## Animate inside a TUI
 
-The host owns the clock. Call `termage_animation_play` with the current
-milliseconds, keep the returned next-due time in your event loop, and call
-`termage_animation_tick` when it is due. Kitty may switch to terminal-driven
-playback, in which case `tick` is a no-op.
+Use the host clock to call `termage_animation_play`, then schedule
+`termage_animation_tick` for the returned next-due time. Kitty may use
+terminal-driven playback, in which case `tick` is a no-op.
 
 Streaming frames use a bounded queue. Choose a drop policy for your latency
 goal: `TERMAGE_ANIMATION_DROP_OLDEST` for fresh video, `TERMAGE_ANIMATION_DROP_UNTIL_DUE`
 to keep not-yet-due frames, or `TERMAGE_ANIMATION_BACKPRESSURE` to preserve
-every frame at the cost of producer stalls. Never block the UI thread on a full
-queue.
+every frame at the cost of producer stalls. Handle a full queue without blocking the UI thread.
 
 ## Popups, layers, and occlusion
 

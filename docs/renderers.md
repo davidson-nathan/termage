@@ -1,9 +1,9 @@
 # Terminal graphics protocols and text-cell renderers
 
-Termage uses Kitty graphics, iTerm2, or SIXEL to display images as pixels.
-BlockFit, Dot-cell, and Halfblock display images using colored Unicode
-characters. Let Termage detect the renderer automatically or set
-`TERMAGE_PROTOCOL` to choose one.
+Termage offers two ways to display images. Kitty graphics, iTerm2, and SIXEL
+send pixel graphics. BlockFit, Dot-cell, and Halfblock use colored Unicode
+characters. Let Termage detect the renderer or set `TERMAGE_PROTOCOL` to
+choose one.
 
 ## Available renderers
 
@@ -26,11 +26,10 @@ detection. A named selector forces that renderer, including `blockfit`,
 selected glyphs or support the selected image protocol. `none` is not a valid
 selector. An invalid value is ignored by the environment scan.
 
-Without an override, the resolver prefers halfblock when `STY` identifies a GNU
-Screen session, then a successful Kitty graphics probe, then a successful SIXEL
-probe, then conclusive environment candidates for Kitty, iTerm2, SIXEL, and
-halfblock. If no candidate resolves, it selects BlockFit. In particular,
-automatic detection does not select Dot-cell. In tmux, a suitable TTY enables
+Without an override, Termage checks for a GNU Screen session first. Otherwise,
+it tries Kitty and SIXEL probes, then checks the environment for Kitty, iTerm2,
+SIXEL, or Halfblock. If no candidate matches, it selects BlockFit. Automatic
+detection never selects Dot-cell. In tmux, a suitable TTY enables
 graphics probing through passthrough. Environment scanning still runs when
 active probing is unavailable. See [Terminal matrix](terminals.md) for
 terminal-specific detection behavior.
@@ -159,8 +158,8 @@ frame, and emit only cells whose output changed.
   non-occluded cell is emitted with its own cursor move and SGR pair instead of
   grouping contiguous changes into runs. Protected cells are not overwritten.
 
-These behaviors reduce emitted output and per-frame allocation. They are not a
-universal speed guarantee; measure a specific image sequence with
+These behaviors reduce output and per-frame allocation when frames share
+content. Measure your image sequence with
 `bench_render --mode anim --workload localized`.
 
 ### Streaming queues and drop policies

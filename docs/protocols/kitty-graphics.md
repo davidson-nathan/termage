@@ -7,11 +7,10 @@ which transport and animation features Termage enables.
 
 ## Image lifetime
 
-- Image ids are allocated from the **creating context** only.
+- The creating context allocates and owns the terminal image IDs.
 - Context teardown walks its live-id registry and emits one
   `ESC _ G a=d,d=i,i=<id>… ESC \` per id (quiet mode `q=2` by default).
-- The library **does not** emit `d=a` (delete all) so a second concurrent
-  context's images stay intact.
+- The library never emits `d=a` (delete all), so other contexts' images stay intact.
 - Destroying an image handle detaches registry back-links but leaves the
   terminal id live until the owning context cleans up (caller-owned images).
 
@@ -21,8 +20,8 @@ which transport and animation features Termage enables.
 ./build/tools/probecap --probe --kitty-verbose --json
 ```
 
-Sets `TERMAGE_KITTY_GRAPHICS_VERBOSE=1` for the process (backend `q=0`) and adds
-`kitty_verbose` to the JSON/human report.
+The `--kitty-verbose` flag sets `TERMAGE_KITTY_GRAPHICS_VERBOSE=1` for the process
+(backend `q=0`) and adds `kitty_verbose` to the JSON and human-readable reports.
 
 ## Feature flags and supported hosts
 

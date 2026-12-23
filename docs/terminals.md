@@ -1,9 +1,8 @@
 # Terminal compatibility and protocol detection
 
-Use the [feature matrix](#feature-matrix) to find the graphics protocols and
-features checked on each terminal. For QTerminal, Alacritty, or other setups
-without a usable graphics protocol, see
-[how to display images with text cells](renderers.md#display-images-without-a-graphics-protocol).
+Use the [feature matrix](#feature-matrix) to review protocol support and known
+limitations. For QTerminal, Alacritty, or other setups without a usable graphics
+protocol, see [text-cell rendering](renderers.md#display-images-without-a-graphics-protocol).
 
 Termage checks for GNU Screen through `STY` before probing for Kitty graphics
 and SIXEL. If probes are unavailable or inconclusive, it checks the terminal
@@ -14,12 +13,18 @@ Applications can also set `termage_config.protocol_override`.
 
 ## Feature matrix
 
+Version bands are compatibility guidance, not verified minimum versions.
+Individual features depend on the terminal build, configuration, font, and
+multiplexer. Use the probe and a visual smoke test on the target terminal before
+relying on a feature. The matrix describes terminal capabilities and does not
+guarantee that automatic detection selects a particular renderer.
+
 | Terminal | Version band | Kitty graphics | iTerm2 (OSC 1337) | SIXEL | BlockFit | Dot-cell | halfblock | animation notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| kitty | 0.28+ | yes | — | — | yes | yes | yes | Native Kitty graphics protocol animation (`a=f` / `a=a`) |
-| ghostty | 1.0+ | yes | — | — | yes | yes | yes | Kitty graphics protocol compatible |
-| alacritty | any | — | — | — | yes | yes | yes | Env match (`ALACRITTY_WINDOW_ID` / `TERM=alacritty*`) selects halfblock; only a cell-metrics query is sent on a tty |
-| wezTerm | 202402+ | yes | yes | yes | yes | yes | yes | Prefers Kitty graphics protocol when advertised |
+| Kitty | 0.28+ | yes | — | — | yes | yes | yes | Native Kitty graphics protocol animation (`a=f` / `a=a`) |
+| Ghostty | 1.0+ | yes | — | — | yes | yes | yes | Kitty graphics protocol compatible |
+| Alacritty | any | — | — | — | yes | yes | yes | Env match (`ALACRITTY_WINDOW_ID` / `TERM=alacritty*`) selects halfblock; only a cell-metrics query is sent on a tty |
+| WezTerm | 202402+ | yes | yes | yes | yes | yes | yes | Prefers Kitty graphics protocol when advertised |
 | foot | 1.14+ | — | — | yes | yes | yes | yes | Sixel primary |
 | xterm | 369+ | — | — | yes\* | yes | yes | yes | `*vt340` / sixel enabled in termcap; verify `DECSDM` |
 | iTerm2 | 3.5+ | — | yes | — | yes | yes | yes | Original PNG/JPEG/single-frame GIF/WebP bytes; unmodified GIF/WebP animations use original-byte passthrough; otherwise generated PNG fallback |
@@ -29,16 +34,16 @@ Applications can also set `termage_config.protocol_override`.
 | VS Code integrated terminal | stable | — | yes | — | yes | yes | yes | Falls back to BlockFit if no candidate resolves. For OSC 1337, select iTerm2 and enable `terminal.integrated.enableImages`. |
 | Linux console (tty1) | — | — | — | — | yes | yes | yes | Unicode glyph rendering depends on the console font |
 
-`—` = not offered by the terminal. “partial” = sequences may be stripped or
-ignored depending on settings.
+`—` indicates no known support in this matrix. “partial” means sequences may be stripped or ignored depending on settings.
+Support also depends on the terminal build and configuration.
 
 ### Kitty graphics feature bits (per host)
 
 | Host | `t=d` | `f=100` | `t=f` | `t=s` | `z` | `U=1` | `a=p` reuse | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | kitty 0.28+ | yes | yes | yes (local) | off in termage | yes | yes | yes | Reference implementation |
-| ghostty 1.0+ | yes | yes | varies | — | yes | yes | yes | Treat as Kitty-compatible |
-| wezTerm 202402+ | yes | yes | varies | — | yes | partial | no | Rank prefers Kitty when advertised |
+| Ghostty 1.0+ | yes | yes | varies | — | yes | yes | yes | Treat as Kitty-compatible |
+| WezTerm 202402+ | yes | yes | varies | — | yes | partial | no | Rank prefers Kitty when advertised |
 | Konsole 22.12+ | yes | yes | no (termage) | — | partial | partial | no | Env-detected; termage forces `t=d` |
 
 Termage keeps the `t=s` shared-memory transport disabled. Kitty and Ghostty
@@ -58,7 +63,7 @@ viewer's `--dither`), not a terminal capability. See
 | --- | --- |
 | tmux | `set -g allow-passthrough on` (tmux 3.3+) or `terminal-features` / `terminal-overrides` for sixel; nest detection is automatic in termage |
 | xterm | Configure with sixel support; `XTerm*decTerminalID: vt340` (or similar) |
-| kitty | Kitty graphics protocol enabled by default; no extra config for stills |
+| Kitty | Kitty graphics protocol enabled by default; no extra config for stills |
 | iTerm2 | Images enabled (default) |
 | VS Code | Set `terminal.integrated.enableImages: true` (workbench setting) for OSC 1337 inline images |
 
@@ -67,7 +72,7 @@ viewer's `--dither`), not a terminal capability. See
 | Terminal | Quirk |
 | --- | --- |
 | tmux | Without passthrough, Kitty graphics protocol, iTerm2, and SIXEL draws are swallowed; halfblock still works as text |
-| wezTerm | May advertise multiple protocols; termage rank picks Kitty graphics protocol first |
+| WezTerm | May advertise multiple protocols; termage rank picks Kitty graphics protocol first |
 | foot | Cell metrics via the CSI 16 t probe (all tiers); probe timeout if no cell-size response |
 | iTerm2 | Exact stretched boxes use width and height in cell units; placements without a target size use auto sizing |
 | Konsole | Sixel palette depth and private-mode handling differ; dither off by default (`sixel_dither=0`) |

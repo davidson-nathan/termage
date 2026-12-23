@@ -1,34 +1,50 @@
 # termage
 
-Safe, idiomatic Rust bindings for the [termage](https://github.com/nathansandev/termage)
-terminal image library. Wraps the frozen C ABI with RAII (`Drop`),
-`Result`-based errors, and a placement builder.
+The safe Rust binding for the [Termage terminal image library](https://github.com/nathansandev/termage)
+wraps the C ABI with owned handles, `Drop` cleanup, and `Result` errors.
 
-Add the crate to your application's `Cargo.toml`:
+## Add the dependency
+
+Add the following to your application's `Cargo.toml`.
 
 ```toml
 [dependencies]
 termage = { git = "https://github.com/nathansandev/termage.git" }
 ```
 
+The default build compiles the bundled C sources. Install a C compiler and a
+POSIX shell. To pin a revision, add `rev = "COMMIT_SHA"` to the dependency.
+
+## Display an image
+
+Save this example as `src/main.rs` and provide a `photo.png` in the working
+directory.
+
 ```rust
 use termage::{Config, Context, Placement, Protocol};
 
-let mut ctx = Context::new(
-    Config::new()
-        .write_fd(1)
-        .protocol_override(Protocol::Halfblock),
-)?;
-let image = ctx.load_png_file("photo.png")?;
-let place = Placement::builder().cols(40).preserve_aspect(true).build();
-ctx.draw(&image, Some(&place))?;
-ctx.flush()?;
-# Ok::<(), termage::Error>(())
+fn main() -> Result<(), termage::Error> {
+    let mut ctx = Context::new(
+        Config::new()
+            .write_fd(1)
+            .protocol_override(Protocol::Halfblock),
+    )?;
+    let image = ctx.load_png_file("photo.png")?;
+    let place = Placement::builder().cols(40).preserve_aspect(true).build();
+    ctx.draw(&image, Some(&place))?;
+    ctx.flush()?;
+    Ok(())
+}
 ```
 
-Animations are created with `ctx.create_animation()` or loaded with
-`ctx.load_gif_animation(...)` / `ctx.load_webp_animation(...)`; the returned
-`Animation<'ctx>` is dropped before `ctx` by the Rust lifetime contract.
+Run with `cargo run` in an interactive terminal.
 
-See `samples/rust/showpng.rs` (copied to `examples/showpng.rs` for cargo) for a
-full CLI mirror of the C sample.
+## Animation and surfaces
+
+Create animations with `ctx.create_animation()`, or load GIF and WebP files
+with `ctx.load_gif_animation(...)` and `ctx.load_webp_animation(...)`.
+Animations and surfaces borrow their creating context and are dropped before it.
+
+See the [Rust binding guide](../README.md) for build options and the
+[embedding guide](../../../docs/embedding.md) for surface usage. The repository
+viewer is in [samples/rust/showpng.rs](../../../samples/rust/showpng.rs).

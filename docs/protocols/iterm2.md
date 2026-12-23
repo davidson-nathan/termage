@@ -1,11 +1,12 @@
 # iTerm2 inline images and OSC 1337
 
-Termage draws inline images using OSC 1337. PNG, JPEG, single-frame GIF, and
-single-frame WebP can reuse the original encoded bytes. Unmodified GIF and
-WebP animations are sent once through the same original-byte path, so the
-terminal drives playback. Multi-frame containers loaded through the still API,
-resized or offset placements, oversized payloads, loop-count overrides, and
-post-load frame mutations fall back to a generated PNG. For supported hosts and
+Termage draws inline images with OSC 1337. It can send the original bytes for
+PNG, JPEG, single-frame GIF, and single-frame WebP. Unmodified GIF and WebP
+animations can also be sent once for terminal-driven playback.
+
+Termage generates a PNG for multi-frame containers loaded through the still
+API, resized or offset placements, oversized payloads, loop-count overrides,
+and frames modified after loading. For supported hosts and
 required terminal settings, see [Terminal compatibility](../terminals.md).
 
 ## Placement and image clearing
