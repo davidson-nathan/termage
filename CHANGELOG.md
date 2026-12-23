@@ -2,6 +2,31 @@
 
 Release notes for Termage are listed in reverse chronological order.
 
+## [0.3.0] — 2026-12-23
+
+### Added
+
+- Add Python CFFI and Node.js Node-API bindings with animation and surface APIs.
+- Add placement padding, layer selection, capability reporting, and surface occlusions.
+- Add rendering and detection benchmark suites.
+- Add TUI integration and expanded binding documentation.
+
+### Changed
+
+- Bump shared-library ABI to 3 for updated configuration and placement layouts.
+- Replace `z_index` with `termage_layer` and `termage_surface_protect`
+  with `termage_surface_set_occlusions`.
+- Reuse rendering state and optimize Kitty payload handling.
+- Consolidate release validation and publish the tested npm package through CI.
+- Align package versions and include the changelog in release bundles.
+
+### Fixed
+
+- Correct SIXEL clearing, padded placement, and animation redraw behavior.
+- Preserve supported animated image sources in iTerm2.
+- Check CPU and OS support before selecting AVX2 scaling.
+- Improve macOS compatibility and cross-platform packaging.
+
 ## [0.2.0] — 2026-12-13
 
 ### Added
