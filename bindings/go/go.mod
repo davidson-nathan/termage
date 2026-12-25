@@ -1,3 +1,3 @@
-module github.com/nathansandev/termage/bindings/go
+module github.com/davidson-nathan/termage/bindings/go
 
 go 1.22

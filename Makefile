@@ -15,7 +15,7 @@ IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
 GO   ?= go
 
-.PHONY: build test lib ci c-sample-build c-sample-run c-gallery-build c-gallery-run c-gallery-matrix cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync check-go-amalgamation go-version go-sample-build go-sample-run bundle release help
+.PHONY: build test lib ci c-sample-build c-sample-run c-gallery-build c-gallery-run c-gallery-matrix cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync check-go-amalgamation go-version go-sample-update go-sample-build go-sample-run bundle release help
 
 # Build the native library and refresh the checked-in Go binding snapshot.
 build: go-amalgamation-sync
@@ -132,12 +132,14 @@ go-version:
 	sh scripts/version.sh generate c-header bindings/go/internal/native/termage_version_generated.h
 
 # Build the Go showpng sample -> build/showpng_go (workdir samples/go/showpng)
-# The Go binding compiles its committed amalgamation, so no CMake install or
-# system library discovery is needed.
-go-sample-build: go-amalgamation-sync
-	$(MAKE) go-version
+# Refresh the published binding and record its version in the sample's go.mod.
+go-sample-update:
+	cd samples/go/showpng && GOWORK=off $(GO) get github.com/davidson-nathan/termage/bindings/go@latest
+
+# The published binding includes its C amalgamation.
+go-sample-build: go-sample-update
 	mkdir -p build
-	cd samples/go/showpng && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false $(GO) build -tags termage_version_generated -o ../../../build/showpng_go .
+	cd samples/go/showpng && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false $(GO) build -mod=mod -o ../../../build/showpng_go .
 
 # Run the Go sample: build/showpng_go $(IMG) $(COLS)
 go-sample-run: go-sample-build

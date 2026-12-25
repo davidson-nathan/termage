@@ -2,7 +2,7 @@
 
 Termage supports Unix. Choose your language below for installation commands and
 prerequisites. Release archives are available on
-[GitHub Releases](https://github.com/nathansandev/termage/releases).
+[GitHub Releases](https://github.com/davidson-nathan/termage/releases).
 
 ## C and C++ library installation
 
@@ -11,7 +11,7 @@ headers, and pkg-config metadata. It requires curl, tar, CMake 3.21+, and a
 C23-capable compiler.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nathansandev/termage/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/davidson-nathan/termage/main/scripts/install.sh | sh
 ```
 
 The installer downloads GitHub’s source archive over HTTPS and builds the
@@ -20,7 +20,7 @@ checksum file. To choose a version or prefix, download the script and pass
 options to it explicitly.
 
 ```sh
-curl -fsSLo install-termage.sh https://raw.githubusercontent.com/nathansandev/termage/main/scripts/install.sh
+curl -fsSLo install-termage.sh https://raw.githubusercontent.com/davidson-nathan/termage/main/scripts/install.sh
 sh install-termage.sh --version VERSION --prefix DIRECTORY
 ```
 
@@ -62,9 +62,9 @@ root. The commands use shasum for checksum verification.
 ```sh
 (
   set -eu
-  version=0.3.0
+  version=0.3.1
   archive="termage-${version}-bundle.tar.gz"
-  release="https://github.com/nathansandev/termage/releases/download/v${version}"
+  release="https://github.com/davidson-nathan/termage/releases/download/v${version}"
   curl -fLO "$release/$archive"
   curl -fLO "$release/$archive.sha256"
   shasum -a 256 -c "$archive.sha256"
@@ -108,7 +108,7 @@ Add the Git dependency to your Cargo project. The build requires a C compiler
 and a POSIX shell. Choose a tag that contains the Rust binding you need.
 
 ```sh
-cargo add termage --git https://github.com/nathansandev/termage.git --tag v0.3.0
+cargo add termage --git https://github.com/davidson-nathan/termage.git --tag v0.3.1
 ```
 
 Change `--tag` to select another version. Cargo records the resolved commit
@@ -120,21 +120,22 @@ From your Go module, fetch the binding. The Unix binding requires cgo and a
 C compiler.
 
 ```sh
-CGO_ENABLED=1 go get github.com/nathansandev/termage/bindings/go@v0.3.0
+CGO_ENABLED=1 go get github.com/davidson-nathan/termage/bindings/go@latest
 ```
 
-Replace `v0.3.0` with another module version to select a different release.
+The current module path is available starting with the `v0.3.1` Go binding
+release. Go records the selected version in your project's `go.mod`.
 
 ## Python
 
 Install the binding from the repository using pip. Python 3.10+ or PyPy, Git,
-and a C compiler are required. The command selects the v0.3.0 release tag.
+and a C compiler are required. The command selects the v0.3.1 release tag.
 
 ```sh
-python -m pip install "git+https://github.com/nathansandev/termage.git@v0.3.0#subdirectory=bindings/python"
+python -m pip install "git+https://github.com/davidson-nathan/termage.git@v0.3.1#subdirectory=bindings/python"
 ```
 
-Replace `v0.3.0` with another tag or commit to select a different source revision. From a checkout, run `python -m pip install ./bindings/python`.
+Replace `v0.3.1` with another tag or commit to select a different source revision. From a checkout, run `python -m pip install ./bindings/python`.
 
 ## JavaScript and TypeScript
 
@@ -142,7 +143,7 @@ Install the npm package in your project. Node.js 18+, a C compiler, make,
 and Python 3 are required to build the native addon.
 
 ```sh
-npm install @nathansan/termage@0.3.0
+npm install @nathansan/termage@0.3.1
 ```
 
 The package includes TypeScript declarations. Install Node.js types for

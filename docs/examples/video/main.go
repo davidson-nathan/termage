@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	termage "github.com/nathansandev/termage/bindings/go"
+	termage "github.com/davidson-nathan/termage/bindings/go"
 )
 
 func play(ctx context.Context, path string) error {

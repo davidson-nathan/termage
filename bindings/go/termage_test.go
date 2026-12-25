@@ -13,7 +13,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/nathansandev/termage/bindings/go"
+	"github.com/davidson-nathan/termage/bindings/go"
 )
 
 func TestVersion(t *testing.T) {

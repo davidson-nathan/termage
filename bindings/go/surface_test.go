@@ -13,7 +13,7 @@ import (
 	"regexp"
 	"testing"
 
-	tg "github.com/nathansandev/termage/bindings/go"
+	tg "github.com/davidson-nathan/termage/bindings/go"
 )
 
 var protocols = []tg.Protocol{tg.ProtocolKittyGraphics, tg.ProtocolSixel, tg.ProtocolITerm2, tg.ProtocolBlockfit, tg.ProtocolHalfblock, tg.ProtocolDotCell}

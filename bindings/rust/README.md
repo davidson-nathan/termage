@@ -13,7 +13,7 @@ library and bundled codecs. Add this dependency to your application's
 
 ```toml
 [dependencies]
-termage = { git = "https://github.com/nathansandev/termage.git" }
+termage = { git = "https://github.com/davidson-nathan/termage.git" }
 ```
 
 Cargo uses the default branch. To pin a commit, add `rev = "COMMIT_SHA"`
@@ -65,5 +65,5 @@ the context. Serialize calls that share a terminal writer.
 - Mask popups on cell backends with `Surface::set_occlusions` and remove
   the mask with `Surface::clear_occlusions`.
 
-See the [embedding guide](https://github.com/nathansandev/termage/blob/main/docs/embedding.md#embedded-images-video-and-animations)
+See the [embedding guide](https://github.com/davidson-nathan/termage/blob/main/docs/embedding.md#embedded-images-video-and-animations)
 for placement, compositor and cleanup guidance.

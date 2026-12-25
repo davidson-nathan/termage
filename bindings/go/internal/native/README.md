@@ -16,6 +16,6 @@ bash scripts/check-amalgamation.sh go
 The check compares generated files and version metadata. Commit the refreshed
 snapshot with the source changes that produced it.
 
-The module's [third-party notices](https://github.com/nathansandev/termage/blob/main/bindings/go/THIRD_PARTY_LICENSES.txt) cover the
-bundled miniz, stb_image, and libwebp code. See the [Go binding guide](https://github.com/nathansandev/termage/blob/main/bindings/go/README.md)
+The module's [third-party notices](https://github.com/davidson-nathan/termage/blob/main/bindings/go/THIRD_PARTY_LICENSES.txt) cover the
+bundled miniz, stb_image, and libwebp code. See the [Go binding guide](https://github.com/davidson-nathan/termage/blob/main/bindings/go/README.md)
 for consumer setup.

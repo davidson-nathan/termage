@@ -10,7 +10,7 @@ The C, C++, and Rust bundle examples assume the bundle is located at
 `thirdparty/termage/` inside your project.
 
 Download `termage-<version>-bundle.tar.gz` and its SHA-256 sidecar from
-[GitHub Releases](https://github.com/nathansandev/termage/releases), verify the checksum, extract the archive,
+[GitHub Releases](https://github.com/davidson-nathan/termage/releases), verify the checksum, extract the archive,
 and move the extracted `termage-<version>-bundle` directory to
 `thirdparty/termage`. From a source checkout, you can instead run `make bundle`
 and copy `dist/bundle` to `thirdparty/termage`.
@@ -84,7 +84,7 @@ Add the Git dependency to your project's `Cargo.toml`:
 
 ```toml
 [dependencies]
-termage = { git = "https://github.com/nathansandev/termage.git" }
+termage = { git = "https://github.com/davidson-nathan/termage.git" }
 ```
 
 Cargo fetches the repository and builds the C library from source. You can
@@ -116,14 +116,12 @@ For caller-paced output in a reserved terminal rectangle, see the
 From your project's Go module, fetch the Unix cgo binding:
 
 ```sh
-go get github.com/nathansandev/termage/bindings/go@latest
+go get github.com/davidson-nathan/termage/bindings/go@latest
 ```
 
-Import `github.com/nathansandev/termage/bindings/go` in your code. Go resolves
-`@latest` and records the selected version in `go.mod`. To select a specific
-version or commit, replace `latest` with the version or commit SHA. If the
-repository requires authentication, configure Git credentials and set
-`GOPRIVATE=github.com/nathansandev/termage` for the fetch.
+Import `github.com/davidson-nathan/termage/bindings/go` in your code. Go records
+the selected version in `go.mod`. The current module path is available starting
+with the `v0.3.1` Go binding release.
 
 To run the sample with a local checkout instead, download and extract
 GitHub’s **Source code (tar.gz)** for the release or clone the repository.
@@ -132,14 +130,15 @@ compiler:
 
 ```sh
 cd samples/go/showpng
-CGO_ENABLED=1 go run . ../../data/gradient.png
+go get github.com/davidson-nathan/termage/bindings/go@latest
+CGO_ENABLED=1 go run -mod=mod . ../../data/gradient.png
 ```
 
-To use the same setup in your own Go project, require
-`github.com/nathansandev/termage/bindings/go` at `v0.0.0` and add a
-`replace` pointing to `bindings/go` in your extracted source tree or checkout.
-The [sample go.mod](../samples/go/showpng/go.mod) shows both directives. The
-default build compiles the module's bundled C source. The optional
+The sample's `go get` command updates `go.mod` and `go.sum` to the latest stable
+published binding. The repository's `make go-sample-build` target also refreshes
+the dependency before building. Local integration tests use the separate
+`tests/integration/go/go.work` workspace. The default build compiles the module's bundled
+C source. The optional
 `termage_system` build tag uses an installed library through pkg-config.
 See the [Go binding guide](../bindings/go/README.md) for details.
 

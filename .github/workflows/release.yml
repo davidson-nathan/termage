@@ -241,6 +241,11 @@ jobs:
                 "$go_tag" "$release_commit"
             git push origin "$tag_ref"
           fi
+      - name: Verify published Go module with the standalone sample
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        env:
+          RELEASE_TAG: ${{ steps.release-version.outputs.tag }}
+        run: bash scripts/check-go-release.sh "$RELEASE_TAG"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: release-sdk-*
@@ -312,7 +317,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.release-version.outputs.tag }}
           GOPROXY: https://proxy.golang.org
-        run: go mod download "github.com/nathansandev/termage/bindings/go@${RELEASE_TAG}"
+        run: go mod download "github.com/davidson-nathan/termage/bindings/go@${RELEASE_TAG}"
 
   npm:
     if: github.event_name != 'workflow_dispatch'

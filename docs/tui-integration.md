@@ -330,23 +330,15 @@ renderer must not measure or wrap, and keep the reserved rows out of `View`.
 The example captures Termage output in a buffer, then emits it as one raw
 command on the first `WindowSizeMsg` and on every resize.
 
-`go.mod` for a local checkout:
+Create a Go module and fetch the dependencies.
 
-```text
-module tui-example
-
-go 1.25
-
-require (
-	charm.land/bubbletea/v2 v2.0.9
-	github.com/nathansandev/termage/bindings/go v0.0.0
-)
-
-replace github.com/nathansandev/termage/bindings/go => ../../../bindings/go
+```sh
+go mod init example.com/tui
+go get charm.land/bubbletea/v2@v2.0.9
+go get github.com/davidson-nathan/termage/bindings/go@latest
 ```
 
-In a standalone application, replace the `replace` line with
-`go get github.com/nathansandev/termage/bindings/go@latest`.
+The current Termage module path requires the `v0.3.1` release.
 
 ```go
 package main
@@ -357,7 +349,7 @@ import (
 	"os"
 
 	tea "charm.land/bubbletea/v2"
-	termage "github.com/nathansandev/termage/bindings/go"
+	termage "github.com/davidson-nathan/termage/bindings/go"
 )
 
 type model struct {
@@ -514,7 +506,7 @@ that a TUI widget would own.
 
 ```toml
 [dependencies]
-termage = { git = "https://github.com/nathansandev/termage.git" }
+termage = { git = "https://github.com/davidson-nathan/termage.git" }
 ```
 
 ```rust

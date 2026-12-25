@@ -24,7 +24,7 @@ tar -czf "$work/source.tar.gz" -C "$work" source
 cat > "$work/bin/curl" <<'SH'
 #!/bin/sh
 set -eu
-[ "$1" = -fsSL ] && [ "$2" = "https://github.com/nathansandev/termage/archive/refs/tags/v1.2.3.tar.gz" ] && [ "$3" = -o ]
+[ "$1" = -fsSL ] && [ "$2" = "https://github.com/davidson-nathan/termage/archive/refs/tags/v1.2.3.tar.gz" ] && [ "$3" = -o ]
 cp "$TEST_RELEASE_DIR/source.tar.gz" "$4"
 SH
 cat > "$work/bin/cmake" <<'SH'

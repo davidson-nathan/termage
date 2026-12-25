@@ -40,7 +40,7 @@ The gallery uses the terminal's cell size when the terminal reports it. Run
 Install the release library and headers with the curl installer.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nathansandev/termage/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/davidson-nathan/termage/main/scripts/install.sh | sh
 ```
 
 If pkg-config cannot find Termage, add its default install directory to the
@@ -53,19 +53,22 @@ export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFI
 #### Rust
 
 ```sh
-cargo add termage --git https://github.com/nathansandev/termage.git --tag v0.3.0
+cargo add termage --git https://github.com/davidson-nathan/termage.git --tag v0.3.1
 ```
 
 #### Go
 
 ```sh
-go get github.com/nathansandev/termage/bindings/go@latest
+go get github.com/davidson-nathan/termage/bindings/go@latest
 ```
+
+The current module path is available starting with the `v0.3.1` Go binding
+release.
 
 #### Python
 
 ```sh
-python -m pip install "git+https://github.com/nathansandev/termage.git@v0.3.0#subdirectory=bindings/python"
+python -m pip install "git+https://github.com/davidson-nathan/termage.git@v0.3.1#subdirectory=bindings/python"
 ```
 
 #### JavaScript and TypeScript

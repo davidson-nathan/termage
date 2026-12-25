@@ -11,7 +11,7 @@ Add the following to your application's `Cargo.toml`.
 
 ```toml
 [dependencies]
-termage = { git = "https://github.com/nathansandev/termage.git" }
+termage = { git = "https://github.com/davidson-nathan/termage.git" }
 ```
 
 To pin a revision, add `rev = "COMMIT_SHA"` to the dependency.
@@ -47,6 +47,6 @@ a file. To supply frames yourself, start with `ctx.create_animation()`.
 Use `ctx.new_surface(...)` to draw in a reserved terminal rectangle.
 Animations and surfaces borrow their creating context and are dropped before it.
 
-See the [Rust binding guide](https://github.com/nathansandev/termage/blob/main/bindings/rust/README.md) for build options and the
-[embedding guide](https://github.com/nathansandev/termage/blob/main/docs/embedding.md) for surface usage. The repository
-viewer is in [samples/rust/showpng.rs](https://github.com/nathansandev/termage/blob/main/samples/rust/showpng.rs).
+See the [Rust binding guide](https://github.com/davidson-nathan/termage/blob/main/bindings/rust/README.md) for build options and the
+[embedding guide](https://github.com/davidson-nathan/termage/blob/main/docs/embedding.md) for surface usage. The repository
+viewer is in [samples/rust/showpng.rs](https://github.com/davidson-nathan/termage/blob/main/samples/rust/showpng.rs).

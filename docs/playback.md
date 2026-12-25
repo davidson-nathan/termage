@@ -1,6 +1,6 @@
 # Play video and animations
 
-This guide uses the Termage v0.3.0 API. Start with
+This guide uses the Termage v0.3.1 API. Start with
 [embedding Termage](embedding.md) for terminal detection, placement and cleanup.
 
 ## Choose a playback path
@@ -24,21 +24,20 @@ surface before the context. The example uses a fixed 15 fps output and does
 not play audio.
 
 Install Go 1.22 or later, a C compiler and FFmpeg. From the repository root,
-build the example in a temporary Go module against this checkout.
+build the example in a temporary Go module using the published binding.
 
 ```sh
-termage_root="$PWD"
 example_dir="$(mktemp -d)"
 cp docs/examples/video/main.go "$example_dir/"
 cd "$example_dir"
 go mod init example.com/video
-go mod edit -require=github.com/nathansandev/termage/bindings/go@v0.3.0
-go mod edit -replace=github.com/nathansandev/termage/bindings/go="$termage_root/bindings/go"
+go get github.com/davidson-nathan/termage/bindings/go@latest
 go build -o video .
 ./video /path/to/video.mp4
 ```
 
-Run in an interactive terminal. Press Ctrl+C to stop. The example reserves
+The current module path requires the `v0.3.1` release. Run in an interactive
+terminal. Press Ctrl+C to stop. The example reserves
 40 columns by 12 rows at the top left. Adjust the surface options to fit your
 layout.
 
@@ -137,7 +136,7 @@ func playGIF(ctx context.Context, renderer *termage.Context,
 }
 ```
 
-Here `termage` is `github.com/nathansandev/termage/bindings/go` and
+Here `termage` is `github.com/davidson-nathan/termage/bindings/go` and
 `context` is the standard Go package. Surface playback blocks until completion,
 cancellation or error. The last frame remains visible. In Go playback options,
 `Loops: 0` plays once and `Loops: -1` repeats until canceled.

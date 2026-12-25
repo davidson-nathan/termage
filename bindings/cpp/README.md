@@ -32,7 +32,7 @@ int main() {
 
 ## Build with an installed library
 
-The [installation guide](https://github.com/nathansandev/termage/blob/main/docs/installation.md) covers both the C library
+The [installation guide](https://github.com/davidson-nathan/termage/blob/main/docs/installation.md) covers both the C library
 and the C++ headers. If you installed them under `$HOME/.local`, run the
 following commands in your application directory.
 
@@ -89,7 +89,7 @@ and placement in `SurfaceOptions`. Serialize calls that share a terminal writer.
 - Mask popups on cell backends with `Surface::SetOcclusions` and remove
   the mask with `Surface::ClearOcclusions`.
 
-See the [embedding guide](https://github.com/nathansandev/termage/blob/main/docs/embedding.md#embedded-images-video-and-animations)
+See the [embedding guide](https://github.com/davidson-nathan/termage/blob/main/docs/embedding.md#embedded-images-video-and-animations)
 for placement, compositor and cleanup guidance.
 
-For a complete viewer, see [samples/cpp/showpng.cpp](https://github.com/nathansandev/termage/blob/main/samples/cpp/showpng.cpp).
+For a complete viewer, see [samples/cpp/showpng.cpp](https://github.com/davidson-nathan/termage/blob/main/samples/cpp/showpng.cpp).

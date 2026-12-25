@@ -40,13 +40,13 @@ func linkedVersion() (string, int, int, int) {
 	if vendoredLibrary && native == "0.0.0-dev" {
 		if info, ok := debug.ReadBuildInfo(); ok {
 			for _, dependency := range info.Deps {
-				if dependency.Path != "github.com/nathansandev/termage/bindings/go" {
+				if dependency.Path != "github.com/davidson-nathan/termage/bindings/go" {
 					continue
 				}
 				if dependency.Replace != nil {
 					dependency = dependency.Replace
 				}
-				if dependency.Path == "github.com/nathansandev/termage/bindings/go" {
+				if dependency.Path == "github.com/davidson-nathan/termage/bindings/go" {
 					if version, tagged := strings.CutPrefix(dependency.Version, "v"); tagged {
 						var major, minor, patch int
 						if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err == nil {

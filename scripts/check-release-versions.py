@@ -56,6 +56,10 @@ def main() -> int:
         if not sys_dep:
             raise ValueError("bindings/rust/termage/Cargo.toml: missing termage-sys version")
         versions["bindings/rust/termage/Cargo.toml (termage-sys)"] = sys_dep.group(1)
+        module = "github.com/davidson-nathan/termage/bindings/go"
+        go_mod = (ROOT / "bindings/go/go.mod").read_text(encoding="utf-8")
+        if not re.search(rf"(?m)^module\s+{re.escape(module)}\s*$", go_mod):
+            raise ValueError("bindings/go/go.mod: unexpected module path")
     except (OSError, ValueError, KeyError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

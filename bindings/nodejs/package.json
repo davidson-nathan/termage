@@ -1,12 +1,15 @@
 {
   "name": "@nathansan/termage",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Terminal image rendering for Node.js",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/nathansandev/termage.git"
+    "url": "git+https://github.com/davidson-nathan/termage.git",
+    "directory": "bindings/nodejs"
   },
+  "homepage": "https://github.com/davidson-nathan/termage/tree/main/bindings/nodejs",
+  "bugs": { "url": "https://github.com/davidson-nathan/termage/issues" },
   "main": "lib/index.js",
   "module": "lib/index.mjs",
   "types": "index.d.ts",

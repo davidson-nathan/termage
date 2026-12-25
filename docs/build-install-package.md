@@ -12,8 +12,8 @@ compiler. The commands below install under `~/.local` with the bundled JPEG
 and WebP codecs.
 
 ```sh
-version=0.3.0
-curl -fL "https://github.com/nathansandev/termage/archive/refs/tags/v$version.tar.gz" -o termage.tar.gz &&
+version=0.3.1
+curl -fL "https://github.com/davidson-nathan/termage/archive/refs/tags/v$version.tar.gz" -o termage.tar.gz &&
   mkdir "termage-$version" &&
   tar -xzf termage.tar.gz -C "termage-$version" --strip-components=1 &&
   cd "termage-$version" &&
@@ -169,12 +169,12 @@ top-level directory.
 
 ## Publish a GitHub release
 
-Push a release tag such as `v0.3.0` to start the **Release** workflow.
+Push a release tag such as `v0.3.1` to start the **Release** workflow.
 Before tagging, verify that the Python, npm, and Rust package versions match
 the intended release.
 
 ```sh
-python3 scripts/check-release-versions.py 0.3.0
+python3 scripts/check-release-versions.py 0.3.1
 ```
 
 The release workflow also checks these versions when a tag is pushed. The
@@ -186,11 +186,11 @@ installed from the Git tag as described in the [installation guide](installation
 
 To include reviewed release notes, create an annotated tag on the eligible
 main commit with the notes in a file, then push only that tag. For example,
-after preparing version 0.3.0:
+after preparing version 0.3.1:
 
 ```sh
-git tag --annotate --file release-notes.md v0.3.0 "$(git rev-parse HEAD)"
-git push origin refs/tags/v0.3.0
+git tag --annotate --file release-notes.md v0.3.1 "$(git rev-parse HEAD)"
+git push origin refs/tags/v0.3.1
 ```
 
 Use the repository's configured signing policy. The workflow appends download

@@ -4,12 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "termage"
-version = "0.3.0"
+version = "0.3.1"
 description = "Python bindings for the Termage terminal image library"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
 dependencies = ["cffi>=1.16"]
+
+[project.urls]
+Homepage = "https://github.com/davidson-nathan/termage/tree/main/bindings/python"
+Repository = "https://github.com/davidson-nathan/termage"
+Issues = "https://github.com/davidson-nathan/termage/issues"
 
 [tool.setuptools]
 license-files = ["LICENSE", "THIRD_PARTY_LICENSES.txt"]

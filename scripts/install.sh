@@ -2,7 +2,7 @@
 # Install a released Termage C library and its C/C++ headers.
 set -eu
 
-REPOSITORY=${TERMAGE_REPOSITORY:-nathansandev/termage}
+REPOSITORY=${TERMAGE_REPOSITORY:-davidson-nathan/termage}
 RELEASES_URL="https://github.com/$REPOSITORY/releases"
 VERSION=latest
 PREFIX=
@@ -14,7 +14,7 @@ Install Termage from a GitHub release.
 Usage: install.sh [--version VERSION|latest] [--prefix DIRECTORY]
 
 Options:
-  --version VERSION  Install a release such as 0.3.0 or v0.3.0 (default: latest)
+  --version VERSION  Install a release such as 0.3.1 or v0.3.1 (default: latest)
   --prefix DIRECTORY Install under DIRECTORY (default: $HOME/.local)
   -h, --help         Show this help
 

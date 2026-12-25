@@ -109,5 +109,5 @@ and include `ESNext.Disposable` in your TypeScript libraries.
 `version()` returns the version compiled into the native library. Source
 builds may report a development version based on Git metadata.
 
-See the [language quickstarts](https://github.com/nathansandev/termage/blob/main/docs/bindings.md#javascript-and-typescript)
+See the [language quickstarts](https://github.com/davidson-nathan/termage/blob/main/docs/bindings.md#javascript-and-typescript)
 for detection and module examples.

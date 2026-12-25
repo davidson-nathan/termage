@@ -11,13 +11,16 @@ C library, so you can use Termage without installing `libtermage` or pkg-config.
 Run this command in your application's Go module.
 
 ```sh
-go get github.com/nathansandev/termage/bindings/go@latest
+go get github.com/davidson-nathan/termage/bindings/go@latest
 ```
 
-For a specific revision, replace `latest` with a version or commit SHA. If
-access requires authentication, configure Git credentials and set
-`GOPRIVATE=github.com/nathansandev/termage` for the fetch. For a local
-`replace` example, see the [Go quickstart](https://github.com/nathansandev/termage/blob/main/docs/bindings.md#go).
+Go records the selected version in your application's `go.mod`. The current
+module path is available starting with the `v0.3.1` Go binding release.
+
+The standalone sample uses the published module. The integration tests have a
+separate `tests/integration/go/go.work` that selects the local binding.
+Run `make go-sample-build` to refresh the sample to the latest stable release
+and build it. This updates the sample's `go.mod` and `go.sum`.
 
 ## Display an image
 
@@ -30,7 +33,7 @@ package main
 import (
     "log"
 
-    "github.com/nathansandev/termage/bindings/go"
+    "github.com/davidson-nathan/termage/bindings/go"
 )
 
 func main() {
@@ -122,10 +125,10 @@ func openVideo(ctx *termage.Context) (*termage.Surface, error) {
   graphics protocols return an error matching `ErrUnsupported`.
 
 If your compositor brackets output itself, leave `PreserveCursor` and
-`SynchronizedOutput` off. See [placement and compositor rules](https://github.com/nathansandev/termage/blob/main/docs/embedding.md#placement-and-compositor-rules)
+`SynchronizedOutput` off. See [placement and compositor rules](https://github.com/davidson-nathan/termage/blob/main/docs/embedding.md#placement-and-compositor-rules)
 for terminal limitations and cleanup behavior.
 
-For a complete viewer, see [samples/go/showpng](https://github.com/nathansandev/termage/tree/main/samples/go/showpng).
+For a complete viewer, see [samples/go/showpng](https://github.com/davidson-nathan/termage/tree/main/samples/go/showpng).
 
 ## Build and test the checkout
 

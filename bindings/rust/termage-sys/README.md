@@ -1,8 +1,8 @@
 # termage-sys
 
-Use `termage-sys` to call the [Termage C API](https://github.com/nathansandev/termage/blob/main/include/termage.h)
+Use `termage-sys` to call the [Termage C API](https://github.com/davidson-nathan/termage/blob/main/include/termage.h)
 directly from Rust on Unix. Windows is not supported. For automatic cleanup
-and lifetime checks, use the safe [`termage` crate](https://github.com/nathansandev/termage/blob/main/bindings/rust/termage/README.md).
+and lifetime checks, use the safe [`termage` crate](https://github.com/davidson-nathan/termage/blob/main/bindings/rust/termage/README.md).
 
 ## Build from source
 
@@ -12,7 +12,7 @@ shell, then add the dependency to your application's `Cargo.toml`.
 
 ```toml
 [dependencies]
-termage-sys = { git = "https://github.com/nathansandev/termage.git" }
+termage-sys = { git = "https://github.com/davidson-nathan/termage.git" }
 ```
 
 ## Link an installed library
@@ -23,7 +23,7 @@ then disable the default features in `Cargo.toml`.
 
 ```toml
 [dependencies]
-termage-sys = { git = "https://github.com/nathansandev/termage.git", default-features = false }
+termage-sys = { git = "https://github.com/davidson-nathan/termage.git", default-features = false }
 ```
 
 ## Maintain the bindings
@@ -32,5 +32,5 @@ The crate includes the declarations, so consumers do not need libclang or
 bindgen. When changing `include/termage.h`, review the raw declarations and
 the safe wrapper together.
 
-See the [C API reference](https://github.com/nathansandev/termage/blob/main/docs/api.md) for ownership, status codes, and
+See the [C API reference](https://github.com/davidson-nathan/termage/blob/main/docs/api.md) for ownership, status codes, and
 threading requirements.

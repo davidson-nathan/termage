@@ -56,5 +56,5 @@ For finite animations, use your application clock to schedule `tick()` at
 the deadlines returned by `play()` and subsequent ticks. Streaming animations
 use bounded queues.
 
-See the [language quickstarts](https://github.com/nathansandev/termage/blob/main/docs/bindings.md#python) and
-[embedding guide](https://github.com/nathansandev/termage/blob/main/docs/embedding.md) for playback and surface examples.
+See the [language quickstarts](https://github.com/davidson-nathan/termage/blob/main/docs/bindings.md#python) and
+[embedding guide](https://github.com/davidson-nathan/termage/blob/main/docs/embedding.md) for playback and surface examples.
