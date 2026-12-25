@@ -10,6 +10,16 @@ Source URL:
 
 The pinned header reports version 2.30. `src/codec/jpeg_decode.c` enables only
 the JPEG decoder and uses `stbi_load_from_memory` to produce RGBA8 pixels. The
-header is third-party code; see `LICENSE` for its license text and
-`SELECTION.md` for the decoder-selection checklist, exact file inventory, and
-update procedure.
+header is third-party code; see `LICENSE` for its license text.
+
+## Build and update
+
+The vendored `stb_image_impl.c` is the only compiled JPEG vendor translation
+unit. Keep the upstream header unchanged. The build uses `STBI_ONLY_JPEG`,
+`STBI_NO_STDIO`, `STBI_NO_SIMD`, and `STBI_MAX_DIMENSIONS=16384` in both
+the normal build and amalgamation. The system backend uses the internal
+`jpeg_backend.h` interface.
+
+For an upstream update, change the pinned commit and source URL above, update
+`LICENSE` if needed, and review the JPEG fixtures, parity tests, and fuzz
+coverage together. See [codec parity tests](../../tests/parity/README.md).

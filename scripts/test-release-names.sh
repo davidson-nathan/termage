@@ -6,8 +6,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 version=1.2.3
 mkdir -p "$work/assets" "$work/source" "$work/bin"
-for name in npm.tgz amalgamation.tar.gz bundle.tar.gz sdk-linux-x64.tar.gz \
-  sdk-linux-arm64.tar.gz sdk-macos-x64.tar.gz sdk-macos-arm64.tar.gz; do
+for name in npm.tgz amalgamation.tar.gz bundle.tar.gz linux-x64.tar.gz \
+  linux-arm64.tar.gz macos-x64.tar.gz macos-arm64.tar.gz; do
   archive="termage-$version-$name"
   printf '%s\n' "$name" > "$work/assets/$archive"
   (cd "$work/assets" && shasum -a 256 "$archive" > "$archive.sha256")

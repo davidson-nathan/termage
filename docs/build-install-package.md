@@ -157,7 +157,7 @@ Each of these downloads has a matching `.sha256` file.
 | Standalone C | `termage-<version>-amalgamation.tar.gz` |
 | C, C++ and Rust bundle | `termage-<version>-bundle.tar.gz` |
 | Node.js | `termage-<version>-npm.tgz` |
-| Native SDK | `termage-<version>-sdk-<os>-<arch>.tar.gz` |
+| Native SDK | `termage-<version>-<os>-<arch>.tar.gz` |
 
 SDK names use `linux` or `macos` and `x64` or `arm64`. GitHub provides the
 full source tree separately as ZIP and tar.gz downloads.

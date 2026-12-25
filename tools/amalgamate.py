@@ -93,9 +93,7 @@ def is_portable_system_header(name: str) -> bool:
         return False
     return True
 
-# Identical to CMakeLists.txt TERMAGE_WEBP_SOURCES and
-# vendor/webp/SOURCELIST.md (order matters for humans; we still sort for
-# determinism when emitting).
+# Identical to CMakeLists.txt TERMAGE_WEBP_SOURCES; sorted when emitting.
 WEBP_REL_SOURCES = [
     "src/dec/alpha_dec.c",
     "src/dec/buffer_dec.c",

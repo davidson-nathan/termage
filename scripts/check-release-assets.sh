@@ -6,7 +6,7 @@ dir=${2:?usage: check-release-assets.sh VERSION DIRECTORY}
 cd "$dir"
 
 archives=("termage-$version-npm.tgz")
-for kind in amalgamation bundle sdk-linux-x64 sdk-linux-arm64 sdk-macos-x64 sdk-macos-arm64; do
+for kind in amalgamation bundle linux-x64 linux-arm64 macos-x64 macos-arm64; do
   archives+=("termage-$version-$kind.tar.gz")
 done
 for archive in "${archives[@]}"; do

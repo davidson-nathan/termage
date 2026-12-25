@@ -76,7 +76,7 @@ PNG files; all other cases use direct bytes or the normal RGBA fallback.
 ## JPEG decoding and orientation
 
 - The default `TERMAGE_JPEG=vendor` build uses the pinned pure-C stb_image JPEG
-  implementation documented in `vendor/jpeg/SELECTION.md`.
+  implementation from stb_image.
 - `TERMAGE_JPEG=system` selects libjpeg/libjpeg-turbo through the same internal
   RGBA backend seam. It is a CMake-only choice; the public ABI and limits do not
   change.
@@ -95,7 +95,7 @@ PNG files; all other cases use direct bytes or the normal RGBA fallback.
 ## WebP decoding and animation
 
 - The default `TERMAGE_WEBP=vendor` build embeds the decode-only libwebp v1.4.0
-  subset and demux listed in `vendor/webp/SOURCELIST.md`; the build uses scalar
+  subset and demux; the build uses scalar
   C fallbacks and no SIMD or decoder threads.
 - `TERMAGE_WEBP=system` links both `libwebp` and `libwebpdemux` through
   pkg-config. `WebPGetFeatures`/the equivalent system feature parser runs before

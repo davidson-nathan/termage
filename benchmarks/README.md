@@ -56,7 +56,7 @@ detection used five.
 Values are medians across runs. Render CPU and wall metrics report frame medians
 or p95 values as named. A positive `reduction_pct` means the current value is
 lower. The historical baseline required a temporary harness adapter. Actual
-terminal I/O was excluded. See [optimization notes](optimizations.md) for details.
+terminal I/O was excluded.
 
 ## Measurement details
 

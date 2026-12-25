@@ -258,7 +258,7 @@ file(GLOB_RECURSE TERMAGE_SOURCES CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c")
 
 # Vendor sources compile without -Werror / strict warnings. Listed
-# explicitly for determinism (keep in sync with vendor/webp/SOURCELIST.md).
+# explicitly for determinism.
 # libwebp decode/demux subset;
 # SIMD stays disabled: the vendored config.h undefines WEBP_HAVE_SSE2 etc.,
 # and the webp sources are compiled with -DHAVE_CONFIG_H so cpu.h honors it.

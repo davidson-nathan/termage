@@ -32,5 +32,4 @@ The crate includes the declarations, so consumers do not need libclang or
 bindgen. When changing `include/termage.h`, review the raw declarations and
 the safe wrapper together.
 
-See the [C API reference](https://github.com/davidson-nathan/termage/blob/main/docs/api.md) for ownership, status codes, and
-threading requirements.
+See the [C API reference](https://github.com/davidson-nathan/termage/blob/main/docs/api.md) for ownership, status codes, and threading requirements.
