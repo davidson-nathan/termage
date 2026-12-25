@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Preview only (e.g. 0.3.0)'
+        description: 'Preview only (e.g. 0.3.0 or v0.3.0)'
         required: true
         type: string
 
@@ -17,11 +17,9 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  TERMAGE_RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
-
 jobs:
   version:
+    name: Version
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.resolve.outputs.version }}
@@ -32,14 +30,17 @@ jobs:
           persist-credentials: false
       - id: resolve
         shell: bash
+        env:
+          RELEASE_INPUT: ${{ inputs.version }}
         run: |
           version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9-]+)*)?$'
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            if [[ ! "$TERMAGE_RELEASE_VERSION" =~ $version_pattern ]]; then
-              echo "error: enter a release version such as 0.3.0 or 0.3.0-rc.1" >&2
+            version=${RELEASE_INPUT#v}
+            if [[ ! "$version" =~ $version_pattern ]]; then
+              echo "error: enter a release version such as 0.3.0, v0.3.0, or v0.3.0-rc.1" >&2
               exit 1
             fi
-            version=$(sh scripts/version.sh full)
+            version=$(TERMAGE_RELEASE_VERSION="$version" sh scripts/version.sh full)
             echo "version=$version" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -53,8 +54,11 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   package:
+    name: Package
     needs: version
     runs-on: ubuntu-24.04
+    env:
+      TERMAGE_RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && needs.version.outputs.version || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -81,60 +85,20 @@ jobs:
           path: dist/npm/termage-*-npm.tgz*
           if-no-files-found: error
 
-  verify:
+  release-libraries:
+    name: SDK and bindings
     needs: [package, version]
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26-intel, macos-26]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: '24'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: npm-package
-          path: dist/npm
-      - name: Build and test the installed Node addon
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          archive="$PWD/dist/npm/termage-$VERSION-npm.tgz"
-          cd "$(mktemp -d)"
-          npm install --no-audit --no-fund "$archive"
-          node -e 'if (require("@nathansan/termage").version() !== process.argv[1]) process.exit(1)' "$VERSION"
-      - name: Build and install native libraries and headers
-        run: |
-          cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
-          cmake --build build/sdk --parallel 2
-          ctest --test-dir build/sdk --output-on-failure --no-tests=error
-          DESTDIR="$PWD/stage" cmake --install build/sdk
-          platform=$(printf '%s-%s' "$RUNNER_OS" "$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')
-          archive="termage-$(sh scripts/version.sh full)-$platform.tar.gz"
-          tar -czf "$archive" -C stage/usr/local .
-          shasum -a 256 "$archive" > "$archive.sha256"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: release-platform-${{ matrix.os }}
-          path: |
-            termage-*-linux-*.tar.gz*
-            termage-*-macos-*.tar.gz*
-          if-no-files-found: error
-
-  compatibility:
-    needs: version
     permissions:
       contents: read
     uses: ./.github/workflows/release-validation.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      preview: ${{ github.event_name == 'workflow_dispatch' }}
 
   approve:
+    name: Approve
     if: github.event_name != 'workflow_dispatch'
-    needs: [verify, compatibility]
+    needs: release-libraries
     runs-on: ubuntu-24.04
     environment: release-approval
     permissions: {}
@@ -142,10 +106,12 @@ jobs:
       - run: echo "Approved $GITHUB_REF_NAME"
 
   release:
-    needs: [approve, version, verify, compatibility]
+    needs: [approve, version, release-libraries]
+    env:
+      TERMAGE_RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && needs.version.outputs.version || '' }}
     if: >-
       ${{ always() && !cancelled() && needs.version.result == 'success' &&
-          needs.verify.result == 'success' && needs.compatibility.result == 'success' &&
+          needs.release-libraries.result == 'success' &&
           (needs.approve.result == 'success' || github.event_name == 'workflow_dispatch') }}
     name: Build and Publish Release
     runs-on: ubuntu-latest
@@ -162,7 +128,8 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          tag="$RELEASE_TAG"
+          version="$(sh scripts/version.sh full)"
+          tag="v$version"
           if [[ "${{ github.event_name == 'workflow_dispatch' }}" != true ]]; then
             tag="$(sh scripts/version.sh exact-tag)"
             if [[ "$tag" != "$RELEASE_TAG" ]]; then
@@ -170,7 +137,6 @@ jobs:
               exit 1
             fi
           fi
-          version="$(sh scripts/version.sh full)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "ok: release tag $tag matches derived Git version $version"
