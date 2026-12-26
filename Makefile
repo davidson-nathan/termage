@@ -180,3 +180,17 @@ help:
 	@echo "  release         - build all local release archives under dist/release"
 	@echo "  help         - list all targets"
 	@echo "Variables: IMG (default: $(IMG)), COLS (default: $(COLS)), GALLERY_COLS and GALLERY_ROWS (set together), TERMAGE_PROTOCOL (env)"
+
+.PHONY: version-test
+version-test: ## Test release version verification
+	python3 -B scripts/test-release-artifacts.py
+	sh scripts/test-version.sh
+
+# Verify the artifacts produced by the existing release workflow.
+.PHONY: version-e2e
+version-e2e: version-test ## Verify version propagation through builds
+	python3 -B scripts/test-version-build.py
+	@if [ -n "$(RELEASE_TAG)$(ARTIFACT_DIR)" ]; then \
+		test -n "$(RELEASE_TAG)" && test -n "$(ARTIFACT_DIR)" || { echo "Provide both RELEASE_TAG and ARTIFACT_DIR"; exit 2; }; \
+		python3 -B scripts/check-release-artifacts.py termage "$(RELEASE_TAG)" "$(ARTIFACT_DIR)"; \
+	fi

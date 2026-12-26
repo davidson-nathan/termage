@@ -210,6 +210,10 @@ jobs:
         with:
           name: npm-package
           path: dist/release
+      - name: Verify artifact versions
+        env:
+          RELEASE_VERSION: ${{ steps.release-version.outputs.version }}
+        run: python3 -B scripts/check-release-artifacts.py termage "v$RELEASE_VERSION" dist/release
       - name: Verify release downloads
         env:
           RELEASE_VERSION: ${{ steps.release-version.outputs.version }}
