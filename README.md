@@ -1,5 +1,6 @@
 # termage
 
+![Platform: Linux and macOS](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS-0F766E)
 ![Language: C23](https://img.shields.io/badge/Language-C23-blue)
 ![Bindings: C++, Rust, Go, Python, JavaScript, TypeScript](https://img.shields.io/badge/Bindings-C%2B%2B%20%7C%20Rust%20%7C%20Go%20%7C%20Python%20%7C%20JavaScript%20%7C%20TypeScript-blue)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
