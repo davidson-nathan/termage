@@ -1,3 +1,4 @@
+#include "test_cleanup.h"
 #include "core.h"
 #include "geometry.h"
 #include "codec/codec.h"
@@ -1066,6 +1067,7 @@ static int TestAnimatedWebpPassthrough(void)
 
 static int TestAnimatedWebpLoopOverrideFallback(void)
 {
+    int result = 1;
     uint8_t *source = NULL;
     size_t sourceSize = 0U;
     const uint8_t *b64 = NULL;
@@ -1084,24 +1086,27 @@ static int TestAnimatedWebpLoopOverrideFallback(void)
     config.write_fn = CaptureWrite;
     config.write_user_data = &capture;
     config.protocol_override = (int)TERMAGE_PROTOCOL_ITERM2;
-    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
-    CHECK(ReadGolden("webp/animated.webp", &source, &sourceSize) == 0);
-    CHECK(termage_animation_load_webp(publicContext, source, sourceSize, &animation)
+    CHECK_CLEANUP(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(ReadGolden("webp/animated.webp", &source, &sourceSize) == 0);
+    CHECK_CLEANUP(termage_animation_load_webp(publicContext, source, sourceSize, &animation)
           == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_set_loop(animation, 3U) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
-    CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
-    CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
-    CHECK(encodedSize >= 8U);
-    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU && encoded[3] == 0x47U);
+    CHECK_CLEANUP(termage_animation_set_loop(animation, 3U) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(termage_animation_play(animation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(FindPayload(&capture, &b64, &b64Size) == 0);
+    CHECK_CLEANUP(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
+    CHECK_CLEANUP(encodedSize >= 8U);
+    CHECK_CLEANUP(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU && encoded[3] == 0x47U);
     free(encoded);
     encoded = NULL;
-    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    result = 0;
+cleanup:
+    free(encoded);
     termage_animation_destroy(animation);
     termage_context_destroy(publicContext);
     free(source);
     CaptureFree(&capture);
-    return 0;
+    return result;
 }
 
 int main(void)

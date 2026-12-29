@@ -96,6 +96,8 @@ void CellCommon_AverageSpan(const Image *sample, uint32_t x0, uint32_t x1, uint3
         x1 = x0 + 1U;
     }
 
+    /* The bounds above ensure x0 < x1, so the loop increments count at
+     * least once before the average is calculated. */
     row = sample->pixels + (size_t)y * sample->stride;
     for (x = x0; x < x1; ++x)
     {

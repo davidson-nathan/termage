@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,13 +16,13 @@ import (
 	termage "github.com/davidson-nathan/termage/bindings/go"
 )
 
-func play(ctx context.Context, path string) error {
+func play(ctx context.Context, path string) (err error) {
 	const width, height, fps = 320, 180, 15
 	renderer, err := termage.NewContext(&termage.Config{WriteFD: int(os.Stdout.Fd())})
 	if err != nil {
 		return err
 	}
-	defer renderer.Close()
+	defer func() { err = errors.Join(err, renderer.Close()) }()
 	if _, err = renderer.Detect(int(os.Stdout.Fd())); err != nil {
 		return err
 	}
@@ -32,7 +33,7 @@ func play(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	defer surface.Close()
+	defer func() { err = errors.Join(err, surface.Close()) }()
 
 	// Cancel the decoder on any early return, then reap it.
 	decodeCtx, cancel := context.WithCancel(ctx)

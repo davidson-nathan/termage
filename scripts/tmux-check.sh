@@ -6,6 +6,7 @@
 # terminal are present. Never builds anything.
 set -eu
 
+# shellcheck source=scripts/terminal-check-common.sh
 . "$(dirname "$0")/terminal-check-common.sh"
 skip() { terminal_check_skip tmux "$*"; }
 
@@ -89,6 +90,8 @@ fi
 
 session="termage-tmux-conf-$$"
 cfg=$(mktemp)
+# Invoked by the EXIT trap.
+# shellcheck disable=SC2317
 cleanup()
 {
     tmux -L "$session" kill-server >/dev/null 2>&1 || true

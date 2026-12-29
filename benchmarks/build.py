@@ -2,11 +2,11 @@
 """Build render and detection benchmarks from an isolated source snapshot."""
 import argparse
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY = "da2249d0f2e67179793d4a06daebda6c6120f520"

@@ -4,6 +4,7 @@
 # build anything: callers must build the sample and probecap first.
 set -eu
 
+# shellcheck source=scripts/terminal-check-common.sh
 . "$(dirname "$0")/terminal-check-common.sh"
 skip() { terminal_check_skip SIXEL "$*"; }
 

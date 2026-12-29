@@ -15,10 +15,9 @@ Half-block streams must stay byte-identical to the string constants in
 tests/unit/test_halfblock.c (truecolor / 256 / 16 for the 2x2 quad).
 """
 
-from pathlib import Path
 import struct
 import zlib
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "tests" / "golden" / "png"

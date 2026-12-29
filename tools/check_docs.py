@@ -64,10 +64,8 @@ def check_markdown_tables(roots: tuple[Path, ...]) -> int:
 
     def cells(line: str) -> list[str]:
         line = line.strip()
-        if line.startswith("|"):
-            line = line[1:]
-        if line.endswith("|"):
-            line = line[:-1]
+        line = line.removeprefix("|")
+        line = line.removesuffix("|")
         result: list[str] = []
         cell: list[str] = []
         in_code = False
@@ -178,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     extra_note = sorted(doc_syms - header_syms)
-    print(f"ok: Markdown tables are well-formed under docs/ and dev/docs/")
+    print("ok: Markdown tables are well-formed under docs/ and dev/docs/")
     print(f"ok: {len(header_syms)} header symbols documented in {api_path}")
     if extra_note:
         print(f"note: {len(extra_note)} doc-only names (macros/fields ok)")

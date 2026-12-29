@@ -1,4 +1,5 @@
 from pathlib import Path
+
 import termage
 
 ROOT=Path(__file__).resolve().parents[3]/"tests/fixtures"

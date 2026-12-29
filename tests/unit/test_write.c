@@ -1,3 +1,4 @@
+#include "test_cleanup.h"
 #include "core.h"
 #include "passthrough/tmux.h"
 #include "termage.h"
@@ -141,49 +142,51 @@ static int TestPartialFdWriteOrdering(void)
 
     expected = malloc(payloadSize);
     observed = malloc(payloadSize);
-    CHECK(expected != NULL && observed != NULL);
+    CHECK_CLEANUP(expected != NULL && observed != NULL);
     for (size_t index = 0u; index < payloadSize; ++index)
     {
         expected[index] = (uint8_t)((index * 37u + 11u) & 0xffu);
     }
 
-    CHECK(pipe(pipeFds) == 0);
+    CHECK_CLEANUP(pipe(pipeFds) == 0);
     flags = fcntl(pipeFds[0], F_GETFL, 0);
-    CHECK(flags >= 0 && fcntl(pipeFds[0], F_SETFL, flags | O_NONBLOCK) == 0);
+    CHECK_CLEANUP(flags >= 0 && fcntl(pipeFds[0], F_SETFL, flags | O_NONBLOCK) == 0);
     flags = fcntl(pipeFds[1], F_GETFL, 0);
-    CHECK(flags >= 0 && fcntl(pipeFds[1], F_SETFL, flags | O_NONBLOCK) == 0);
+    CHECK_CLEANUP(flags >= 0 && fcntl(pipeFds[1], F_SETFL, flags | O_NONBLOCK) == 0);
 
     memset(&config, 0, sizeof config);
     config.write_fd = pipeFds[1];
-    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
     raw = (Context *)context;
-    CHECK(Context_Emit(raw, expected, payloadSize) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(Context_Emit(raw, expected, payloadSize) == TERMAGE_STATUS_OK);
 
     status = termage_flush(context);
-    CHECK(status == TERMAGE_STATUS_IO);
-    CHECK(raw->emitBuffer.count < payloadSize);
-    CHECK(raw->writerBytesWritten > 0u);
+    CHECK_CLEANUP(status == TERMAGE_STATUS_IO);
+    CHECK_CLEANUP(raw->emitBuffer.count < payloadSize);
+    CHECK_CLEANUP(raw->writerBytesWritten > 0u);
 
     for (attempt = 0; attempt < 256 && raw->emitBuffer.count != 0u; ++attempt)
     {
-        CHECK(DrainNonblocking(pipeFds[0], observed, payloadSize,
+        CHECK_CLEANUP(DrainNonblocking(pipeFds[0], observed, payloadSize,
                                &observedSize) == 0);
         status = termage_flush(context);
-        CHECK(status == TERMAGE_STATUS_OK || status == TERMAGE_STATUS_IO);
+        CHECK_CLEANUP(status == TERMAGE_STATUS_OK || status == TERMAGE_STATUS_IO);
     }
 
-    CHECK(raw->emitBuffer.count == 0u);
-    CHECK(DrainNonblocking(pipeFds[0], observed, payloadSize, &observedSize) ==
+    CHECK_CLEANUP(raw->emitBuffer.count == 0u);
+    CHECK_CLEANUP(DrainNonblocking(pipeFds[0], observed, payloadSize, &observedSize) ==
           0);
-    CHECK(observedSize == payloadSize);
-    CHECK(memcmp(observed, expected, payloadSize) == 0);
-    CHECK(raw->writerBytesWritten == (uint64_t)payloadSize);
+    CHECK_CLEANUP(observedSize == payloadSize);
+    CHECK_CLEANUP(memcmp(observed, expected, payloadSize) == 0);
+    CHECK_CLEANUP(raw->writerBytesWritten == (uint64_t)payloadSize);
     result = 0;
 
+cleanup:
     termage_context_destroy(context);
-    context = NULL;
-    (void)close(pipeFds[0]);
-    (void)close(pipeFds[1]);
+    if (pipeFds[0] >= 0)
+        (void)close(pipeFds[0]);
+    if (pipeFds[1] >= 0)
+        (void)close(pipeFds[1]);
     free(observed);
     free(expected);
     return result;

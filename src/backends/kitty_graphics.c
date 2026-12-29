@@ -1380,7 +1380,6 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
             else if (status != TERMAGE_STATUS_OK)
             {
                 /* PNG failure is non-fatal: fall back to raw. */
-                status = TERMAGE_STATUS_OK;
                 Buffer_Destroy(&pngBuffer);
                 pngReady = false;
                 payload = rawBuffer.data;
@@ -1437,7 +1436,6 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
              * unrepresentable path, or a terminal-specific file failure must
              * never make a valid image draw fail: send the retained PNG. */
             Buffer_Clear(&stream);
-            useFile = false;
             status = KittyGraphics_TransmitChunked(&stream, payload, payloadLen, format, transmitW,
                                                    transmitH, imageId, &placeOut, placement,
                                                    unicodePlaceholders, quiet);

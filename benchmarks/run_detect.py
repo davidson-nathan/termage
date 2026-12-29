@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Repeat the detection benchmark and save its output and timing summary."""
 import argparse
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import re
 import statistics
 import subprocess
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
 
-from run import digest, git, write_raw
 import csv_report
+from run import digest, git, write_raw
 
 METRICS = {
     "Tier A cell-only": "Tier A cell-only (answered)",
@@ -33,7 +33,7 @@ def main():
     binaries = {"current": args.current.resolve()}
     if args.baseline:
         binaries["baseline"] = args.baseline.resolve()
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")  # noqa: UP017  # Python 3.10 compatibility
     out = args.output or Path(__file__).parent / "results" / (stamp + "-detect.csv")
     raw = []
     for rep in range(args.runs):
@@ -41,7 +41,7 @@ def main():
         if rep % 2:
             order.reverse()
         for version in order:
-            p = subprocess.run([str(binaries[version])], capture_output=True, text=True)
+            p = subprocess.run([str(binaries[version])], check=False, capture_output=True, text=True)
             if p.returncode:
                 raise RuntimeError(f"{version} detection benchmark failed: {p.stderr} {p.stdout}")
             values = {}

@@ -1,3 +1,4 @@
+#include "test_cleanup.h"
 #include "codec/codec.h"
 #include "core.h"
 #include "geometry.h"
@@ -833,30 +834,38 @@ static int LoadGoldenFile(const char *name, uint8_t **outData, size_t *outSize)
 
 static int TestGoldenFilesMatch(void)
 {
+    int result = 1;
     uint8_t *data = NULL;
     size_t size = 0;
 
-    CHECK(LoadGoldenFile("truecolor_2x1.bin", &data, &size) == 0);
-    CHECK(size == sizeof kGoldenTruecolor - 1u);
-    CHECK(memcmp(data, kGoldenTruecolor, size) == 0);
+    CHECK_CLEANUP(LoadGoldenFile("truecolor_2x1.bin", &data, &size) == 0);
+    CHECK_CLEANUP(size == sizeof kGoldenTruecolor - 1u);
+    CHECK_CLEANUP(memcmp(data, kGoldenTruecolor, size) == 0);
     free(data);
+    data = NULL;
 
-    CHECK(LoadGoldenFile("xterm256_2x1.bin", &data, &size) == 0);
-    CHECK(size == sizeof kGolden256 - 1u);
-    CHECK(memcmp(data, kGolden256, size) == 0);
+    CHECK_CLEANUP(LoadGoldenFile("xterm256_2x1.bin", &data, &size) == 0);
+    CHECK_CLEANUP(size == sizeof kGolden256 - 1u);
+    CHECK_CLEANUP(memcmp(data, kGolden256, size) == 0);
     free(data);
+    data = NULL;
 
-    CHECK(LoadGoldenFile("xterm16_2x1.bin", &data, &size) == 0);
-    CHECK(size == sizeof kGolden16 - 1u);
-    CHECK(memcmp(data, kGolden16, size) == 0);
+    CHECK_CLEANUP(LoadGoldenFile("xterm16_2x1.bin", &data, &size) == 0);
+    CHECK_CLEANUP(size == sizeof kGolden16 - 1u);
+    CHECK_CLEANUP(memcmp(data, kGolden16, size) == 0);
     free(data);
+    data = NULL;
 
-    CHECK(LoadGoldenFile("truecolor_collapse_2x1.bin", &data, &size) == 0);
-    CHECK(size == sizeof kGoldenCollapseTruecolor - 1u);
-    CHECK(memcmp(data, kGoldenCollapseTruecolor, size) == 0);
+    CHECK_CLEANUP(LoadGoldenFile("truecolor_collapse_2x1.bin", &data, &size) == 0);
+    CHECK_CLEANUP(size == sizeof kGoldenCollapseTruecolor - 1u);
+    CHECK_CLEANUP(memcmp(data, kGoldenCollapseTruecolor, size) == 0);
     free(data);
+    data = NULL;
 
-    return 0;
+    result = 0;
+cleanup:
+    free(data);
+    return result;
 }
 
 static termage_status ReadPngFixture(const char *name, uint8_t **data, size_t *size)

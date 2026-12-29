@@ -52,7 +52,6 @@ int main(void)
     }
 
     CHECK(close(descriptor) == 0);
-    descriptor = -1;
 
     data = NULL;
     size = 0;

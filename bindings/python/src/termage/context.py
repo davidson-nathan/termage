@@ -1,6 +1,8 @@
 from dataclasses import dataclass
+
 from ._ffi import ffi, lib
-from .errors import check, TermageIoError, TermageClosedError
+from .errors import TermageClosedError, TermageIoError, check
+
 
 @dataclass
 class Config:
@@ -33,7 +35,7 @@ class Context:
                         payload = bytes(ffi.buffer(data, size))
                         result = self._write_callback(payload)
                         return 0 if result is None or result == 0 else 1
-                    except BaseException as exc:
+                    except BaseException as exc:  # noqa: BLE001  # Translate exceptions at the C boundary.
                         self._callback_error = exc
                         return 1
                 self._c_write_cb = write_cb
@@ -79,7 +81,7 @@ class Context:
     def __del__(self):
         try:
             self.close()
-        except BaseException:
+        except BaseException:  # noqa: BLE001, S110  # Destructor cleanup is best effort.
             pass
 
     def protocol(self):
@@ -143,8 +145,8 @@ class Context:
         self._check(lib.termage_image_create_rgba(self._ptr,ffi.from_buffer(pixels),width,height,stride,out))
         return Image(out[0])
     def surface(self, origin=None, placement=None):
-        from .surface import Surface
         from .placement import Placement
+        from .surface import Surface
         self._live()
         o=ffi.new("termage_origin *", origin if origin is not None else (0,0,0,0))
         if placement is None:

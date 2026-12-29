@@ -1,14 +1,14 @@
 """Unit tests for benchmark aggregation and output validation."""
-import json
 import csv
-from pathlib import Path
+import json
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-import run
 import csv_report
+import run
 
 
 def sample(protocol="blockfit", cpu=10.0):
@@ -37,9 +37,9 @@ class RunnerTests(unittest.TestCase):
 
     def test_rejects_incomplete_backend_output(self):
         result = subprocess.CompletedProcess([], 0, json.dumps({"backends": [sample()]}), "")
-        with patch.object(run.subprocess, "run", return_value=result):
-            with self.assertRaisesRegex(RuntimeError, "missing or duplicate"):
-                run.measure(Path("bench_render"), run.SUITES["quick"], "still", "photo")
+        with (patch.object(run.subprocess, "run", return_value=result),
+              self.assertRaisesRegex(RuntimeError, "missing or duplicate")):
+            run.measure(Path("bench_render"), run.SUITES["quick"], "still", "photo")
 
     def test_current_only_report(self):
         runs = [{"mode": "still", "workload": "photo", "version": "current",

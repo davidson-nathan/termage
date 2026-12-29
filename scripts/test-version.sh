@@ -5,7 +5,7 @@ set -eu
 # Test the Git resolver independently of release simulations.
 unset TERMAGE_RELEASE_VERSION
 
-ROOT=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
 TMP=${TMPDIR:-/tmp}/termage-version-test.$$
 mkdir -p "$TMP/bin" "$TMP/repository/scripts"
 cp "$ROOT/scripts/version.sh" "$TMP/repository/scripts/version.sh"

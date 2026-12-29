@@ -323,6 +323,8 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
+    /* Preparation requires a non-null context. The renderer retains this
+     * pointer throughout its lifetime, including during Stop and Destroy. */
     renderer->context = animation->context;
     renderer->backend = animation->context->backend;
     renderer->placement = animation->placement;

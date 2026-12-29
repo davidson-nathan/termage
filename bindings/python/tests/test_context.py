@@ -2,6 +2,7 @@ import pytest
 import termage
 from termage.errors import _ERRORS
 
+
 def test_all_statuses_map_to_termage_errors():
     assert set(_ERRORS) == set(range(1,10))
     assert all(issubclass(cls,termage.TermageError) for cls in _ERRORS.values())

@@ -28,6 +28,11 @@ termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
                                           QuantizeWorkspace *workspace,
                                           QuantizeResult *out);
 
+/* Video-only plain remapping caches nearest colors per histogram bin. */
+termage_status Quantize_RgbaVideo(const uint8_t *pixels, uint32_t width, uint32_t height,
+                                  uint32_t stride, int paletteLimit,
+                                  QuantizeWorkspace *workspace, QuantizeResult *out);
+
 #ifdef __cplusplus
 }
 #endif

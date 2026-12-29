@@ -129,9 +129,6 @@ void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec)
         }
     }
 
-    bestDist = UINT32_MAX;
-    bestIdx = 0;
-
     /* 6x6x6 cube (indices 16..231). Exact cube corners map exactly via the
      * nearest-level path when the input is already a cube level. */
     cr = Color_NearestCubeIndex(r);

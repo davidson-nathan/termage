@@ -1,3 +1,4 @@
+#include "test_cleanup.h"
 #include "core.h"
 #include "quantize.h"
 
@@ -72,6 +73,7 @@ static int TestThreeColorLossless(void)
 
 static int TestManyColorsBounded(void)
 {
+    int result = 1;
     /* 300 distinct colors in a 300x1 strip. */
     uint8_t *pixels = NULL;
     uint8_t *indices = NULL;
@@ -80,7 +82,7 @@ static int TestManyColorsBounded(void)
 
     pixels = malloc(300U * 4U);
     indices = malloc(300U);
-    CHECK(pixels != NULL && indices != NULL);
+    CHECK_CLEANUP(pixels != NULL && indices != NULL);
 
     for (i = 0U; i < 300U; ++i)
     {
@@ -92,13 +94,15 @@ static int TestManyColorsBounded(void)
 
     memset(&q, 0, sizeof q);
     q.indices = indices;
-    CHECK(Quantize_Rgba(pixels, 300, 1, 1200, false, &q) == TERMAGE_STATUS_OK);
-    CHECK(q.paletteCount >= 1);
-    CHECK(q.paletteCount <= 256);
+    CHECK_CLEANUP(Quantize_Rgba(pixels, 300, 1, 1200, false, &q) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(q.paletteCount >= 1);
+    CHECK_CLEANUP(q.paletteCount <= 256);
 
+    result = 0;
+cleanup:
     free(pixels);
     free(indices);
-    return 0;
+    return result;
 }
 
 static int TestDeterminism(void)
@@ -140,6 +144,7 @@ static int TestDeterminism(void)
 
 static int TestDitherDiffers(void)
 {
+    int result = 1;
     /* >256 unique colors forces median-cut (lossy palette). Quantization
      * error then makes Floyd–Steinberg change some indices vs plain remap. */
     uint8_t *big = NULL;
@@ -157,7 +162,7 @@ static int TestDitherDiffers(void)
     big = malloc(n * 4U);
     idxPlain = malloc(n);
     idxDith = malloc(n);
-    CHECK(big != NULL && idxPlain != NULL && idxDith != NULL);
+    CHECK_CLEANUP(big != NULL && idxPlain != NULL && idxDith != NULL);
 
     for (yy = 0U; yy < h; ++yy)
     {
@@ -175,12 +180,12 @@ static int TestDitherDiffers(void)
 
     memset(&q, 0, sizeof q);
     q.indices = idxPlain;
-    CHECK(Quantize_Rgba(big, w, h, w * 4U, false, &q) == TERMAGE_STATUS_OK);
-    CHECK(q.paletteCount <= 256);
+    CHECK_CLEANUP(Quantize_Rgba(big, w, h, w * 4U, false, &q) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(q.paletteCount <= 256);
 
     memset(&q, 0, sizeof q);
     q.indices = idxDith;
-    CHECK(Quantize_Rgba(big, w, h, w * 4U, true, &q) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(Quantize_Rgba(big, w, h, w * 4U, true, &q) == TERMAGE_STATUS_OK);
 
     for (i = 0U; i < n; ++i)
     {
@@ -191,12 +196,14 @@ static int TestDitherDiffers(void)
         }
     }
 
-    CHECK(differ == 1);
+    CHECK_CLEANUP(differ == 1);
 
+    result = 0;
+cleanup:
     free(big);
     free(idxPlain);
     free(idxDith);
-    return 0;
+    return result;
 }
 
 static int TestTinyShapes(void)

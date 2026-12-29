@@ -460,6 +460,7 @@ static int Bench_RunOne(const BenchOptions *options, termage_protocol protocol,
     uint64_t nextDue = 0U;
     uint64_t droppedBefore = 0U;
     size_t animationBytes = 0U;
+    const int animationMode = strcmp(options->mode, "anim") == 0;
 
     memset(result, 0, sizeof *result);
     if (options->frames > UINT32_MAX - options->warmup)
@@ -514,18 +515,21 @@ static int Bench_RunOne(const BenchOptions *options, termage_protocol protocol,
     placement.halign = 0;
     placement.valign = 0;
 
-    if (strcmp(options->mode, "anim") == 0)
+    if (animationMode)
     {
         termage_animation_options animationOptions = TERMAGE_ANIMATION_OPTIONS_INIT;
-        if ((size_t)imageWidth > SIZE_MAX / (size_t)imageHeight / 4U)
+        if (imageWidth == 0U || imageHeight == 0U
+            || (size_t)imageWidth > SIZE_MAX / (size_t)imageHeight / 4U)
         {
-            status = TERMAGE_STATUS_OUT_OF_MEMORY;
             goto cleanup;
         }
         animationBytes = (size_t)imageWidth * (size_t)imageHeight * 4U;
         animationPixels = (uint8_t *)malloc(animationBytes);
-        status = animationPixels == NULL ? TERMAGE_STATUS_OUT_OF_MEMORY
-                                         : termage_animation_create(context, &animation);
+        if (animationPixels == NULL)
+        {
+            goto cleanup;
+        }
+        status = termage_animation_create(context, &animation);
         if (status != TERMAGE_STATUS_OK)
         {
             goto cleanup;
@@ -550,7 +554,7 @@ static int Bench_RunOne(const BenchOptions *options, termage_protocol protocol,
         double scaleComposite;
         uint64_t nowMs;
 
-        if (strcmp(options->mode, "anim") == 0)
+        if (animationMode)
         {
             placement.halign = (int32_t)(frame % 3U) - 1;
             placement.valign = (int32_t)((frame / 3U) % 3U) - 1;
@@ -583,7 +587,7 @@ static int Bench_RunOne(const BenchOptions *options, termage_protocol protocol,
                 break;
             }
         }
-        if (strcmp(options->mode, "anim") == 0)
+        if (animationMode)
         {
             const Image *source = (const Image *)image;
             termage_frame_view view = TERMAGE_FRAME_VIEW_INIT;
@@ -628,7 +632,7 @@ static int Bench_RunOne(const BenchOptions *options, termage_protocol protocol,
         BenchTiming_Reset();
         start = Bench_WallNowMs();
         cpuStart = Bench_CpuNowMs();
-        if (strcmp(options->mode, "anim") == 0)
+        if (animationMode)
         {
             status = frame == 0U ? termage_animation_play(animation, &placement, nowMs, &nextDue)
                                  : termage_animation_tick(animation, nowMs, &nextDue);

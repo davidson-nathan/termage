@@ -111,7 +111,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "showpng: load: %v\n", err)
 		os.Exit(1)
 	}
-	defer img.Close()
+	defer func() {
+		if err := img.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "showpng: close image: %v\n", err)
+		}
+	}()
 
 	place := termage.Placement{
 		Cols:           cols,

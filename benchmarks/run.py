@@ -5,12 +5,13 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import platform
 import statistics
 import subprocess
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
+
 import csv_report
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,13 +28,13 @@ def digest(path):
 
 
 def git(*args):
-    p = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True)
+    p = subprocess.run(["git", "-C", str(ROOT), *args], check=False, capture_output=True)
     return p.stdout if p.returncode == 0 else b""
 
 
 def metadata(binaries, suite, options):
     return {
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),  # noqa: UP017  # Python 3.10 compatibility
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": platform.python_version(),
@@ -53,7 +54,7 @@ def measure(binary, options, mode, workload):
     cmd = [str(binary), "--protocol", "all", "--mode", mode, "--workload", workload,
            "--cols", str(options["cols"]), "--rows", str(options["rows"]),
            "--frames", str(options["frames"]), "--warmup", str(options["warmup"]), "--json"]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, check=False, capture_output=True, text=True)
     if p.returncode:
         raise RuntimeError(f"{binary} exited {p.returncode}: {p.stderr.strip()}")
     try:
@@ -126,7 +127,7 @@ def main():
         if not path.is_file() or not os.access(path, os.X_OK):
             parser.error(f"not an executable: {path}")
     options = SUITES[args.suite]
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")  # noqa: UP017  # Python 3.10 compatibility
     out = args.output or Path(__file__).parent / "results" / (stamp + "-render.csv")
     meta = metadata(binaries, args.suite, options)
     runs = []
@@ -138,7 +139,7 @@ def main():
         for mode, workload in options["cases"]:
             for version in order:
                 backends = measure(binaries[version], options, mode, workload)
-                runs.append(dict(rep=rep, version=version, mode=mode, workload=workload, backends=backends))
+                runs.append({"rep": rep, "version": version, "mode": mode, "workload": workload, "backends": backends})
         print(f"Completed repetition {rep + 1}/{options['repetitions']}", flush=True)
     csv_report.write(out, report_rows(runs, meta))
     if args.raw_dir:

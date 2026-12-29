@@ -1536,7 +1536,19 @@ static int TestSurfacePortraitFramePlacement(void)
                                            "7\x1b[3;9H"));
     CHECK(CaptureContainsCString(&capture, "\" 1 ; 1 ; 88 ; 156"));
 
+    CaptureClear(&capture);
     CHECK(termage_surface_destroy(surface) == TERMAGE_STATUS_OK);
+    {
+        size_t start = 0U;
+        size_t end = 0U;
+        const uint8_t *erase = memchr(capture.data, 'X', capture.count);
+        CHECK(capture.calls == 1);
+        CHECK(CaptureStartsWith(&capture, "\x1b[?2026h\x1b" "7"));
+        CHECK(CaptureContainsCString(&capture, "\x1b[3;5H\x1b[20X"));
+        CHECK(FindSixelBody(&capture, &start, &end));
+        CHECK(erase != NULL && (size_t)(erase - capture.data) < start);
+        CHECK(CaptureContainsCString(&capture, "\x1b" "8\x1b[?2026l"));
+    }
     termage_context_destroy(context);
     CaptureFree(&capture);
     return 0;

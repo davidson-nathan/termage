@@ -37,11 +37,13 @@ python)
     python3 -m venv "$venv"
     "$venv/bin/python" -m pip install --upgrade pip
     "$venv/bin/python" -m pip install cffi setuptools wheel pytest
-    "$venv/bin/python" -m pip install -e bindings/python
+    bash scripts/stage-binding.sh python
+    "$venv/bin/python" -m pip install ./build/python
     "$venv/bin/python" -m pytest bindings/python/tests
     ;;
 node)
-    (cd bindings/nodejs && npm install --no-package-lock && npm test)
+    bash scripts/stage-binding.sh nodejs
+    (cd build/nodejs && npm install --no-package-lock && npm test)
     ;;
 contract)
     version=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')

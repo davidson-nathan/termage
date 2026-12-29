@@ -1,5 +1,6 @@
 from enum import IntEnum, IntFlag
 
+
 class Protocol(IntEnum):
     NONE=0; HALFBLOCK=1; SIXEL=2; ITERM2=3; KITTY_GRAPHICS=4; BLOCKFIT=5; DOT_CELL=6
 class CellResolution(IntEnum):

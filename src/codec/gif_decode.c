@@ -917,6 +917,8 @@ static termage_status Gif_DecodeImageData(GifReader *reader, uint16_t frameWidth
         }
     }
 
+    /* Successful LZW decoding writes exactly pixelCount indices. Deinterlacing
+     * preserves that count, so every index read by the blitter is initialized. */
     *outIndices = indices;
     return TERMAGE_STATUS_OK;
 }

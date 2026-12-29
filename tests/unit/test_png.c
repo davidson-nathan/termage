@@ -1,3 +1,4 @@
+#include "test_cleanup.h"
 #include "codec/codec.h"
 
 #include <stdio.h>
@@ -172,6 +173,7 @@ static int ExpectDecodeError(const uint8_t *data, size_t size)
 
 static int TestMalformedPng(void)
 {
+    int result = 1;
     static const uint8_t kBadFilter[] = {
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
         0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
@@ -184,47 +186,48 @@ static int TestMalformedPng(void)
         0x42, 0x60, 0x82,
     };
     uint8_t *fixture = NULL;
-    uint8_t *copy;
+    uint8_t *copy = NULL;
     size_t size = 0;
 
-    CHECK(Png_ReadFixture("gray.png", &fixture, &size) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(Png_ReadFixture("gray.png", &fixture, &size) == TERMAGE_STATUS_OK);
     copy = malloc(size);
-    CHECK(copy != NULL);
+    CHECK_CLEANUP(copy != NULL);
 
     memcpy(copy, fixture, size);
     copy[0] = 0;
-    CHECK(ExpectDecodeError(copy, size) == 0);
+    CHECK_CLEANUP(ExpectDecodeError(copy, size) == 0);
 
     memcpy(copy, fixture, size);
-    CHECK(ExpectDecodeError(copy, size - 1u) == 0);
+    CHECK_CLEANUP(ExpectDecodeError(copy, size - 1u) == 0);
 
     memcpy(copy, fixture, size);
     copy[size - 1u] ^= 1u;
-    CHECK(ExpectDecodeError(copy, size) == 0);
+    CHECK_CLEANUP(ExpectDecodeError(copy, size) == 0);
 
     memcpy(copy, fixture, size);
     Test_WriteU32(copy + 16u, 0u);
     Test_RepairIhdrCrc(copy);
-    CHECK(ExpectDecodeError(copy, size) == 0);
+    CHECK_CLEANUP(ExpectDecodeError(copy, size) == 0);
 
     memcpy(copy, fixture, size);
     Test_WriteU32(copy + 16u, 20000u);
     Test_RepairIhdrCrc(copy);
-    CHECK(ExpectDecodeError(copy, size) == 0);
+    CHECK_CLEANUP(ExpectDecodeError(copy, size) == 0);
 
     memcpy(copy, fixture, size);
     Test_WriteU32(copy + 16u, 16384u);
     Test_WriteU32(copy + 20u, 16384u);
     Test_RepairIhdrCrc(copy);
-    CHECK(ExpectDecodeError(copy, size) == 0);
+    CHECK_CLEANUP(ExpectDecodeError(copy, size) == 0);
 
-    CHECK(ExpectDecodeError(kBadFilter, sizeof kBadFilter) == 0);
-    CHECK(ExpectDecodeError(fixture, 20u) == 0);
+    CHECK_CLEANUP(ExpectDecodeError(kBadFilter, sizeof kBadFilter) == 0);
+    CHECK_CLEANUP(ExpectDecodeError(fixture, 20u) == 0);
 
+    result = 0;
+cleanup:
     free(copy);
     free(fixture);
-
-    return 0;
+    return result;
 }
 
 int main(void)

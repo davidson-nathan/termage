@@ -128,7 +128,7 @@ def compile_c(name: str, code: str, tmp: Path, root: Path) -> None:
         str(src),
     ]
     print(f"compile C snippet {name!r}: {' '.join(cmd)}")
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=root, check=False, capture_output=True, text=True)
     if proc.returncode != 0:
         sys.stderr.write(proc.stdout or "")
         sys.stderr.write(proc.stderr or "")
@@ -159,7 +159,7 @@ termage = {{ path = "{termage_path.as_posix()}" }}
     (src_dir / "lib.rs").write_text(code, encoding="utf-8")
     cmd = ["cargo", "check", "--manifest-path", str(crate_dir / "Cargo.toml")]
     print(f"compile Rust snippet {name!r}: {' '.join(cmd)}")
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=root, check=False, capture_output=True, text=True)
     if proc.returncode != 0:
         sys.stderr.write(proc.stdout or "")
         sys.stderr.write(proc.stderr or "")

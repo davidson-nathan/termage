@@ -1,8 +1,11 @@
-import termage
 import ctypes
+
+import termage
+
 
 def test_native_introspection():
     from importlib.metadata import version
+
     from packaging.version import Version
 
     # Python package metadata normalizes prereleases to PEP 440.

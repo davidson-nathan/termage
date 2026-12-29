@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include "test_cleanup.h"
 #include "core.h"
 #include "termage.h"
 
@@ -153,9 +154,10 @@ static int TestSixelScrollerContextPolicy(void)
 
 static int TestKittyContextPolicy(void)
 {
+    int result = 1;
     termage_context *context = NULL;
-    FILE *warningFile;
-    int savedStderr;
+    FILE *warningFile = NULL;
+    int savedStderr = -1;
     char warning[256];
     size_t warningLength;
 
@@ -164,82 +166,105 @@ static int TestKittyContextPolicy(void)
     unsetenv("SSH_TTY");
     unsetenv("SSH_CONNECTION");
     unsetenv("SSH_CLIENT");
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Auto);
-    CHECK(!((Context *)context)->kittySessionRemote);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Auto);
+    CHECK_CLEANUP(!((Context *)context)->kittySessionRemote);
     termage_context_destroy(context);
+    context = NULL;
 
-    CHECK(setenv("SSH_TTY", "", 1) == 0);
-    CHECK(setenv("SSH_CONNECTION", "", 1) == 0);
-    CHECK(setenv("SSH_CLIENT", "", 1) == 0);
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(!((Context *)context)->kittySessionRemote);
+    CHECK_CLEANUP(setenv("SSH_TTY", "", 1) == 0);
+    CHECK_CLEANUP(setenv("SSH_CONNECTION", "", 1) == 0);
+    CHECK_CLEANUP(setenv("SSH_CLIENT", "", 1) == 0);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(!((Context *)context)->kittySessionRemote);
     termage_context_destroy(context);
+    context = NULL;
     unsetenv("SSH_TTY");
     unsetenv("SSH_CONNECTION");
     unsetenv("SSH_CLIENT");
 
-    CHECK(setenv("SSH_TTY", "present", 1) == 0);
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(((Context *)context)->kittySessionRemote);
+    CHECK_CLEANUP(setenv("SSH_TTY", "present", 1) == 0);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(((Context *)context)->kittySessionRemote);
     termage_context_destroy(context);
+    context = NULL;
     unsetenv("SSH_TTY");
-    CHECK(setenv("SSH_CONNECTION", "present", 1) == 0);
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(((Context *)context)->kittySessionRemote);
+    CHECK_CLEANUP(setenv("SSH_CONNECTION", "present", 1) == 0);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(((Context *)context)->kittySessionRemote);
     termage_context_destroy(context);
+    context = NULL;
     unsetenv("SSH_CONNECTION");
-    CHECK(setenv("SSH_CLIENT", "present", 1) == 0);
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(((Context *)context)->kittySessionRemote);
+    CHECK_CLEANUP(setenv("SSH_CLIENT", "present", 1) == 0);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(((Context *)context)->kittySessionRemote);
     termage_context_destroy(context);
+    context = NULL;
     unsetenv("SSH_CLIENT");
 
-    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "RaW", 1) == 0);
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Raw);
+    CHECK_CLEANUP(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "RaW", 1) == 0);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Raw);
     termage_context_destroy(context);
-    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "PNG", 1) == 0);
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Png);
+    context = NULL;
+    CHECK_CLEANUP(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "PNG", 1) == 0);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Png);
     termage_context_destroy(context);
-    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "AuTo", 1) == 0);
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Auto);
+    context = NULL;
+    CHECK_CLEANUP(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "AuTo", 1) == 0);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Auto);
     termage_context_destroy(context);
+    context = NULL;
 
-    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "invalid", 1) == 0);
+    CHECK_CLEANUP(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "invalid", 1) == 0);
     warningFile = tmpfile();
-    CHECK(warningFile != NULL);
+    CHECK_CLEANUP(warningFile != NULL);
     savedStderr = dup(STDERR_FILENO);
-    CHECK(savedStderr >= 0);
-    CHECK(dup2(fileno(warningFile), STDERR_FILENO) >= 0);
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(fflush(stderr) == 0);
-    CHECK(dup2(savedStderr, STDERR_FILENO) >= 0);
+    CHECK_CLEANUP(savedStderr >= 0);
+    CHECK_CLEANUP(dup2(fileno(warningFile), STDERR_FILENO) >= 0);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(fflush(stderr) == 0);
+    CHECK_CLEANUP(dup2(savedStderr, STDERR_FILENO) >= 0);
     close(savedStderr);
-    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Auto);
+    savedStderr = -1;
+    CHECK_CLEANUP(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Auto);
     termage_context_destroy(context);
-    CHECK(fflush(warningFile) == 0);
-    CHECK(fseek(warningFile, 0L, SEEK_SET) == 0);
+    context = NULL;
+    CHECK_CLEANUP(fflush(warningFile) == 0);
+    CHECK_CLEANUP(fseek(warningFile, 0L, SEEK_SET) == 0);
     warningLength = fread(warning, 1U, sizeof warning - 1U, warningFile);
     warning[warningLength] = '\0';
-    CHECK(strstr(warning, "invalid TERMAGE_KITTY_GRAPHICS_PAYLOAD") != NULL);
+    CHECK_CLEANUP(strstr(warning, "invalid TERMAGE_KITTY_GRAPHICS_PAYLOAD") != NULL);
     fclose(warningFile);
+    warningFile = NULL;
 
     unsetenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
-    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD", "0", 1) == 0);
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Raw);
+    CHECK_CLEANUP(setenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD", "0", 1) == 0);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Raw);
     termage_context_destroy(context);
-    CHECK(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "png", 1) == 0);
-    CHECK(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Png);
+    context = NULL;
+    CHECK_CLEANUP(setenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD", "png", 1) == 0);
+    CHECK_CLEANUP(termage_context_create(&context, NULL) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(((Context *)context)->kittyPayloadPolicy == KittyPayloadPolicy_Png);
     termage_context_destroy(context);
+    context = NULL;
 
     unsetenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
     unsetenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
-    return 0;
+    result = 0;
+cleanup:
+    if (savedStderr >= 0)
+    {
+        (void)dup2(savedStderr, STDERR_FILENO);
+        (void)close(savedStderr);
+    }
+    if (warningFile != NULL)
+        fclose(warningFile);
+    termage_context_destroy(context);
+    return result;
 }
 
 static int TestKittyGraphicsStampLifecycle(void)

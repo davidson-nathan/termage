@@ -32,21 +32,23 @@ CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$WORK/cargo}" cargo test --quiet \
 PYTHON="${TERMAGE_PYTHON:-}"
 if [[ -z "$PYTHON" ]]; then
     python3 -m venv "$WORK/python"
-    "$WORK/python/bin/pip" install --quiet "$ROOT/bindings/python" pytest
+    bash "$ROOT/scripts/stage-binding.sh" python
+    "$WORK/python/bin/pip" install --quiet "$ROOT/build/python" pytest
     PYTHON="$WORK/python/bin/python"
 fi
 "$PYTHON" -m pytest -q "$ROOT/bindings/python/tests/test_contract.py"
 
 NODE="${NODE:-node}"
-addon="$ROOT/bindings/nodejs/build/Release/termage.node"
+bash "$ROOT/scripts/stage-binding.sh" nodejs
+addon="$ROOT/build/nodejs/build/Release/termage.node"
 if [[ ! -f "$addon" ]]; then
-    (cd "$ROOT/bindings/nodejs" && npm install --silent --no-package-lock)
+    (cd "$ROOT/build/nodejs" && npm install --silent --no-package-lock)
 elif [[ -n "$(find "$ROOT/bindings/nodejs/src" "$ROOT/bindings/nodejs/csrc" \
     "$ROOT/bindings/nodejs/binding.gyp" "$ROOT/bindings/nodejs/package.json" \
     -type f -newer "$addon" -print -quit)" ]]; then
-    (cd "$ROOT/bindings/nodejs" && npm rebuild --silent)
+    (cd "$ROOT/build/nodejs" && npm rebuild --silent)
 fi
-"$NODE" --test "$ROOT/bindings/nodejs/test/contract.test.mjs"
+"$NODE" --test "$ROOT/build/nodejs/test/contract.test.mjs"
 
 if [[ "${TERMAGE_SKIP_NPM_PACKAGE_CHECK:-0}" != 1 ]]; then
     bash "$ROOT/scripts/check-npm-package.sh" --typescript

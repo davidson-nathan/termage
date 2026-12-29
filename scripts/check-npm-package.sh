@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PACKAGE="$ROOT/bindings/nodejs"
-FIXTURE="$ROOT/bindings/nodejs/test/typescript/tests"
+FIXTURE_SOURCE="$ROOT/bindings/nodejs/test/typescript/tests"
 release_version=
 out_dir=
 typescript=false
@@ -141,6 +141,9 @@ if [[ -n "$release_version" ]]; then
 fi
 
 if [[ "$typescript" == true ]]; then
+	mkdir -p "$ROOT/build/nodejs"
+	FIXTURE=$(mktemp -d "$ROOT/build/nodejs/typescript.XXXXXX")
+	cp "$FIXTURE_SOURCE"/{package.json,package-lock.json,tsconfig.json,main.ts,types.ts} "$FIXTURE/"
 	npm ci --prefix "$FIXTURE"
 	npm install --prefix "$FIXTURE" --no-save --no-package-lock "$tarball"
 	npx --prefix "$FIXTURE" --no-install tsc -p "$FIXTURE/tsconfig.json"

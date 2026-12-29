@@ -7,7 +7,6 @@ import re
 import sys
 from pathlib import Path
 
-
 PUBLIC_FUNCTION_RE = re.compile(
     r"(?m)^[ \t]*(?!\*)"
     r"(?:[A-Za-z_]\w*[ \t]*\*?[ \t]+|\*[ \t]*)+"

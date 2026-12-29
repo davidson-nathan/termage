@@ -1,5 +1,6 @@
-from ._ffi import ffi,lib
-from .errors import check,TermageClosedError
+from ._ffi import ffi, lib
+from .errors import TermageClosedError, check
+
 
 class Surface:
     def __init__(self,ptr,parent): self._ptr,self._parent,self._closed=ptr,parent,False
@@ -36,4 +37,4 @@ class Surface:
             check(status,lib)
     def __del__(self):
         try:self.close()
-        except BaseException:pass
+        except BaseException:pass  # noqa: BLE001, S110  # Best-effort cleanup must not escape.

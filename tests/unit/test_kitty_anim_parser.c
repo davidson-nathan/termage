@@ -8,6 +8,7 @@
  * the RGB24/RGBA32 + zlib payload work; this file asserts the exact command
  * sequences the backend emits and the boundedness of each mode. */
 
+#include "test_cleanup.h"
 #include "codec/codec.h"
 #include "core.h"
 #include "detect/probe.h"
@@ -201,9 +202,10 @@ static size_t Test_SumPayload(const KittyAnimCommand *commands, size_t count,
  * multi-chunk transmissions. */
 static int Test_FinitePreloadCommandStream(void)
 {
+    int result = 1;
     termage_context *ctx = NULL;
     termage_animation *anim = NULL;
-    Capture capture;
+    Capture capture = {0};
     termage_status status;
     const uint32_t w = 64U;
     const uint32_t h = 64U;
@@ -217,23 +219,23 @@ static int Test_FinitePreloadCommandStream(void)
     size_t i;
 
     Test_ForceRawPath();
-    CHECK(Test_SetupCtx(&ctx, &capture, 0) == 0);
+    CHECK_CLEANUP(Test_SetupCtx(&ctx, &capture, 0) == 0);
 
     red = malloc(frameBytes);
     blue = malloc(frameBytes);
-    CHECK(red != NULL && blue != NULL);
+    CHECK_CLEANUP(red != NULL && blue != NULL);
     memset(red, 0x40, frameBytes);
     memset(blue, 0x80, frameBytes);
 
     status = termage_animation_create(ctx, &anim);
-    CHECK(status == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, red, w, h, stride, 40) ==
+    CHECK_CLEANUP(status == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(termage_animation_feed_frame(anim, red, w, h, stride, 40) ==
           TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, blue, w, h, stride, 80) ==
+    CHECK_CLEANUP(termage_animation_feed_frame(anim, blue, w, h, stride, 80) ==
           TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(anim, red, w, h, stride, 40) ==
+    CHECK_CLEANUP(termage_animation_feed_frame(anim, red, w, h, stride, 40) ==
           TERMAGE_STATUS_OK);
-    CHECK(termage_animation_set_loop(anim, 0) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(termage_animation_set_loop(anim, 0) == TERMAGE_STATUS_OK);
 
     /* This acceptance test sums decoded transport bytes. Keep compression
      * coverage in test_kitty_payload.c; here make the payload-size assertion
@@ -245,40 +247,40 @@ static int Test_FinitePreloadCommandStream(void)
 
         internal->placement.preserve_aspect = 1;
         internal->hasPlacement = true;
-        CHECK(Context_ResolveBackend(rawContext) == TERMAGE_STATUS_OK);
+        CHECK_CLEANUP(Context_ResolveBackend(rawContext) == TERMAGE_STATUS_OK);
         rawContext->capabilities.kittyZlib = false;
-        CHECK(AnimationRenderer_Prepare(internal) == TERMAGE_STATUS_OK);
+        CHECK_CLEANUP(AnimationRenderer_Prepare(internal) == TERMAGE_STATUS_OK);
         CaptureClear(&capture);
-        CHECK(KittyGraphicsAnim_Play(internal) == TERMAGE_STATUS_OK);
+        CHECK_CLEANUP(KittyGraphicsAnim_Play(internal) == TERMAGE_STATUS_OK);
     }
 
-    CHECK(KittyAnimParser_Parse(capture.data, capture.count, &commands,
+    CHECK_CLEANUP(KittyAnimParser_Parse(capture.data, capture.count, &commands,
                                 &commandCount) == 0);
-    CHECK(commandCount > 0U);
-    CHECK(KittyAnimParser_ValidateChunking(commands, commandCount) == 0);
+    CHECK_CLEANUP(commandCount > 0U);
+    CHECK_CLEANUP(KittyAnimParser_ValidateChunking(commands, commandCount) == 0);
 
     /* Root first, then frames, then controls. */
-    CHECK(commands[0].action == KITTY_ANIM_ACTION_T);
-    CHECK(KittyAnimParser_CountTransmissions(commands, commandCount,
+    CHECK_CLEANUP(commands[0].action == KITTY_ANIM_ACTION_T);
+    CHECK_CLEANUP(KittyAnimParser_CountTransmissions(commands, commandCount,
                                              KITTY_ANIM_ACTION_T) == 1U);
-    CHECK(KittyAnimParser_CountTransmissions(commands, commandCount,
+    CHECK_CLEANUP(KittyAnimParser_CountTransmissions(commands, commandCount,
                                              KITTY_ANIM_ACTION_F) == 2U);
-    CHECK(KittyAnimParser_CountTransmissions(commands, commandCount,
+    CHECK_CLEANUP(KittyAnimParser_CountTransmissions(commands, commandCount,
                                              KITTY_ANIM_ACTION_A) == 2U);
 
     /* 64x64 RGBA really chunked: the root spans multiple APCs. */
-    CHECK(KittyAnimParser_CountAction(commands, commandCount,
+    CHECK_CLEANUP(KittyAnimParser_CountAction(commands, commandCount,
                                       KITTY_ANIM_ACTION_T) > 1U);
 
     /* All frames reference the root image id. */
     rootId = commands[0].imageId;
-    CHECK(rootId != 0U);
+    CHECK_CLEANUP(rootId != 0U);
 
     for (i = 0U; i < commandCount; ++i)
     {
         if (commands[i].action == KITTY_ANIM_ACTION_F)
         {
-            CHECK(commands[i].imageId == rootId);
+            CHECK_CLEANUP(commands[i].imageId == rootId);
         }
     }
 
@@ -294,15 +296,15 @@ static int Test_FinitePreloadCommandStream(void)
             }
         }
 
-        CHECK(rootLast != NULL);
-        CHECK(rootLast->cellCols > 0U);
-        CHECK(rootLast->cellRows > 0U);
+        CHECK_CLEANUP(rootLast != NULL);
+        CHECK_CLEANUP(rootLast->cellCols > 0U);
+        CHECK_CLEANUP(rootLast->cellRows > 0U);
     }
 
     /* Decoded payloads reassemble the full RGBA canvases. */
-    CHECK(Test_SumPayload(commands, commandCount, KITTY_ANIM_ACTION_T) ==
+    CHECK_CLEANUP(Test_SumPayload(commands, commandCount, KITTY_ANIM_ACTION_T) ==
           frameBytes);
-    CHECK(Test_SumPayload(commands, commandCount, KITTY_ANIM_ACTION_F) ==
+    CHECK_CLEANUP(Test_SumPayload(commands, commandCount, KITTY_ANIM_ACTION_F) ==
           2U * frameBytes);
 
     /* Every chunk carries a non-empty payload; every continuation chunk
@@ -312,23 +314,25 @@ static int Test_FinitePreloadCommandStream(void)
         if (commands[i].action == KITTY_ANIM_ACTION_T ||
             commands[i].action == KITTY_ANIM_ACTION_F)
         {
-            CHECK(commands[i].payloadSize > 0U);
-            CHECK(commands[i].payloadB64Len > 0U);
+            CHECK_CLEANUP(commands[i].payloadSize > 0U);
+            CHECK_CLEANUP(commands[i].payloadB64Len > 0U);
         }
 
         if (i > 0U && commands[i - 1U].continuation)
         {
-            CHECK(commands[i].action == commands[i - 1U].action);
+            CHECK_CLEANUP(commands[i].action == commands[i - 1U].action);
         }
     }
 
+    result = 0;
+cleanup:
     KittyAnimParser_Free(commands, commandCount);
     termage_animation_destroy(anim);
     termage_context_destroy(ctx);
     CaptureFree(&capture);
     free(red);
     free(blue);
-    return 0;
+    return result;
 }
 
 /* Acceptance 2: frame gaps (z=) match the fed delays; loop value mapping

@@ -1837,6 +1837,11 @@ termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
                                           QuantizeWorkspace *workspace,
                                           QuantizeResult *out);
 
+/* Video-only plain remapping caches nearest colors per histogram bin. */
+termage_status Quantize_RgbaVideo(const uint8_t *pixels, uint32_t width, uint32_t height,
+                                  uint32_t stride, int paletteLimit,
+                                  QuantizeWorkspace *workspace, QuantizeResult *out);
+
 #ifdef __cplusplus
 }
 #endif
@@ -39634,7 +39639,8 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     context->blockfitFittedCells = 0U;
     context->blockfitSkippedProtectedCells = 0U;
     context->blockfitReusedCells = 0U;
-    if (cols > UINT32_MAX / grid || rows > UINT32_MAX / grid)
+    if (grid == 0U || cols == 0U || rows == 0U
+        || cols > UINT32_MAX / grid || rows > UINT32_MAX / grid)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     if (!Termage_SizeMul(cols, rows, &cellCount) || cellCount > TERMAGE_MAX_IMAGE_PIXELS)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
@@ -39643,6 +39649,14 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     if (!Termage_SizeMul((size_t)width, (size_t)height, &scaledBytes)
         || !Termage_SizeMul(scaledBytes, 4U, &scaledBytes))
         return TERMAGE_STATUS_OUT_OF_MEMORY;
+    if (session && (!context->blockfitSessionPrepared || current == NULL
+                    || context->blockfitPreviousCells == NULL
+                    || context->blockfitPreviousSamples == NULL
+                    || context->blockfitPreviousSampleCells == NULL
+                    || cellCount != context->blockfitCellCount
+                    || width != context->blockfitSampleWidth
+                    || height != context->blockfitSampleHeight))
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
     if (!session)
     {
         current = calloc(cellCount, sizeof *current);
@@ -39914,7 +39928,7 @@ static termage_status Blockfit_PrepareSession(Context *context)
     if (context == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     Blockfit_StopSession(context);
-    if (!context->rendererTargetValid)
+    if (!context->rendererTargetValid || context->blockfitGrid == 0U)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     count = (uint64_t)context->rendererTargetCellCols * context->rendererTargetCellRows;
     if (context->rendererTargetCellCols > UINT32_MAX / context->blockfitGrid
@@ -40210,6 +40224,8 @@ void CellCommon_AverageSpan(const Image *sample, uint32_t x0, uint32_t x1, uint3
         x1 = x0 + 1U;
     }
 
+    /* The bounds above ensure x0 < x1, so the loop increments count at
+     * least once before the average is calculated. */
     row = sample->pixels + (size_t)y * sample->stride;
     for (x = x0; x < x1; ++x)
     {
@@ -41256,7 +41272,6 @@ static termage_status Halfblock_PrepareSession(Context *context)
     if (!context->metricsExact || cellW == 0U || cellH == 0U)
     {
         cellW = 8U;
-        cellH = 16U;
     }
 
     sampleW64 = (uint64_t)context->rendererTargetCellCols * (uint64_t)cellW;
@@ -43961,7 +43976,6 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
             else if (status != TERMAGE_STATUS_OK)
             {
                 /* PNG failure is non-fatal: fall back to raw. */
-                status = TERMAGE_STATUS_OK;
                 Buffer_Destroy(&pngBuffer);
                 pngReady = false;
                 payload = rawBuffer.data;
@@ -44018,7 +44032,6 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
              * unrepresentable path, or a terminal-specific file failure must
              * never make a valid image draw fail: send the retained PNG. */
             Buffer_Clear(&stream);
-            useFile = false;
             status = KittyGraphics_TransmitChunked(&stream, payload, payloadLen, format, transmitW,
                                                    transmitH, imageId, &placeOut, placement,
                                                    unicodePlaceholders, quiet);
@@ -46529,7 +46542,6 @@ const BackendVTable *Backend_Get(termage_protocol protocol)
 #endif
 
 
-static termage_status Sixel_EmitCUP(Context *context, uint32_t row, uint32_t col);
 
 
 /* SIXEL graphics backend.
@@ -46724,14 +46736,63 @@ static termage_status Sixel_AppendSixelLine(Buffer *buffer, const uint8_t *codes
     return TERMAGE_STATUS_OK;
 }
 
+/* Build all color planes in one pass over a band. The previous encoder
+ * revisited all six rows for each palette entry, even for absent colors. */
+static termage_status Sixel_EncodeBand(Buffer *buffer, const QuantizeResult *q, uint32_t width,
+                                       uint32_t bandY, uint8_t *line, uint8_t *planes)
+{
+    uint32_t ends[256] = {0U};
+    bool emitted = false;
+    uint32_t bit;
+    int color;
+
+    memset(planes, 0, (size_t)width * (size_t)q->paletteCount);
+    for (bit = 0U; bit < k_sixelBandRows; ++bit)
+    {
+        const uint8_t *row = q->indices + (size_t)(bandY + bit) * width;
+        for (uint32_t x = 0U; x < width; ++x)
+        {
+            unsigned int index = row[x];
+            if (index < (unsigned int)q->paletteCount)
+            {
+                planes[(size_t)index * width + x] |= (uint8_t)(1U << bit);
+                if (ends[index] < x + 1U)
+                    ends[index] = x + 1U;
+            }
+        }
+    }
+    for (color = 0; color < q->paletteCount; ++color)
+    {
+        termage_status status;
+        const uint8_t *plane;
+        if (ends[color] == 0U)
+            continue;
+        if ((emitted && !Buffer_AppendByte(buffer, (uint8_t)'$'))
+            || !Buffer_AppendByte(buffer, (uint8_t)'#')
+            || !Buffer_AppendU32(buffer, (uint32_t)color))
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        emitted = true;
+        plane = planes + (size_t)color * width;
+        for (uint32_t x = 0U; x < ends[color]; ++x)
+            line[x] = (uint8_t)(0x3FU + plane[x]);
+        status = Sixel_AppendSixelLine(buffer, line, ends[color]);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
+    }
+    return TERMAGE_STATUS_OK;
+}
+
 static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult *q, uint32_t width,
                                            uint32_t height, uint8_t *line)
 {
     termage_status status;
+    uint8_t *planes;
     int i;
     uint32_t bandY;
     if (buffer == NULL || q == NULL || q->indices == NULL || width == 0U || height == 0U
-        || line == NULL || (height % k_sixelBandRows) != 0U)
+        || line == NULL || (height % k_sixelBandRows) != 0U
+        || q->paletteCount < 1 || q->paletteCount > 256
+        || (size_t)width > SIZE_MAX / (size_t)q->paletteCount)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -46764,81 +46825,23 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult 
         }
     }
 
-    /* Caller must pass a height divisible by k_sixelBandRows so every band
-     * is fully written (no Konsole palette-0 fill of unwritten rows). */
+    planes = malloc((size_t)width * (size_t)q->paletteCount);
+    if (planes == NULL)
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
     for (bandY = 0U; bandY < height; bandY += k_sixelBandRows)
     {
-        bool emittedColor = false;
-
-        for (i = 0; i < q->paletteCount; ++i)
+        status = Sixel_EncodeBand(buffer, q, width, bandY, line, planes);
+        if (status != TERMAGE_STATUS_OK)
+            break;
+        if (bandY + k_sixelBandRows < height && !Buffer_AppendByte(buffer, (uint8_t)'-'))
         {
-            bool anySet = false;
-            uint32_t x;
-            uint32_t bit;
-
-            for (x = 0U; x < width; ++x)
-            {
-                uint8_t mask = 0;
-
-                for (bit = 0U; bit < k_sixelBandRows; ++bit)
-                {
-                    size_t idx = ((size_t)(bandY + bit) * (size_t)width) + (size_t)x;
-
-                    if (q->indices[idx] == (uint8_t)i)
-                    {
-                        mask = (uint8_t)(mask | (uint8_t)(1U << bit));
-                    }
-                }
-
-                line[x] = (uint8_t)(0x3FU + mask);
-
-                if (mask != 0U)
-                {
-                    anySet = true;
-                }
-            }
-
-            if (!anySet)
-            {
-                continue;
-            }
-
-            if (emittedColor)
-            {
-                /* CR: return to start of band for the next color. */
-                if (!Buffer_AppendByte(buffer, (uint8_t)'$'))
-                {
-                    return TERMAGE_STATUS_OUT_OF_MEMORY;
-                }
-            }
-
-            emittedColor = true;
-
-            if (!Buffer_AppendByte(buffer, (uint8_t)'#') || !Buffer_AppendU32(buffer, (uint32_t)i))
-            {
-                return TERMAGE_STATUS_OUT_OF_MEMORY;
-            }
-
-            status = Sixel_AppendSixelLine(buffer, line, width);
-
-            if (status != TERMAGE_STATUS_OK)
-            {
-                return status;
-            }
-        }
-
-        (void)emittedColor;
-
-        /* LF only between bands, not after the final band. A trailing '-'
-         * advances an empty 6px band and shows as a gray bar on Konsole. */
-        if (bandY + k_sixelBandRows < height)
-        {
-            if (!Buffer_AppendByte(buffer, (uint8_t)'-'))
-            {
-                return TERMAGE_STATUS_OUT_OF_MEMORY;
-            }
+            status = TERMAGE_STATUS_OUT_OF_MEMORY;
+            break;
         }
     }
+    free(planes);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
 
     /* ST: ESC \ */
     if (!Buffer_AppendCString(buffer, "\x1b\\"))
@@ -47516,8 +47519,12 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
     quant->indices = context->sixelIndices.data;
     context->sixelIndices.count = pixelCount;
     Sixel_SelectPolicy(context, &paletteLimit, &dither);
-    status = Quantize_RgbaWithWorkspace(scaled.pixels, scaled.width, scaled.height, scaled.stride,
-                                        dither, paletteLimit, &context->sixelQuantizer, quant);
+    if (context->embedded && !dither)
+        status = Quantize_RgbaVideo(scaled.pixels, scaled.width, scaled.height, scaled.stride,
+                                    paletteLimit, &context->sixelQuantizer, quant);
+    else
+        status = Quantize_RgbaWithWorkspace(scaled.pixels, scaled.width, scaled.height, scaled.stride,
+                                            dither, paletteLimit, &context->sixelQuantizer, quant);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -47846,12 +47853,10 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
                 Buffer_Destroy(&payload);
                 payload = prefix;
                 memset(&prefix, 0, sizeof prefix);
-                prefixInited = false;
             }
             else
             {
                 Buffer_Destroy(&prefix);
-                prefixInited = false;
             }
         }
     }
@@ -47883,21 +47888,6 @@ fail:
 static termage_status Sixel_EmitCString(Context *context, const char *text)
 {
     return Context_Emit(context, text, strlen(text));
-}
-
-static termage_status Sixel_EmitCUP(Context *context, uint32_t row, uint32_t col)
-{
-    char seq[64];
-    int length;
-
-    length = snprintf(seq, sizeof seq, "\x1b[%u;%uH", row, col);
-
-    if (length < 0 || (size_t)length >= sizeof seq)
-    {
-        return TERMAGE_STATUS_ENCODE;
-    }
-
-    return Context_Emit(context, seq, (size_t)length);
 }
 
 static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t row, uint32_t cols,
@@ -47967,10 +47957,12 @@ static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t
     uint8_t *indices = NULL;
     uint8_t *line = NULL;
     Buffer payload;
+    Buffer packet;
     QuantizeResult quant;
     termage_status status;
 
     memset(&payload, 0, sizeof payload);
+    memset(&packet, 0, sizeof packet);
     memset(&quant, 0, sizeof quant);
 
     if (context == NULL)
@@ -48038,37 +48030,38 @@ static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t
     quant.palette[0][1] = (uint8_t)((context->backgroundRgba >> 8U) & 0xFFU);
     quant.palette[0][2] = (uint8_t)(context->backgroundRgba & 0xFFU);
 
-    status = Sixel_EmitCUP(context, row, col);
-    if (status == TERMAGE_STATUS_OK)
-    {
-        status = Sixel_EncodeGraphics(&payload, &quant, width, rasterH, line);
-    }
-    if (status == TERMAGE_STATUS_OK)
-    {
-        status = Context_Emit(context, payload.data, payload.count);
-    }
+    status = Sixel_EncodeGraphics(&payload, &quant, width, rasterH, line);
+    if (status == TERMAGE_STATUS_OK
+        && !Buffer_InitLimited(&packet, 128U, TERMAGE_WRITER_MAX_PACKET_BYTES))
+        status = TERMAGE_STATUS_OUT_OF_MEMORY;
 
-    /* Preserve the text-cell semantics of ClearRegion as well as covering
-     * SIXEL pixels. The raster repaint alone leaves the underlying glyphs. */
+    /* Erase text first. Some terminals erase raster pixels along with text,
+     * so the background repaint must follow the ECH operations. Assemble
+     * everything before emitting to keep the cleanup in one writer packet. */
     for (uint32_t r = 0U; status == TERMAGE_STATUS_OK && r < rows; ++r)
     {
-        char sequence[48];
+        char sequence[80];
         int length;
-
-        status = Sixel_EmitCUP(context, row + r, col);
-        if (status != TERMAGE_STATUS_OK)
-        {
-            break;
-        }
-        length = snprintf(sequence, sizeof sequence, "\x1b[%uX", cols);
+        length = snprintf(sequence, sizeof sequence, "\x1b[%u;%uH\x1b[%uX", row + r, col, cols);
         if (length < 0 || (size_t)length >= sizeof sequence)
-        {
             status = TERMAGE_STATUS_ENCODE;
-            break;
-        }
-        status = Context_Emit(context, sequence, (size_t)length);
+        else if (!Buffer_Append(&packet, sequence, (size_t)length))
+            status = TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    if (status == TERMAGE_STATUS_OK)
+    {
+        char sequence[64];
+        int length = snprintf(sequence, sizeof sequence, "\x1b[%u;%uH", row, col);
+        if (length < 0 || (size_t)length >= sizeof sequence)
+            status = TERMAGE_STATUS_ENCODE;
+        else if (!Buffer_Append(&packet, sequence, (size_t)length)
+                 || !Buffer_Append(&packet, payload.data, payload.count))
+            status = TERMAGE_STATUS_OUT_OF_MEMORY;
+        else
+            status = Context_Emit(context, packet.data, packet.count);
     }
 
+    Buffer_Destroy(&packet);
     Buffer_Destroy(&payload);
     free(indices);
     free(line);
@@ -49606,6 +49599,8 @@ static termage_status Gif_DecodeImageData(GifReader *reader, uint16_t frameWidth
         }
     }
 
+    /* Successful LZW decoding writes exactly pixelCount indices. Deinterlacing
+     * preserves that count, so every index read by the blitter is initialized. */
     *outIndices = indices;
     return TERMAGE_STATUS_OK;
 }
@@ -55607,9 +55602,6 @@ void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec)
         }
     }
 
-    bestDist = UINT32_MAX;
-    bestIdx = 0;
-
     /* 6x6x6 cube (indices 16..231). Exact cube corners map exactly via the
      * nearest-level path when the input is already a cube level. */
     cr = Color_NearestCubeIndex(r);
@@ -57958,6 +57950,31 @@ static void Quantize_RemapPlain(const uint8_t *pixels, uint32_t width,
     }
 }
 
+static void Quantize_RemapVideo(const uint8_t *pixels, uint32_t width, uint32_t height,
+                                 uint32_t stride, const HistBin *hist, const QuantizeResult *result)
+{
+    uint16_t cache[k_histBins];
+    memset(cache, 0xff, sizeof cache);
+    for (uint32_t y = 0U; y < height; ++y)
+    {
+        const uint8_t *row = pixels + (size_t)y * stride;
+        uint8_t *out = result->indices + (size_t)y * width;
+        for (uint32_t x = 0U; x < width; ++x)
+        {
+            const uint8_t *px = row + (size_t)x * 4U;
+            uint16_t bin = Quantize_BinIndex(px[0], px[1], px[2]);
+            if (cache[bin] == UINT16_MAX)
+            {
+                const HistBin *h = &hist[bin];
+                cache[bin] = (uint16_t)Quantize_NearestIndex(
+                    result->palette, result->paletteCount, Quantize_RoundAvg(h->sumR, h->count),
+                    Quantize_RoundAvg(h->sumG, h->count), Quantize_RoundAvg(h->sumB, h->count));
+            }
+            out[x] = (uint8_t)cache[bin];
+        }
+    }
+}
+
 static void Quantize_DistributeError(int32_t *errRow, uint32_t width,
                                      uint32_t x, int32_t er, int32_t eg,
                                      int32_t eb, int32_t factor, int direction)
@@ -58170,15 +58187,15 @@ void QuantizeWorkspace_Destroy(QuantizeWorkspace *workspace)
     memset(workspace, 0, sizeof *workspace);
 }
 
-termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
+static termage_status Quantize_RgbaInternal(const uint8_t *pixels,
                                           uint32_t width, uint32_t height,
                                           uint32_t stride, bool dither,
                                           int paletteLimit,
                                           QuantizeWorkspace *workspace,
-                                          QuantizeResult *out)
+                                          QuantizeResult *out, bool video)
 {
     QuantizeResult local;
-    HistBin *hist;
+    HistBin *hist = NULL;
     termage_status status;
     uint8_t *indices;
 
@@ -58205,7 +58222,8 @@ termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
     memset(&local, 0, sizeof local);
     local.indices = indices;
 
-    if (Quantize_TryExact(pixels, width, height, stride, paletteLimit, &local))
+    bool exact = Quantize_TryExact(pixels, width, height, stride, paletteLimit, &local);
+    if (exact)
     {
         /* Exact palette ready. */
     }
@@ -58254,7 +58272,10 @@ termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
     }
     else
     {
-        Quantize_RemapPlain(pixels, width, height, stride, &local);
+        if (video && !exact)
+            Quantize_RemapVideo(pixels, width, height, stride, hist, &local);
+        else
+            Quantize_RemapPlain(pixels, width, height, stride, &local);
         status = TERMAGE_STATUS_OK;
     }
 
@@ -58269,6 +58290,22 @@ termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
     /* out->indices already set by caller; leave pointer unchanged. */
 
     return TERMAGE_STATUS_OK;
+}
+
+termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels, uint32_t width, uint32_t height,
+                                          uint32_t stride, bool dither, int paletteLimit,
+                                          QuantizeWorkspace *workspace, QuantizeResult *out)
+{
+    return Quantize_RgbaInternal(pixels, width, height, stride, dither, paletteLimit, workspace,
+                                 out, false);
+}
+
+termage_status Quantize_RgbaVideo(const uint8_t *pixels, uint32_t width, uint32_t height,
+                                  uint32_t stride, int paletteLimit, QuantizeWorkspace *workspace,
+                                  QuantizeResult *out)
+{
+    return Quantize_RgbaInternal(pixels, width, height, stride, false, paletteLimit, workspace, out,
+                                 true);
 }
 
 termage_status Quantize_Rgba(const uint8_t *pixels, uint32_t width,
@@ -59279,6 +59316,8 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
+    /* Preparation requires a non-null context. The renderer retains this
+     * pointer throughout its lifetime, including during Stop and Destroy. */
     renderer->context = animation->context;
     renderer->backend = animation->context->backend;
     renderer->placement = animation->placement;

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include "test_cleanup.h"
 #include "core.h"
 
 #include "miniz.h"
@@ -831,42 +832,54 @@ static int TestZlibEnabledCompresses(void)
 
 static int TestZlibInvalidLevelWarning(const char *value)
 {
+    int result = 1;
     termage_context *context = NULL;
     termage_animation *animation = NULL;
-    Capture capture;
+    Capture capture = {0};
     termage_placement placement = DefaultPlacement();
     uint8_t pixels[4U * 4U * 4U];
     uint64_t nextDue = 0U;
-    FILE *warningFile;
-    int savedStderr;
+    FILE *warningFile = NULL;
+    int savedStderr = -1;
     char warning[160];
     size_t warningLength;
 
     FillOpaqueRgba(pixels, 4U, 4U, 7U, 8U, 9U);
-    CHECK(SetupCtx(&context, &capture) == 0);
-    CHECK(setenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL", value, 1) == 0);
-    CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, pixels, 4U, 4U, 16U, 40U) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(SetupCtx(&context, &capture) == 0);
+    CHECK_CLEANUP(setenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL", value, 1) == 0);
+    CHECK_CLEANUP(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(termage_animation_feed_frame(animation, pixels, 4U, 4U, 16U, 40U) == TERMAGE_STATUS_OK);
     warningFile = tmpfile();
-    CHECK(warningFile != NULL);
+    CHECK_CLEANUP(warningFile != NULL);
     savedStderr = dup(STDERR_FILENO);
-    CHECK(savedStderr >= 0);
-    CHECK(dup2(fileno(warningFile), STDERR_FILENO) >= 0);
-    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
-    CHECK(fflush(stderr) == 0);
-    CHECK(dup2(savedStderr, STDERR_FILENO) >= 0);
+    CHECK_CLEANUP(savedStderr >= 0);
+    CHECK_CLEANUP(dup2(fileno(warningFile), STDERR_FILENO) >= 0);
+    CHECK_CLEANUP(termage_animation_play(animation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(fflush(stderr) == 0);
+    CHECK_CLEANUP(dup2(savedStderr, STDERR_FILENO) >= 0);
     close(savedStderr);
-    CHECK(((Animation *)animation)->renderer->kittyZlibLevel == 6);
-    CHECK(fflush(warningFile) == 0);
-    CHECK(fseek(warningFile, 0L, SEEK_SET) == 0);
+    savedStderr = -1;
+    CHECK_CLEANUP(((Animation *)animation)->renderer->kittyZlibLevel == 6);
+    CHECK_CLEANUP(fflush(warningFile) == 0);
+    CHECK_CLEANUP(fseek(warningFile, 0L, SEEK_SET) == 0);
     warningLength = fread(warning, 1U, sizeof warning - 1U, warningFile);
     warning[warningLength] = '\0';
-    CHECK(strstr(warning, "invalid TERMAGE_KITTY_ANIM_ZLIB_LEVEL") != NULL);
+    CHECK_CLEANUP(strstr(warning, "invalid TERMAGE_KITTY_ANIM_ZLIB_LEVEL") != NULL);
     fclose(warningFile);
+    warningFile = NULL;
+    result = 0;
+cleanup:
+    if (savedStderr >= 0)
+    {
+        (void)dup2(savedStderr, STDERR_FILENO);
+        (void)close(savedStderr);
+    }
+    if (warningFile != NULL)
+        fclose(warningFile);
     termage_animation_destroy(animation);
     termage_context_destroy(context);
     CaptureFree(&capture);
-    return 0;
+    return result;
 }
 
 static int TestZlibInvalidLevelsFallback(void)
@@ -1192,6 +1205,7 @@ static int TestLivePathZlibOptional(void)
 
 static int TestCompressionLevelsForGradient(void)
 {
+    int result = 1;
     enum
     {
         W = 128,
@@ -1205,7 +1219,7 @@ static int TestCompressionLevelsForGradient(void)
     mz_ulong level6Len;
     size_t index;
 
-    CHECK(rgba != NULL && rgb != NULL);
+    CHECK_CLEANUP(rgba != NULL && rgb != NULL);
     for (index = 0U; index < (size_t)W * H; ++index)
     {
         uint32_t x = (uint32_t)(index % W);
@@ -1223,16 +1237,18 @@ static int TestCompressionLevelsForGradient(void)
     level6Len = level1Len;
     level1 = malloc((size_t)level1Len);
     level6 = malloc((size_t)level6Len);
-    CHECK(level1 != NULL && level6 != NULL);
-    CHECK(mz_compress2(level1, &level1Len, rgb, (mz_ulong)((size_t)W * H * 3U), 1) == MZ_OK);
-    CHECK(mz_compress2(level6, &level6Len, rgb, (mz_ulong)((size_t)W * H * 3U), 6) == MZ_OK);
-    CHECK((uint64_t)level1Len * 2U <= (uint64_t)level6Len * 3U);
+    CHECK_CLEANUP(level1 != NULL && level6 != NULL);
+    CHECK_CLEANUP(mz_compress2(level1, &level1Len, rgb, (mz_ulong)((size_t)W * H * 3U), 1) == MZ_OK);
+    CHECK_CLEANUP(mz_compress2(level6, &level6Len, rgb, (mz_ulong)((size_t)W * H * 3U), 6) == MZ_OK);
+    CHECK_CLEANUP((uint64_t)level1Len * 2U <= (uint64_t)level6Len * 3U);
 
+    result = 0;
+cleanup:
     free(level6);
     free(level1);
     free(rgb);
     free(rgba);
-    return 0;
+    return result;
 }
 
 int main(void)

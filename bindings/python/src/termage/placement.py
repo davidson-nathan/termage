@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
+
 from ._ffi import ffi
+
 
 @dataclass
 class Padding:

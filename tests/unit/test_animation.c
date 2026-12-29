@@ -16,6 +16,17 @@
         }                                                                                          \
     } while (0)
 
+/* Release resources on assertion failure in tests with owned allocations. */
+#define CHECK_CLEANUP(cond)                                                                        \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            goto cleanup;                                                                          \
+        }                                                                                          \
+    } while (0)
+
 typedef struct Capture
 {
     uint8_t *data;
@@ -801,28 +812,31 @@ static int Test_ByteBudgetRejects(void)
     const uint32_t framesToBudget = (uint32_t)(TERMAGE_ANIMATION_MAX_TOTAL_BYTES / bytes);
     uint32_t i;
     termage_status status;
+    int result = 1;
 
     /* 128 x 4 MiB frames exactly fill the 512 MiB budget; the 129th would
      * exceed it and must be rejected while the animation stays destroyable. */
-    CHECK(termage_animation_create(NULL, &anim) == TERMAGE_STATUS_OK);
-    CHECK(anim != NULL);
+    CHECK_CLEANUP(termage_animation_create(NULL, &anim) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(anim != NULL);
 
     frame = malloc(bytes);
-    CHECK(frame != NULL);
+    CHECK_CLEANUP(frame != NULL);
     memset(frame, 0x80, bytes);
 
     for (i = 0u; i < framesToBudget; ++i)
     {
         status = termage_animation_feed_frame(anim, frame, w, h, stride, 40u);
-        CHECK(status == TERMAGE_STATUS_OK);
+        CHECK_CLEANUP(status == TERMAGE_STATUS_OK);
     }
 
     status = termage_animation_feed_frame(anim, frame, w, h, stride, 40u);
-    CHECK(status == TERMAGE_STATUS_DECODE);
+    CHECK_CLEANUP(status == TERMAGE_STATUS_DECODE);
 
+    result = 0;
+cleanup:
     termage_animation_destroy(anim);
     free(frame);
-    return 0;
+    return result;
 }
 
 static int Test_StopAndDestroyAfterWriterError(void)
@@ -957,6 +971,7 @@ static int Test_KittyOversizedFiniteFallback(void)
     uint8_t *frame = NULL;
     size_t bytes = (size_t)W * (size_t)H * 4U;
     termage_status status;
+    int result = 1;
 
     memset(&capture, 0, sizeof capture);
     memset(&config, 0, sizeof config);
@@ -966,10 +981,10 @@ static int Test_KittyOversizedFiniteFallback(void)
     config.protocol_override = (int)TERMAGE_PROTOCOL_KITTY_GRAPHICS;
 
     frame = malloc(bytes);
-    CHECK(frame != NULL);
+    CHECK_CLEANUP(frame != NULL);
     memset(frame, 0x20, bytes);
 
-    CHECK(termage_context_create(&ctx, &config) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(termage_context_create(&ctx, &config) == TERMAGE_STATUS_OK);
     internal = (Context *)ctx;
     internal->metrics.cell_width_px = 8U;
     internal->metrics.cell_height_px = 16U;
@@ -977,47 +992,48 @@ static int Test_KittyOversizedFiniteFallback(void)
     internal->metrics.grid_rows = 24U;
     internal->metricsExact = true;
 
-    CHECK(termage_animation_create(ctx, &animation) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(termage_animation_create(ctx, &animation) == TERMAGE_STATUS_OK);
     memset(frame + 4U, 0x40, 8U);
-    CHECK(termage_animation_feed_frame(animation, frame, W, H, W * 4U, 40U) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(termage_animation_feed_frame(animation, frame, W, H, W * 4U, 40U) == TERMAGE_STATUS_OK);
     memset(frame + 100U * 4U, 0x80, 4U);
-    CHECK(termage_animation_feed_frame(animation, frame, W, H, W * 4U, 40U) == TERMAGE_STATUS_OK);
-    CHECK(Animation_SetLastFrameSource((Animation *)animation, 100U, 0U, 1U, 1U, 0U, 0U)
+    CHECK_CLEANUP(termage_animation_feed_frame(animation, frame, W, H, W * 4U, 40U) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(Animation_SetLastFrameSource((Animation *)animation, 100U, 0U, 1U, 1U, 0U, 0U)
           == TERMAGE_STATUS_OK);
     memset(frame + 200U * 4U, 0x90, 4U);
-    CHECK(termage_animation_feed_frame(animation, frame, W, H, W * 4U, 40U) == TERMAGE_STATUS_OK);
-    CHECK(Animation_SetLastFrameSource((Animation *)animation, 200U, 0U, 1U, 1U, 0U, 0U)
+    CHECK_CLEANUP(termage_animation_feed_frame(animation, frame, W, H, W * 4U, 40U) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(Animation_SetLastFrameSource((Animation *)animation, 200U, 0U, 1U, 1U, 0U, 0U)
           == TERMAGE_STATUS_OK);
 
     /* totalBytes now exceeds the 8 MiB preload budget. */
     CaptureClear(&capture);
     status = termage_animation_play(animation, NULL, 0U, &nextDue);
-    CHECK(status == TERMAGE_STATUS_OK);
-    CHECK(!((Animation *)animation)->terminalDriven);
-    CHECK(((Animation *)animation)->renderer != NULL);
-    CHECK(((Animation *)animation)->renderer->kittyFiniteHostEdit);
-    CHECK(nextDue > 0U);
-    CHECK(CaptureContainsCString(&capture, "a=T"));
-    CHECK(!CaptureContainsCString(&capture, ",s=3,v="));
+    CHECK_CLEANUP(status == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(!((Animation *)animation)->terminalDriven);
+    CHECK_CLEANUP(((Animation *)animation)->renderer != NULL);
+    CHECK_CLEANUP(((Animation *)animation)->renderer->kittyFiniteHostEdit);
+    CHECK_CLEANUP(nextDue > 0U);
+    CHECK_CLEANUP(CaptureContainsCString(&capture, "a=T"));
+    CHECK_CLEANUP(!CaptureContainsCString(&capture, ",s=3,v="));
 
     /* Skip frame 1. The edit must include changes from both skipped and
      * current frames, starting at pixel 100 rather than 200. */
     internal->capabilities.kittyGraphicsPartialFrames = true;
     CaptureClear(&capture);
     status = termage_animation_tick(animation, nextDue + 40U, &nextDue);
-    CHECK(status == TERMAGE_STATUS_OK);
-    CHECK(CaptureContainsCString(&capture, ",r=1"));
-    CHECK(CaptureContainsCString(&capture, ",x=100,y=0"));
+    CHECK_CLEANUP(status == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(CaptureContainsCString(&capture, ",r=1"));
+    CHECK_CLEANUP(CaptureContainsCString(&capture, ",x=100,y=0"));
 
     CaptureClear(&capture);
-    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
-    CHECK(CaptureContainsCString(&capture, "a=d,d=i"));
+    CHECK_CLEANUP(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    CHECK_CLEANUP(CaptureContainsCString(&capture, "a=d,d=i"));
+    result = 0;
+cleanup:
     termage_animation_destroy(animation);
-
     termage_context_destroy(ctx);
     free(frame);
     free(capture.data);
-    return 0;
+    return result;
 }
 
 static int Test_LoopOverrideSuppressesSource(void)

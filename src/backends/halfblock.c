@@ -234,7 +234,6 @@ static termage_status Halfblock_PrepareSession(Context *context)
     if (!context->metricsExact || cellW == 0U || cellH == 0U)
     {
         cellW = 8U;
-        cellH = 16U;
     }
 
     sampleW64 = (uint64_t)context->rendererTargetCellCols * (uint64_t)cellW;

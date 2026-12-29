@@ -1,5 +1,6 @@
-from ._ffi import ffi,lib
-from .errors import check,TermageClosedError
+from ._ffi import ffi, lib
+from .errors import TermageClosedError, check
+
 
 class Animation:
     def __init__(self,ptr,context): self._ptr,self._context,self._closed=ptr,context,False
@@ -59,21 +60,21 @@ class Animation:
         @ffi.callback("int(void *, termage_frame_ref *)")
         def next_cb(user,out):
             try: return int(refs["next"](out))
-            except BaseException: return -1
+            except BaseException: return -1  # noqa: BLE001  # C callbacks cannot raise.
         @ffi.callback("int(void *, uint64_t)")
         def seek_cb(user,pts):
             try: return 0 if refs["seek"] is None else int(refs["seek"](int(pts)))
-            except BaseException: return -1
+            except BaseException: return -1  # noqa: BLE001  # C callbacks cannot raise.
         @ffi.callback("void(void *)")
         def close_cb(user):
             try:
                 if refs["close"]: refs["close"]()
-            except BaseException: pass
+            except BaseException: pass  # noqa: BLE001, S110  # Best-effort cleanup must not escape.
         @ffi.callback("void(void *)")
         def cancel_cb(user):
             try:
                 if refs["cancel"]: refs["cancel"]()
-            except BaseException: pass
+            except BaseException: pass  # noqa: BLE001, S110  # Best-effort cleanup must not escape.
         ops.next_frame,ops.seek,ops.close,ops.cancel=next_cb,seek_cb,close_cb,cancel_cb
         self._source_refs=(refs,ops,next_cb,seek_cb,close_cb,cancel_cb)
         check(lib.termage_animation_set_source(self._ptr,ops,ffi.NULL),lib)
@@ -103,4 +104,4 @@ class Animation:
             if hasattr(self,"_frame_refs"): self._frame_refs.clear()
     def __del__(self):
         try:self.close()
-        except BaseException:pass
+        except BaseException:pass  # noqa: BLE001, S110  # Best-effort cleanup must not escape.

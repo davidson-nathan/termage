@@ -218,7 +218,8 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     context->blockfitFittedCells = 0U;
     context->blockfitSkippedProtectedCells = 0U;
     context->blockfitReusedCells = 0U;
-    if (cols > UINT32_MAX / grid || rows > UINT32_MAX / grid)
+    if (grid == 0U || cols == 0U || rows == 0U
+        || cols > UINT32_MAX / grid || rows > UINT32_MAX / grid)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     if (!Termage_SizeMul(cols, rows, &cellCount) || cellCount > TERMAGE_MAX_IMAGE_PIXELS)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
@@ -227,6 +228,14 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     if (!Termage_SizeMul((size_t)width, (size_t)height, &scaledBytes)
         || !Termage_SizeMul(scaledBytes, 4U, &scaledBytes))
         return TERMAGE_STATUS_OUT_OF_MEMORY;
+    if (session && (!context->blockfitSessionPrepared || current == NULL
+                    || context->blockfitPreviousCells == NULL
+                    || context->blockfitPreviousSamples == NULL
+                    || context->blockfitPreviousSampleCells == NULL
+                    || cellCount != context->blockfitCellCount
+                    || width != context->blockfitSampleWidth
+                    || height != context->blockfitSampleHeight))
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
     if (!session)
     {
         current = calloc(cellCount, sizeof *current);
@@ -498,7 +507,7 @@ static termage_status Blockfit_PrepareSession(Context *context)
     if (context == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     Blockfit_StopSession(context);
-    if (!context->rendererTargetValid)
+    if (!context->rendererTargetValid || context->blockfitGrid == 0U)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     count = (uint64_t)context->rendererTargetCellCols * context->rendererTargetCellRows;
     if (context->rendererTargetCellCols > UINT32_MAX / context->blockfitGrid

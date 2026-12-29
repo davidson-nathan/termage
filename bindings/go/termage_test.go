@@ -29,7 +29,7 @@ func TestNewContextDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewContext: %v", err)
 	}
-	defer ctx.Close()
+	defer closeChecked(t, ctx)
 
 	p, err := ctx.Protocol()
 	if err != nil {
@@ -124,7 +124,7 @@ func TestCreateRGBADrawHalfblock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewContext: %v", err)
 	}
-	defer ctx.Close()
+	defer closeChecked(t, ctx)
 
 	// 2x2 opaque red/blue checker, tightly packed RGBA.
 	rgba := []byte{
@@ -135,7 +135,7 @@ func TestCreateRGBADrawHalfblock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateRGBA: %v", err)
 	}
-	defer img.Close()
+	defer closeChecked(t, img)
 
 	w, h, err := img.Size()
 	if err != nil {
@@ -162,7 +162,7 @@ func TestCreateRGBARejectsShortBuffer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewContext: %v", err)
 	}
-	defer ctx.Close()
+	defer closeChecked(t, ctx)
 
 	if _, err := ctx.CreateRGBA(make([]byte, 7), 2, 2, 8); !errors.Is(err, termage.ErrInvalidArgument) {
 		t.Fatalf("err = %v, want ErrInvalidArgument", err)
@@ -539,7 +539,6 @@ func renderStreamingFrame(t *testing.T, useReference bool) []byte {
 			termage.PixelFormatRGBA32, 0, 0, func() { released++ }); err != nil {
 			t.Fatalf("PushFrameRef: %v", err)
 		}
-		pixels = nil
 		for index := 0; index < 3; index++ {
 			runtime.GC()
 			runtime.Gosched()
@@ -569,13 +568,13 @@ func TestAnimationFramePixelsReturnsCopiedFrame(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewContext: %v", err)
 	}
-	defer ctx.Close()
+	defer closeChecked(t, ctx)
 
 	anim, err := ctx.CreateAnimation()
 	if err != nil {
 		t.Fatalf("CreateAnimation: %v", err)
 	}
-	defer anim.Close()
+	defer closeChecked(t, anim)
 
 	frame0 := []byte{
 		255, 0, 0, 255, 0, 255, 0, 255,
@@ -622,19 +621,19 @@ func TestLoadPNGFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewContext: %v", err)
 	}
-	defer ctx.Close()
+	defer closeChecked(t, ctx)
 
 	img, err := ctx.LoadPNG(data)
 	if err != nil {
 		t.Fatalf("LoadPNG: %v", err)
 	}
-	defer img.Close()
+	defer closeChecked(t, img)
 
 	img2, err := ctx.Load(data)
 	if err != nil {
 		t.Fatalf("Load (sniff): %v", err)
 	}
-	defer img2.Close()
+	defer closeChecked(t, img2)
 
 	place := termage.DefaultPlacement(20)
 	if err := ctx.Draw(img, &place); err != nil {
@@ -656,7 +655,7 @@ func TestLoadDecodeError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewContext: %v", err)
 	}
-	defer ctx.Close()
+	defer closeChecked(t, ctx)
 
 	_, err = ctx.LoadPNG([]byte("not a png"))
 	if !errors.Is(err, termage.ErrDecode) {
@@ -675,14 +674,14 @@ func TestWriteFuncIOError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewContext: %v", err)
 	}
-	defer ctx.Close()
+	defer closeChecked(t, ctx)
 
 	rgba := []byte{255, 255, 255, 255}
 	img, err := ctx.CreateRGBA(rgba, 1, 1, 4)
 	if err != nil {
 		t.Fatalf("CreateRGBA: %v", err)
 	}
-	defer img.Close()
+	defer closeChecked(t, img)
 
 	place := termage.DefaultPlacement(2)
 	// Draw may buffer; Flush should surface IO when the write fails.
@@ -720,7 +719,7 @@ func TestImageOutlivesContext(t *testing.T) {
 	}
 	img, err := ctx.CreateRGBA([]byte{1, 2, 3, 255}, 1, 1, 4)
 	if err != nil {
-		ctx.Close()
+		closeChecked(t, ctx)
 		t.Fatalf("CreateRGBA: %v", err)
 	}
 

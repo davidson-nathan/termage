@@ -49,7 +49,7 @@ func TestEmbeddedSurfaces(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer s.Close()
+			defer closeChecked(t, s)
 			if ctx.Close() != tg.ErrAnimationLive {
 				t.Fatal("parent closed early")
 			}
@@ -81,7 +81,7 @@ func TestEmbeddedSurfaces(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer img.Close()
+			defer closeChecked(t, img)
 			buf.Reset()
 			if err := s.Draw(img); err != nil {
 				t.Fatal(err)
@@ -109,7 +109,7 @@ func TestEmbeddedAnimation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer a.Close()
+			defer closeChecked(t, a)
 			pl := tg.Placement{Cols: 6, Rows: 3}
 			for i := 0; i < 3; i++ {
 				data := bytes.Repeat([]byte{byte(90 * i), 80, 30, 255}, 64)
@@ -150,12 +150,12 @@ func TestSurfacePlaybackAndProtection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer s.Close()
+			defer closeChecked(t, s)
 			a, err := ctx.CreateAnimation()
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer a.Close()
+			defer closeChecked(t, a)
 			pixels := bytes.Repeat([]byte{255, 0, 0, 255}, 16)
 			if err := a.FeedFrame(pixels, 4, 4, 16, 5); err != nil {
 				t.Fatal(err)
@@ -202,7 +202,7 @@ func TestKittyIndependentSurfaces(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer s.Close()
+		defer closeChecked(t, s)
 		for i := 0; i < 2; i++ {
 			b.Reset()
 			if err := s.PresentRGBA(pixels, 128, 128, 512); err != nil {
@@ -229,12 +229,12 @@ func TestSurfaceWriteFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ctx.Close()
+	defer closeChecked(t, ctx)
 	s, err := ctx.NewSurface(tg.SurfaceOptions{Placement: tg.Placement{Cols: 4, Rows: 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer closeChecked(t, s)
 	pix := []byte{255, 255, 255, 255}
 	if err := s.PresentRGBA(pix, 1, 1, 4); !errors.Is(err, tg.ErrIO) {
 		t.Fatal("missing write error", err)

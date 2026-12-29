@@ -1,6 +1,7 @@
-from pathlib import Path
 import ctypes
 import re
+from pathlib import Path
+
 from cffi import FFI
 
 project_root = Path(__file__).resolve().parents[2]

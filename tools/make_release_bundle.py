@@ -9,7 +9,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 CPP_HEADERS = tuple(
     sorted(
         Path(path)

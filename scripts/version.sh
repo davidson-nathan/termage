@@ -2,8 +2,8 @@
 
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd)
-ROOT=$(CDPATH= cd "$SCRIPT_DIR/.." && pwd)
+SCRIPT_DIR=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+ROOT=$(CDPATH='' cd "$SCRIPT_DIR/.." && pwd)
 
 is_release_version() {
 	case "$1" in
@@ -66,7 +66,7 @@ resolve() {
 	NUMERIC=
 	COMMIT=unknown
 	git_root=$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)
-	if [ -n "$git_root" ] && [ "$(CDPATH= cd "$git_root" && pwd)" = "$(CDPATH= cd "$ROOT" && pwd)" ]; then
+	if [ -n "$git_root" ] && [ "$(CDPATH='' cd "$git_root" && pwd)" = "$(CDPATH='' cd "$ROOT" && pwd)" ]; then
 		commit=$(git -C "$ROOT" rev-parse --verify HEAD 2>/dev/null || true)
 		if [ -n "$commit" ]; then
 			COMMIT=$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || printf unknown)
@@ -75,7 +75,9 @@ resolve() {
 			for tag in $(git -C "$ROOT" tag --merged HEAD 2>/dev/null); do
 				is_release_version "$tag" || continue
 				version=${tag#v}
-				distance=$(git -C "$ROOT" rev-list --count "$tag..HEAD" 2>/dev/null || continue)
+				if ! distance=$(git -C "$ROOT" rev-list --count "$tag..HEAD" 2>/dev/null); then
+					continue
+				fi
 				case "$best_distance" in
 					'') choose=yes ;;
 					*) if [ "$distance" -le "$best_distance" ]; then choose=yes; else choose=no; fi ;;

@@ -1,3 +1,4 @@
+#include "test_cleanup.h"
 #include "codec/codec.h"
 #include "core.h"
 
@@ -94,6 +95,7 @@ static int DrawPixels(const uint8_t pixels[8U * 8U * 4U], int depth,
 
 static int CheckGolden(const Capture *capture, const char *name)
 {
+    int result = 1;
     static const char *prefixes[] = {"tests/fixtures/dot_cell/", "../tests/fixtures/dot_cell/",
                                      "../../tests/fixtures/dot_cell/"};
     char path[256];
@@ -107,14 +109,19 @@ static int CheckGolden(const Capture *capture, const char *name)
         if (file != NULL)
             break;
     }
-    CHECK(file != NULL);
+    CHECK_CLEANUP(file != NULL);
     size = fread(expected, 1U, sizeof expected, file);
-    CHECK(!ferror(file));
-    CHECK(feof(file));
+    CHECK_CLEANUP(!ferror(file));
+    CHECK_CLEANUP(feof(file));
     fclose(file);
-    CHECK(capture->size == size);
-    CHECK(memcmp(capture->data, expected, size) == 0);
-    return 0;
+    file = NULL;
+    CHECK_CLEANUP(capture->size == size);
+    CHECK_CLEANUP(memcmp(capture->data, expected, size) == 0);
+    result = 0;
+cleanup:
+    if (file != NULL)
+        fclose(file);
+    return result;
 }
 
 static int TestDarkAndBright(void)

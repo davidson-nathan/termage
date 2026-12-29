@@ -745,6 +745,31 @@ static void Quantize_RemapPlain(const uint8_t *pixels, uint32_t width,
     }
 }
 
+static void Quantize_RemapVideo(const uint8_t *pixels, uint32_t width, uint32_t height,
+                                 uint32_t stride, const HistBin *hist, const QuantizeResult *result)
+{
+    uint16_t cache[k_histBins];
+    memset(cache, 0xff, sizeof cache);
+    for (uint32_t y = 0U; y < height; ++y)
+    {
+        const uint8_t *row = pixels + (size_t)y * stride;
+        uint8_t *out = result->indices + (size_t)y * width;
+        for (uint32_t x = 0U; x < width; ++x)
+        {
+            const uint8_t *px = row + (size_t)x * 4U;
+            uint16_t bin = Quantize_BinIndex(px[0], px[1], px[2]);
+            if (cache[bin] == UINT16_MAX)
+            {
+                const HistBin *h = &hist[bin];
+                cache[bin] = (uint16_t)Quantize_NearestIndex(
+                    result->palette, result->paletteCount, Quantize_RoundAvg(h->sumR, h->count),
+                    Quantize_RoundAvg(h->sumG, h->count), Quantize_RoundAvg(h->sumB, h->count));
+            }
+            out[x] = (uint8_t)cache[bin];
+        }
+    }
+}
+
 static void Quantize_DistributeError(int32_t *errRow, uint32_t width,
                                      uint32_t x, int32_t er, int32_t eg,
                                      int32_t eb, int32_t factor, int direction)
@@ -957,15 +982,15 @@ void QuantizeWorkspace_Destroy(QuantizeWorkspace *workspace)
     memset(workspace, 0, sizeof *workspace);
 }
 
-termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
+static termage_status Quantize_RgbaInternal(const uint8_t *pixels,
                                           uint32_t width, uint32_t height,
                                           uint32_t stride, bool dither,
                                           int paletteLimit,
                                           QuantizeWorkspace *workspace,
-                                          QuantizeResult *out)
+                                          QuantizeResult *out, bool video)
 {
     QuantizeResult local;
-    HistBin *hist;
+    HistBin *hist = NULL;
     termage_status status;
     uint8_t *indices;
 
@@ -992,7 +1017,8 @@ termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
     memset(&local, 0, sizeof local);
     local.indices = indices;
 
-    if (Quantize_TryExact(pixels, width, height, stride, paletteLimit, &local))
+    bool exact = Quantize_TryExact(pixels, width, height, stride, paletteLimit, &local);
+    if (exact)
     {
         /* Exact palette ready. */
     }
@@ -1041,7 +1067,10 @@ termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
     }
     else
     {
-        Quantize_RemapPlain(pixels, width, height, stride, &local);
+        if (video && !exact)
+            Quantize_RemapVideo(pixels, width, height, stride, hist, &local);
+        else
+            Quantize_RemapPlain(pixels, width, height, stride, &local);
         status = TERMAGE_STATUS_OK;
     }
 
@@ -1056,6 +1085,22 @@ termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
     /* out->indices already set by caller; leave pointer unchanged. */
 
     return TERMAGE_STATUS_OK;
+}
+
+termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels, uint32_t width, uint32_t height,
+                                          uint32_t stride, bool dither, int paletteLimit,
+                                          QuantizeWorkspace *workspace, QuantizeResult *out)
+{
+    return Quantize_RgbaInternal(pixels, width, height, stride, dither, paletteLimit, workspace,
+                                 out, false);
+}
+
+termage_status Quantize_RgbaVideo(const uint8_t *pixels, uint32_t width, uint32_t height,
+                                  uint32_t stride, int paletteLimit, QuantizeWorkspace *workspace,
+                                  QuantizeResult *out)
+{
+    return Quantize_RgbaInternal(pixels, width, height, stride, false, paletteLimit, workspace, out,
+                                 true);
 }
 
 termage_status Quantize_Rgba(const uint8_t *pixels, uint32_t width,

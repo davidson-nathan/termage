@@ -1,5 +1,6 @@
 from ._ffi import ffi, lib
-from .errors import check, TermageClosedError
+from .errors import TermageClosedError, check
+
 
 class Image:
     def __init__(self, ptr):
@@ -15,4 +16,4 @@ class Image:
             self._closed=True; lib.termage_image_destroy(self._ptr); self._ptr=ffi.NULL
     def __del__(self):
         try: self.close()
-        except BaseException: pass
+        except BaseException: pass  # noqa: BLE001, S110  # Best-effort cleanup must not escape.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -17,10 +17,10 @@ macro_value() {
     local name="$1"
     local file="$2"
     if [[ "$name" == "TERMAGE_VERSION_STRING" ]]; then
-        sed -n "s/^#define[[:space:]][[:space:]]*$name[[:space:]][[:space:]]*\"\([^\"]*\)\".*/\1/p" "$file" \
+        sed -n "s/^#define[[:space:]][[:space:]]*${name}[[:space:]][[:space:]]*\"\([^\"]*\)\".*/\1/p" "$file" \
             | sed -n '1p'
     else
-        sed -n "s/^#define[[:space:]][[:space:]]*$name[[:space:]][[:space:]]*\([^[:space:]]*\).*/\1/p" "$file" \
+        sed -n "s/^#define[[:space:]][[:space:]]*${name}[[:space:]][[:space:]]*\([^[:space:]]*\).*/\1/p" "$file" \
             | sed -n '1p'
     fi
 }

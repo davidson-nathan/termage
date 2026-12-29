@@ -3,6 +3,16 @@
 Render images, animations, and drawing surfaces in your terminal with Node.js.
 The package supports ES modules and CommonJS and includes TypeScript declarations.
 
+## Gallery
+
+Compare Kitty graphics, iTerm2, SIXEL, Halfblock, Dot-cell, and BlockFit on the
+same six sample images.
+
+![Six Termage renderer panels, each showing the same six sample images](https://raw.githubusercontent.com/davidson-nathan/termage/main/docs/images/renderer-gallery.png)
+
+See the [gallery guide](https://github.com/davidson-nathan/termage/blob/main/docs/gallery.md)
+for instructions on running it from the repository.
+
 ## Install
 
 Termage requires Node.js 18 or newer on Unix. Windows is not supported.

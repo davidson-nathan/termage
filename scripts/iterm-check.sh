@@ -6,6 +6,7 @@
 # must build the sample, probecap, and (for the harness) termage_fake_terminal.
 set -eu
 
+# shellcheck source=scripts/terminal-check-common.sh
 . "$(dirname "$0")/terminal-check-common.sh"
 skip() { terminal_check_skip iTerm2 "$*"; }
 

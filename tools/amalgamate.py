@@ -83,15 +83,13 @@ NON_PORTABLE_SYSTEM_HEADERS = frozenset(
 
 def is_portable_system_header(name: str) -> bool:
     lower = name.lower()
-    if lower.startswith("windows") or lower.startswith("win"):
+    if lower.startswith(("windows", "win")):
         return False
     if name in NON_PORTABLE_SYSTEM_HEADERS:
         return False
     # Catch *intrin* / *mmintrin* variants without listing every one.
     base = name.rsplit("/", 1)[-1].lower()
-    if "intrin" in base or base.endswith("mmintrin.h") or base == "arm_neon.h":
-        return False
-    return True
+    return not ("intrin" in base or base.endswith("mmintrin.h") or base == "arm_neon.h")
 
 # Identical to CMakeLists.txt TERMAGE_WEBP_SOURCES; sorted when emitting.
 WEBP_REL_SOURCES = [
@@ -409,9 +407,7 @@ def strip_vendor_noise(text: str) -> str:
     out: list[str] = []
     for raw in split_lines(text):
         stripped = raw.strip()
-        if stripped.startswith("#pragma message") or stripped.startswith(
-            "#pragma warning"
-        ):
+        if stripped.startswith(("#pragma message", "#pragma warning")):
             continue
         out.append(raw if raw.endswith("\n") else raw + "\n")
     return "".join(out)
@@ -522,10 +518,10 @@ def emit_section(parts: list[str], rel: str, body_lines: list[str]) -> None:
         parts.append("\n")
     if not parts[-1].endswith("\n"):
         parts.append("\n")
-    if parts[-1] != "\n" and not (body_lines and body_lines[-1] == "\n"):
-        # ensure blank line between sections
-        if not parts[-1].endswith("\n\n"):
-            parts.append("\n")
+    if (parts[-1] != "\n" and not (body_lines and body_lines[-1] == "\n")
+            and not parts[-1].endswith("\n\n")):
+        # Ensure a blank line between sections.
+        parts.append("\n")
 
 
 def build_amalgamation(
