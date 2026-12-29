@@ -65,10 +65,19 @@ jobs:
         run: |
           python -m pip install pytest packaging ./bindings/python
           python -m pytest bindings/python/tests
+      - name: Install node-gyp for Visual Studio 2026
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'termage-node-gyp'
+          npm install --prefix $prefix --no-save --no-package-lock --ignore-scripts node-gyp@12.4.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "TERMAGE_NODE_GYP=$(Join-Path $prefix 'node_modules/node-gyp/bin/node-gyp.js')" >> $env:GITHUB_ENV
       - name: Node native contracts
         working-directory: bindings/nodejs
         run: |
           npm install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node -e 'require("./lib/index.js")'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm test
       - name: Install packed Node package
         working-directory: bindings/nodejs
