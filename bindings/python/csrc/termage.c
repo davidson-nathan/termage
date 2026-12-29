@@ -60871,7 +60871,18 @@ termage_status termage_flush(termage_context *context)
 
 termage_status termage_animation_create(termage_context *context, termage_animation **animation)
 {
-    return Animation_Create((Context *)context, (Animation **)animation);
+    Animation *created = NULL;
+    termage_status status;
+
+    if (animation == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+
+    /* The public and internal handle types are distinct. Writing through an
+     * Animation ** cast violates strict aliasing when the caller reads its
+     * termage_animation * (including the surface's stream member). */
+    status = Animation_Create((Context *)context, &created);
+    *animation = (termage_animation *)created;
+    return status;
 }
 
 void termage_animation_destroy(termage_animation *animation)
