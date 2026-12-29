@@ -3,6 +3,7 @@
 #include "detect/probe.h"
 #include "platform/terminal.h"
 #include "platform/env.h"
+#include "platform/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -459,6 +460,19 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
         out->tmux = 0;
     }
 
+#if TERMAGE_OS_WINDOWS
+    /* Hints are eligible only when the caller also has a local console sink. */
+    out->windowsTerminalHint = Detect_EnvValue(envp, "WT_SESSION", &cellValue) && cellValue[0] != '\0';
+    const char *remoteNames[] = {"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "TMUX", "STY"};
+    for (size_t i = 0; i < sizeof remoteNames / sizeof remoteNames[0]; ++i)
+        if (Detect_EnvValue(envp, remoteNames[i], &cellValue) && cellValue[0] != '\0')
+            out->windowsTerminalHint = 0;
+    if (Detect_EnvValue(envp, "TERM", &cellValue) &&
+        (Detect_StartsWith(cellValue, "screen") || Detect_StartsWith(cellValue, "tmux")))
+        out->windowsTerminalHint = 0;
+    out->kittyGraphicsCandidate = out->iterm2Candidate = out->sixelCandidate = 0;
+    out->halfblockCandidate = out->screen = out->tmux = 0;
+#endif
     return TERMAGE_STATUS_OK;
 }
 
@@ -480,10 +494,14 @@ static termage_protocol Detect_SelectProtocol(const Context *ctx, const EnvResul
         return TERMAGE_PROTOCOL_HALFBLOCK;
     }
 
+#if !TERMAGE_OS_WINDOWS
     if (kittyGraphicsProbed != 0)
     {
         return TERMAGE_PROTOCOL_KITTY_GRAPHICS;
     }
+#else
+    (void)kittyGraphicsProbed;
+#endif
 
     if (sixelProbed != 0)
     {
@@ -810,6 +828,13 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         return status;
     }
 
+#if TERMAGE_OS_WINDOWS
+    if (!ctx->writeFn && Platform_IsTty(ctx->writeFd))
+    {
+        if (!Platform_ConsoleReady(ctx->writeFd)) return TERMAGE_STATUS_UNSUPPORTED;
+        env.sixelCandidate = env.windowsTerminalHint;
+    }
+#endif
     ctx->tmuxWrap = env.tmux != 0;
     Probe_Discard(ctx);
     probeMode = Detect_ProbeMode(ctx, &env);
@@ -847,11 +872,23 @@ termage_status termage_detect(termage_context *context, int tty_fd)
 
     /* Some ttys provide pixel and character dimensions through winsize even
      * when they do not answer CSI 16 t. Prefer a protocol reply when present. */
+#if TERMAGE_OS_WINDOWS
+    tty_fd = ctx->writeFn ? -1 : ctx->writeFd;
+#endif
     if (tty_fd >= 0)
     {
         PlatformWindow window;
 
         memset(&window, 0, sizeof window);
+#if TERMAGE_OS_WINDOWS
+        if (Platform_Window(tty_fd, &window) && window.cols && window.rows &&
+            !(ctx->probeResolvedMask & PROBE_RESOLVED_GRID))
+        {
+            ctx->windowGridCols = ctx->metrics.grid_cols = window.cols;
+            ctx->windowGridRows = ctx->metrics.grid_rows = window.rows;
+            ctx->probeResolvedMask |= PROBE_RESOLVED_GRID;
+        }
+#else
         if (Platform_Window(tty_fd, &window) && window.cols > 0 && window.rows > 0
             && window.pixelWidth >= window.cols && window.pixelHeight >= window.rows)
         {
@@ -875,6 +912,7 @@ termage_status termage_detect(termage_context *context, int tty_fd)
                 ctx->probeResolvedMask |= PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW;
             }
         }
+#endif
     }
 
     {
@@ -884,9 +922,9 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         (void)Detect_Resolve(ctx, &env, kittyGraphicsProbed, sixelProbed);
     }
 
-    ctx->protocolResolved = true;
     ctx->backend = Backend_Get(ctx->protocol);
-    return TERMAGE_STATUS_OK;
+    ctx->protocolResolved = ctx->backend != NULL;
+    return ctx->backend ? TERMAGE_STATUS_OK : TERMAGE_STATUS_UNSUPPORTED;
 }
 
 termage_status termage_probe_begin(termage_context *context)
@@ -908,6 +946,15 @@ termage_status termage_probe_begin(termage_context *context)
     }
 
     ctx->tmuxWrap = env.tmux != 0;
+#if TERMAGE_OS_WINDOWS
+    {
+        int savedMask = ctx->probeQueryMask;
+        ctx->probeQueryMask = PROBE_QUERY_DA1 | PROBE_QUERY_CELL | PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
+        status = Probe_Begin(ctx);
+        ctx->probeQueryMask = savedMask;
+        return status;
+    }
+#endif
     if (ctx->protocolOverride == TERMAGE_PROTOCOL_SIXEL)
     {
         int savedMask = ctx->probeQueryMask;
@@ -965,8 +1012,9 @@ termage_status termage_probe_end(termage_context *context, termage_protocol *pro
     sixelProbed = (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
     resolved = Detect_Resolve(ctx, &env, kittyGraphicsProbed, sixelProbed);
     ctx->protocol = resolved;
-    ctx->protocolResolved = true;
     ctx->backend = Backend_Get(resolved);
+    ctx->protocolResolved = ctx->backend != NULL;
+    if (!ctx->backend) return TERMAGE_STATUS_UNSUPPORTED;
 
     if (protocol != NULL)
     {

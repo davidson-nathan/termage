@@ -9,6 +9,78 @@ permissions:
   contents: read
 
 jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Install pinned LLVM and cgo compiler
+        run: |
+          choco install llvm --version=19.1.7 --yes --no-progress --allow-downgrade
+          choco install mingw --yes --no-progress
+      - name: Build, test, install and link consumers
+        shell: cmd
+        run: scripts\ci-windows.cmd
+      - name: Rust contracts
+        run: |
+          cargo test --manifest-path bindings/rust/Cargo.toml
+          $env:TERMAGE_LIB_DIR = "$PWD/build/windows-install/lib"
+          $env:TERMAGE_LIB_VERSION = python scripts/version.py --root .
+          $env:Path = "$PWD/build/windows-install/bin;$env:Path"
+          cargo test --manifest-path bindings/rust/Cargo.toml -p termage-sys --no-default-features
+      - name: Go contracts
+        run: |
+          $gcc = Get-Command gcc.exe -ErrorAction SilentlyContinue
+          if (-not $gcc) {
+            $gcc = @('C:\mingw64\bin\gcc.exe', 'C:\tools\mingw64\bin\gcc.exe', 'C:\ProgramData\mingw64\bin\gcc.exe', 'C:\ProgramData\mingw64\mingw64\bin\gcc.exe') |
+              Where-Object { Test-Path $_ } | Select-Object -First 1
+          } else {
+            $gcc = $gcc.Source
+          }
+          if (-not $gcc) { throw 'MinGW gcc.exe was not found' }
+          $env:Path = "$(Split-Path $gcc);$env:Path"
+          $env:CC = $gcc
+          $env:CGO_ENABLED = "1"
+          go -C bindings/go test ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CGO_CFLAGS = "-I$PWD/build/windows-install/include"
+          $env:CGO_LDFLAGS = "-L$PWD/build/windows-install/lib"
+          $env:Path = "$PWD/build/windows-install/bin;$env:Path"
+          go -C bindings/go test -tags termage_system ./...
+      - name: Python wheel and contracts
+        run: |
+          python -m pip install pytest packaging ./bindings/python
+          python -m pytest bindings/python/tests
+      - name: Node native contracts
+        working-directory: bindings/nodejs
+        run: |
+          npm install
+          npm test
+      - name: Install packed Node package
+        working-directory: bindings/nodejs
+        run: |
+          $pack = npm pack --json --pack-destination "$env:RUNNER_TEMP" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $project = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/termage-consumer"
+          Push-Location $project.FullName
+          npm init -y
+          npm install "$env:RUNNER_TEMP/$($pack[0].filename)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node -e 'const t = require("@nathansan/termage"); const c = new t.Context({write: () => {}}); c.close()'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --input-type=module -e 'import { Context } from "@nathansan/termage"; new Context({write: () => {}}).close()'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
   test:
     name: Test (${{ matrix.os }})
     strategy:

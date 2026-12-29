@@ -1,11 +1,31 @@
 if(TERMAGE_BUILD_TESTS)
+    # Compile each private platform contract in isolation.
+    set(header_checks)
+    foreach(header IN ITEMS platform env file io terminal time win_internal)
+        set(check_source "${CMAKE_CURRENT_BINARY_DIR}/header_checks/${header}.c")
+        file(GENERATE OUTPUT "${check_source}"
+             CONTENT "#include \"platform/${header}.h\"\nint termage_header_check_${header};\n")
+        list(APPEND header_checks "${check_source}")
+    endforeach()
+    add_library(termage_header_checks OBJECT ${header_checks})
+    target_include_directories(termage_header_checks PRIVATE
+        "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/include")
+    termage_apply_warnings(termage_header_checks)
+
     file(GLOB TERMAGE_UNIT_TESTS CONFIGURE_DEPENDS
          "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_*.c")
 
     foreach(test_src ${TERMAGE_UNIT_TESTS})
         get_filename_component(test_name "${test_src}" NAME_WE)
+        if(WIN32 AND test_name MATCHES "^test_(context|detect|file|iterm2|kitty_.*|platform|probe|write)$")
+            # POSIX descriptors, environment assumptions, PTYs, or unsupported transports.
+            continue()
+        endif()
+        if(NOT WIN32 AND test_name STREQUAL "test_windows")
+            continue()
+        endif()
         add_executable(${test_name} "${test_src}")
-        target_link_libraries(${test_name} PRIVATE termage_static m)
+        target_link_libraries(${test_name} PRIVATE termage_static ${TERMAGE_MATH_LIBRARY})
         if(TERMAGE_SYSTEM_CODEC_LIBRARIES)
             target_link_libraries(${test_name} PRIVATE
                 ${TERMAGE_SYSTEM_CODEC_LIBRARIES})
@@ -42,7 +62,7 @@ if(TERMAGE_BUILD_TESTS)
 
     add_executable(test_parity
         "${CMAKE_CURRENT_SOURCE_DIR}/parity/test_parity.c")
-    target_link_libraries(test_parity PRIVATE termage_static m)
+    target_link_libraries(test_parity PRIVATE termage_static ${TERMAGE_MATH_LIBRARY})
     if(TERMAGE_SYSTEM_CODEC_LIBRARIES)
         target_link_libraries(test_parity PRIVATE
             ${TERMAGE_SYSTEM_CODEC_LIBRARIES})
@@ -53,7 +73,7 @@ if(TERMAGE_BUILD_TESTS)
         "${CMAKE_SOURCE_DIR}/src/codec")
     termage_apply_warnings(test_parity)
     set_target_properties(test_parity PROPERTIES
-        C_STANDARD 23
+        C_STANDARD ${TERMAGE_C_STANDARD}
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS OFF
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/parity")

@@ -1,8 +1,7 @@
 # Termage for C++20
 
-Render images and animations in a Unix terminal with the header-only C++20
-wrapper. Link your application against the Termage C library. Windows is
-not supported.
+Render images and animations in a terminal with the header-only C++20
+wrapper. Link your application against the Termage C library. Native Windows x64 is a target pending emulator validation.
 
 ## Display an image
 
@@ -93,3 +92,5 @@ See the [embedding guide](https://github.com/davidson-nathan/termage/blob/main/d
 for placement, compositor and cleanup guidance.
 
 For a complete viewer, see [samples/cpp/showpng.cpp](https://github.com/davidson-nathan/termage/blob/main/samples/cpp/showpng.cpp).
+
+For DLL consumers define `TERMAGE_USE_DLL` and put the DLL on PATH. For static linking use `termage_static.lib`.

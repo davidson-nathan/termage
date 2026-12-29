@@ -47,9 +47,7 @@ fn context_create_destroy() {
 #[test]
 fn image_outlives_context() {
     let mut ctx = Context::new(Config::new()).expect("create");
-    let image = ctx
-        .create_rgba(&[1, 2, 3, 255], 1, 1, 4)
-        .expect("image");
+    let image = ctx.create_rgba(&[1, 2, 3, 255], 1, 1, 4).expect("image");
     drop(ctx);
     assert_eq!(image.size().unwrap(), (1, 1));
     drop(image);
@@ -64,8 +62,8 @@ fn invalid_config_rejected() {
 #[test]
 fn load_png_fixture_and_size() {
     let data = std::fs::read(golden("png/rgb_gradient.png")).expect("fixture");
-    let mut ctx = Context::new(Config::new().protocol_override(Protocol::Halfblock))
-        .expect("create");
+    let mut ctx =
+        Context::new(Config::new().protocol_override(Protocol::Halfblock)).expect("create");
     let image = ctx.load_png(&data).expect("load_png");
     let (w, h) = image.size().expect("size");
     assert!(w > 0 && h > 0);
@@ -175,6 +173,7 @@ fn draw_sixel_emits_dcs() {
     );
 }
 
+#[cfg(not(windows))]
 #[test]
 fn draw_iterm2_emits_osc_1337() {
     let (config, buf) = capture_config(Protocol::Iterm2);
@@ -192,6 +191,7 @@ fn draw_iterm2_emits_osc_1337() {
     );
 }
 
+#[cfg(not(windows))]
 #[test]
 fn draw_kitty_emits_apc() {
     let (config, buf) = capture_config(Protocol::KittyGraphics);
@@ -203,10 +203,7 @@ fn draw_kitty_emits_apc() {
     ctx.flush().expect("flush");
     let out = buf.lock().expect("lock");
     let text = String::from_utf8_lossy(&out);
-    assert!(
-        text.contains("\x1b_G"),
-        "expected Kitty APC, got {text:?}"
-    );
+    assert!(text.contains("\x1b_G"), "expected Kitty APC, got {text:?}");
 }
 
 #[test]
@@ -234,7 +231,10 @@ fn write_callback_panic_does_not_abort() {
     // The important part is we did not abort / unwind across FFI.
     if let Err(e) = result {
         assert!(
-            matches!(e.status(), Status::Io | Status::Protocol | Status::Unsupported),
+            matches!(
+                e.status(),
+                Status::Io | Status::Protocol | Status::Unsupported
+            ),
             "unexpected status: {e:?}"
         );
     }
@@ -270,11 +270,22 @@ fn surface_presents_and_reports_stats() {
         placement: Placement::builder().cols(2).rows(1).build(),
     };
     let mut surface = ctx.new_surface(options).expect("surface");
-    surface.present_rgba(&[255, 0, 0, 255], 1, 1, 4).expect("present");
+    surface
+        .present_rgba(&[255, 0, 0, 255], 1, 1, 4)
+        .expect("present");
     let stats = surface.stats().expect("stats");
     assert_eq!(stats.frames, 1);
     assert!(stats.bytes_written > 0);
     surface.clear().expect("clear");
     drop(surface);
     assert!(!buf.lock().unwrap().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn unsupported_graphics_protocols_are_reported() {
+    for protocol in [Protocol::Iterm2, Protocol::KittyGraphics] {
+        let (config, _) = capture_config(protocol);
+        assert!(Context::new(config).is_err());
+    }
 }

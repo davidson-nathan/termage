@@ -53,15 +53,6 @@
 
 #include <stddef.h>
 #include <stdint.h>
-
-#if defined(TERMAGE_VERSION_FROM_GENERATED) && defined(__has_include)
-#if __has_include("termage_version_generated.h")
-#include "termage_version_generated.h"
-#define TERMAGE_VERSION_RESOLVED 1
-#endif
-#endif
-
-#ifndef TERMAGE_VERSION_RESOLVED
 #ifndef TERMAGE_VERSION_MAJOR
 #define TERMAGE_VERSION_MAJOR 0
 #endif
@@ -74,8 +65,15 @@
 #ifndef TERMAGE_VERSION_STRING
 #define TERMAGE_VERSION_STRING "0.0.0-dev"
 #endif
-#endif
 
+/* Define TERMAGE_USE_DLL for DLL consumers. Static consumers leave it unset. */
+#if defined(_WIN32) && defined(TERMAGE_BUILD_DLL)
+#define TERMAGE_API __declspec(dllexport)
+#elif defined(_WIN32) && defined(TERMAGE_USE_DLL)
+#define TERMAGE_API __declspec(dllimport)
+#else
+#define TERMAGE_API
+#endif
 
 #ifdef __cplusplus
 extern "C"
@@ -347,66 +345,66 @@ extern "C"
      0}
 
     /* Version and status introspection. Returned strings are static. */
-#ifdef TERMAGE_EXPORT_PUBLIC
+#if defined(TERMAGE_EXPORT_PUBLIC) && (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 #pragma GCC visibility push(default)
 #endif
-    const char *termage_version(void);
-    const char *termage_status_string(termage_status status);
+    TERMAGE_API const char * termage_version(void);
+    TERMAGE_API const char * termage_status_string(termage_status status);
 
     /* Context lifecycle. config may be NULL for defaults. On failure *context is
      * left NULL. termage_context_destroy is safe on NULL and on a context whose
      * create failed. */
-    termage_status termage_context_create(termage_context **context, const termage_config *config);
-    void termage_context_destroy(termage_context *context);
-    termage_status termage_context_get_protocol(const termage_context *context,
+    TERMAGE_API termage_status termage_context_create(termage_context **context, const termage_config *config);
+    TERMAGE_API void termage_context_destroy(termage_context *context);
+    TERMAGE_API termage_status termage_context_get_protocol(const termage_context *context,
                                                 termage_protocol *protocol);
-    termage_status termage_context_get_cell_metrics(const termage_context *context,
+    TERMAGE_API termage_status termage_context_get_cell_metrics(const termage_context *context,
                                                     termage_cell_metrics *metrics);
     /* Reports layering support for the resolved backend as a termage_layer_cap
      * bitmask. Returns 0 before the protocol is resolved. */
-    termage_status termage_context_get_layer_caps(const termage_context *context, uint32_t *caps);
+    TERMAGE_API termage_status termage_context_get_layer_caps(const termage_context *context, uint32_t *caps);
 
     /* Detection. termage_detect probes the given tty fd directly (saves/restores
      * terminal state). Alternatively a host event loop that owns the tty can use
      * probe_begin / probe_feed / probe_end: begin emits the queries, feed
      * forwards terminal responses, end resolves and caches. */
-    termage_status termage_detect(termage_context *context, int tty_fd);
-    termage_status termage_probe_begin(termage_context *context);
-    termage_status termage_probe_feed(termage_context *context, const void *data, size_t size);
-    termage_status termage_probe_end(termage_context *context, termage_protocol *protocol);
+    TERMAGE_API termage_status termage_detect(termage_context *context, int tty_fd);
+    TERMAGE_API termage_status termage_probe_begin(termage_context *context);
+    TERMAGE_API termage_status termage_probe_feed(termage_context *context, const void *data, size_t size);
+    TERMAGE_API termage_status termage_probe_end(termage_context *context, termage_protocol *protocol);
     /* Read bytes received during probing that were not recognized as capability
      * replies. This is the lossless hand-off for hosts that feed a mixed tty
      * stream (responses plus keystrokes) to termage_probe_feed. Bytes are copied
      * in FIFO order and consumed; *size is the number copied. A zero-capacity
      * call is a non-consuming no-op. Call after probe_end as well: bytes from a
      * partial escape/string at the end of the stream are returned here. */
-    termage_status termage_probe_read_passthrough(termage_context *context, void *data,
+    TERMAGE_API termage_status termage_probe_read_passthrough(termage_context *context, void *data,
                                                   size_t capacity, size_t *size);
 
     /* Image loading. *image is caller-owned; destroy with termage_image_destroy.
      * The sniffing loaders (termage_image_load / termage_image_load_file) detect
      * the format from magic bytes. Explicit loaders return
      * TERMAGE_STATUS_DECODE on a format mismatch. */
-    termage_status termage_image_load(termage_context *context, const void *data, size_t size,
+    TERMAGE_API termage_status termage_image_load(termage_context *context, const void *data, size_t size,
                                       termage_image **image);
-    termage_status termage_image_load_file(termage_context *context, const char *path,
+    TERMAGE_API termage_status termage_image_load_file(termage_context *context, const char *path,
                                            termage_image **image);
-    termage_status termage_image_load_png(termage_context *context, const void *data, size_t size,
+    TERMAGE_API termage_status termage_image_load_png(termage_context *context, const void *data, size_t size,
                                           termage_image **image);
-    termage_status termage_image_load_png_file(termage_context *context, const char *path,
+    TERMAGE_API termage_status termage_image_load_png_file(termage_context *context, const char *path,
                                                termage_image **image);
-    termage_status termage_image_load_jpeg(termage_context *context, const void *data, size_t size,
+    TERMAGE_API termage_status termage_image_load_jpeg(termage_context *context, const void *data, size_t size,
                                            termage_image **image);
-    termage_status termage_image_load_webp(termage_context *context, const void *data, size_t size,
+    TERMAGE_API termage_status termage_image_load_webp(termage_context *context, const void *data, size_t size,
                                            termage_image **image);
-    termage_status termage_image_load_gif(termage_context *context, const void *data, size_t size,
+    TERMAGE_API termage_status termage_image_load_gif(termage_context *context, const void *data, size_t size,
                                           termage_image **image);
-    termage_status termage_image_create_rgba(termage_context *context, const uint8_t *rgba,
+    TERMAGE_API termage_status termage_image_create_rgba(termage_context *context, const uint8_t *rgba,
                                              uint32_t width, uint32_t height, uint32_t stride,
                                              termage_image **image);
-    termage_status termage_image_get_size(const termage_image *image, uint32_t *width,
+    TERMAGE_API termage_status termage_image_get_size(const termage_image *image, uint32_t *width,
                                           uint32_t *height);
-    void termage_image_destroy(termage_image *image);
+    TERMAGE_API void termage_image_destroy(termage_image *image);
 
     /* Embedded output uses zero-based cell coordinates. Each flush starts at
      * this origin. Pass NULL to resume cursor-relative output. Change only
@@ -419,7 +417,7 @@ extern "C"
         int synchronized_output; /* caller has verified DEC mode 2026 */
     } termage_origin;
 
-    termage_status termage_set_origin(termage_context *context, const termage_origin *origin);
+    TERMAGE_API termage_status termage_set_origin(termage_context *context, const termage_origin *origin);
 
     /* Surface coordinates are zero-based. The parent and its output callback
      * must outlive all surfaces. Serialize calls sharing a parent. Each surface
@@ -433,41 +431,41 @@ extern "C"
         uint64_t packets;
     } termage_surface_stats;
 
-    termage_status termage_surface_create(termage_context *parent, const termage_origin *origin,
+    TERMAGE_API termage_status termage_surface_create(termage_context *parent, const termage_origin *origin,
                                           const termage_placement *placement,
                                           termage_surface **out);
     /* Synchronous presentation borrows pixels only during the call. The host
      * chooses presentation times. Frame PTS and duration are ignored. */
-    termage_status termage_surface_present(termage_surface *surface,
+    TERMAGE_API termage_status termage_surface_present(termage_surface *surface,
                                            const termage_frame_view *view);
-    termage_status termage_surface_draw(termage_surface *surface, const termage_image *image);
-    termage_status termage_surface_configure(termage_surface *surface, const termage_origin *origin,
+    TERMAGE_API termage_status termage_surface_draw(termage_surface *surface, const termage_image *image);
+    TERMAGE_API termage_status termage_surface_configure(termage_surface *surface, const termage_origin *origin,
                                              const termage_placement *placement);
     /* Replace the zero-based absolute screen rectangles that sit in front of
      * this surface. count == 0 clears all occlusions and rects may be NULL.
      * Cell backends skip these cells on the next submission. Non-empty sets
      * return UNSUPPORTED on backends without occlusion support; Kitty accepts
      * them as a no-op when the surface sits behind colored backgrounds. */
-    termage_status termage_surface_set_occlusions(termage_surface *surface,
+    TERMAGE_API termage_status termage_surface_set_occlusions(termage_surface *surface,
                                                   const termage_rect *rects, size_t count);
     /* Change only the stacking layer; geometry and renderer state are kept. */
-    termage_status termage_surface_set_layer(termage_surface *surface, termage_layer layer);
-    termage_status termage_surface_clear(termage_surface *surface);
-    termage_status termage_surface_get_stats(const termage_surface *surface,
+    TERMAGE_API termage_status termage_surface_set_layer(termage_surface *surface, termage_layer layer);
+    TERMAGE_API termage_status termage_surface_clear(termage_surface *surface);
+    TERMAGE_API termage_status termage_surface_get_stats(const termage_surface *surface,
                                              termage_surface_stats *out);
     /* Clears the owned output and releases resources even on output failure. */
-    termage_status termage_surface_destroy(termage_surface *surface);
+    TERMAGE_API termage_status termage_surface_destroy(termage_surface *surface);
 
     /* Drawing. placement may be NULL for defaults (natural size, aspect
      * preserved, centered). The terminal must be detected; otherwise
      * TERMAGE_STATUS_UNSUPPORTED. termage_flush pushes buffered output to the
      * configured sink. */
-    termage_status termage_draw(termage_context *context, const termage_image *image,
+    TERMAGE_API termage_status termage_draw(termage_context *context, const termage_image *image,
                                 const termage_placement *placement);
-    termage_status termage_clear_screen(termage_context *context);
-    termage_status termage_clear_region(termage_context *context, uint32_t col, uint32_t row,
+    TERMAGE_API termage_status termage_clear_screen(termage_context *context);
+    TERMAGE_API termage_status termage_clear_region(termage_context *context, uint32_t col, uint32_t row,
                                         uint32_t cols, uint32_t rows);
-    termage_status termage_flush(termage_context *context);
+    TERMAGE_API termage_status termage_flush(termage_context *context);
 
     /* Animation (additive ABI).
      *
@@ -500,48 +498,48 @@ extern "C"
      * A live drained queue has the same producer-wait contract; playback remains
      * active until end_stream or an error.
      */
-    termage_status termage_animation_create(termage_context *context,
+    TERMAGE_API termage_status termage_animation_create(termage_context *context,
                                             termage_animation **animation);
-    void termage_animation_destroy(termage_animation *animation);
+    TERMAGE_API void termage_animation_destroy(termage_animation *animation);
 
-    termage_status termage_animation_feed_frame(termage_animation *animation, const uint8_t *rgba,
+    TERMAGE_API termage_status termage_animation_feed_frame(termage_animation *animation, const uint8_t *rgba,
                                                 uint32_t width, uint32_t height, uint32_t stride,
                                                 uint32_t delay_ms);
-    termage_status termage_animation_push_frame_copy(termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_push_frame_copy(termage_animation *animation,
                                                      const termage_frame_view *view,
                                                      uint64_t pts_ns, uint64_t duration_ns);
-    termage_status termage_animation_push_frame_ref(termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_push_frame_ref(termage_animation *animation,
                                                     termage_frame_ref *owned_ref);
-    termage_status termage_animation_set_source(termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_set_source(termage_animation *animation,
                                                 const termage_frame_source_ops *ops,
                                                 void *userdata);
-    termage_status termage_animation_end_stream(termage_animation *animation);
-    termage_status termage_animation_set_options(termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_end_stream(termage_animation *animation);
+    TERMAGE_API termage_status termage_animation_set_options(termage_animation *animation,
                                                  const termage_animation_options *options);
-    termage_status termage_animation_set_loop(termage_animation *animation, uint32_t loop_count);
+    TERMAGE_API termage_status termage_animation_set_loop(termage_animation *animation, uint32_t loop_count);
 
-    termage_status termage_animation_load_gif(termage_context *context, const void *data,
+    TERMAGE_API termage_status termage_animation_load_gif(termage_context *context, const void *data,
                                               size_t size, termage_animation **animation);
-    termage_status termage_animation_load_webp(termage_context *context, const void *data,
+    TERMAGE_API termage_status termage_animation_load_webp(termage_context *context, const void *data,
                                                size_t size, termage_animation **animation);
 
-    termage_status termage_animation_get_frame_count(const termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_get_frame_count(const termage_animation *animation,
                                                      uint32_t *count);
-    termage_status termage_animation_get_size(const termage_animation *animation, uint32_t *width,
+    TERMAGE_API termage_status termage_animation_get_size(const termage_animation *animation, uint32_t *width,
                                               uint32_t *height);
-    termage_status termage_animation_get_frame_delay(const termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_get_frame_delay(const termage_animation *animation,
                                                      uint32_t index, uint32_t *delay_ms);
-    termage_status termage_animation_get_frame_pixels(const termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_get_frame_pixels(const termage_animation *animation,
                                                       uint32_t index, const uint8_t **rgba,
                                                       uint32_t *stride);
 
-    termage_status termage_animation_play(termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_play(termage_animation *animation,
                                           const termage_placement *placement, uint64_t now_ms,
                                           uint64_t *next_due_ms);
-    termage_status termage_animation_tick(termage_animation *animation, uint64_t now_ms,
+    TERMAGE_API termage_status termage_animation_tick(termage_animation *animation, uint64_t now_ms,
                                           uint64_t *next_due_ms);
-    termage_status termage_animation_stop(termage_animation *animation);
-#ifdef TERMAGE_EXPORT_PUBLIC
+    TERMAGE_API termage_status termage_animation_stop(termage_animation *animation);
+#if defined(TERMAGE_EXPORT_PUBLIC) && (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 #pragma GCC visibility pop
 #endif
 
@@ -1671,6 +1669,43 @@ termage_status File_Read(const char *path, uint8_t **outData,
 
 #endif /* TERMAGE_CODEC_H */
 
+/* ---- src/platform/platform.h ---- */
+#ifndef TERMAGE_PLATFORM_H
+#define TERMAGE_PLATFORM_H
+
+#define TERMAGE_OS_WINDOWS 0
+#define TERMAGE_OS_LINUX 0
+#define TERMAGE_OS_MACOS 0
+#define TERMAGE_OS_UNIX_GENERIC 0
+#define TERMAGE_TARGET_EMSCRIPTEN 0
+#if defined(__EMSCRIPTEN__)
+#undef TERMAGE_TARGET_EMSCRIPTEN
+#define TERMAGE_TARGET_EMSCRIPTEN 1
+#elif defined(_WIN32)
+#undef TERMAGE_OS_WINDOWS
+#define TERMAGE_OS_WINDOWS 1
+#elif defined(__APPLE__)
+#include <TargetConditionals.h>
+#if !TARGET_OS_OSX || TARGET_OS_MACCATALYST
+#error "Termage supports macOS, not other Apple targets"
+#endif
+#undef TERMAGE_OS_MACOS
+#define TERMAGE_OS_MACOS 1
+#elif defined(__linux__) && !defined(__ANDROID__)
+#undef TERMAGE_OS_LINUX
+#define TERMAGE_OS_LINUX 1
+#else
+#error "Unsupported Termage operating system"
+#endif
+
+#define TERMAGE_OS_POSIX (TERMAGE_OS_LINUX || TERMAGE_OS_MACOS)
+/* Emscripten provides the POSIX compatibility APIs used by the browser build. */
+#define TERMAGE_HAS_POSIX_COMPAT (TERMAGE_OS_POSIX || TERMAGE_TARGET_EMSCRIPTEN)
+#if TERMAGE_OS_WINDOWS + TERMAGE_OS_LINUX + TERMAGE_OS_MACOS + TERMAGE_OS_UNIX_GENERIC + TERMAGE_TARGET_EMSCRIPTEN != 1
+#error "Exactly one Termage target must be selected"
+#endif
+#endif
+
 /* ---- src/detect/resp_parser.h ---- */
 #ifndef TERMAGE_RESP_PARSER_H
 #define TERMAGE_RESP_PARSER_H
@@ -1736,6 +1771,7 @@ typedef struct RespParser
     size_t eventHead;
     size_t eventCount;
     bool da1Seen;
+    bool ignoreGraphicsStrings;
     char da1Text[RESP_PARSER_SEQUENCE_CAPACITY + 1u];
     size_t da1TextLength;
 } RespParser;
@@ -1820,6 +1856,7 @@ typedef struct PlatformWindow
 
 /* All descriptors are borrowed. Grid and pixel validity are independent. */
 bool Platform_IsTty(int fd);
+bool Platform_ConsoleReady(int fd);
 bool Platform_Window(int fd, PlatformWindow *window);
 bool Platform_QueryCursor(struct Context *context, uint32_t *row, uint32_t *col);
 #endif
@@ -2068,6 +2105,7 @@ extern "C"
         int kittyGraphicsCandidate;
         int iterm2Candidate;
         int sixelCandidate;
+        int windowsTerminalHint;
         int halfblockCandidate;
         int colorDepth;
         int tmux;
@@ -2109,47 +2147,6 @@ extern "C"
 
 #endif /* TERMAGE_DETECT_H */
 
-/* ---- src/platform/platform.h ---- */
-#ifndef TERMAGE_PLATFORM_H
-#define TERMAGE_PLATFORM_H
-
-#define TERMAGE_OS_WINDOWS 0
-#define TERMAGE_OS_LINUX 0
-#define TERMAGE_OS_MACOS 0
-#define TERMAGE_OS_UNIX_GENERIC 0
-#define TERMAGE_TARGET_EMSCRIPTEN 0
-#if defined(__EMSCRIPTEN__)
-#undef TERMAGE_TARGET_EMSCRIPTEN
-#define TERMAGE_TARGET_EMSCRIPTEN 1
-#elif defined(_WIN32)
-#undef TERMAGE_OS_WINDOWS
-#define TERMAGE_OS_WINDOWS 1
-#elif defined(__APPLE__)
-#include <TargetConditionals.h>
-#if !TARGET_OS_OSX || TARGET_OS_MACCATALYST
-#error "Termage supports macOS, not other Apple targets"
-#endif
-#undef TERMAGE_OS_MACOS
-#define TERMAGE_OS_MACOS 1
-#elif defined(__linux__) && !defined(__ANDROID__)
-#undef TERMAGE_OS_LINUX
-#define TERMAGE_OS_LINUX 1
-#else
-#error "Unsupported Termage operating system"
-#endif
-
-#if TERMAGE_OS_WINDOWS
-#error "Native Windows support is not enabled"
-#endif
-
-#define TERMAGE_OS_POSIX (TERMAGE_OS_LINUX || TERMAGE_OS_MACOS)
-/* Emscripten provides the POSIX compatibility APIs used by the browser build. */
-#define TERMAGE_HAS_POSIX_COMPAT (TERMAGE_OS_POSIX || TERMAGE_TARGET_EMSCRIPTEN)
-#if TERMAGE_OS_WINDOWS + TERMAGE_OS_LINUX + TERMAGE_OS_MACOS + TERMAGE_OS_UNIX_GENERIC + TERMAGE_TARGET_EMSCRIPTEN != 1
-#error "Exactly one Termage target must be selected"
-#endif
-#endif
-
 /* ---- src/detect/termios_util.h ---- */
 #ifndef TERMAGE_TERMIOS_UTIL_H
 #define TERMAGE_TERMIOS_UTIL_H
@@ -2179,6 +2176,40 @@ void Termios_Restore(int fd, const TermiosSaved *saved);
 #endif /* TERMAGE_HAS_POSIX_COMPAT */
 #endif /* TERMAGE_TERMIOS_UTIL_H */
 
+/* ---- src/platform/win_internal.h ---- */
+#ifndef TERMAGE_WIN_INTERNAL_H
+#define TERMAGE_WIN_INTERNAL_H
+#if TERMAGE_OS_WINDOWS
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <io.h>
+#ifdef _MSC_VER
+static inline void __cdecl Platform_IgnoreInvalidParameter(const wchar_t *a, const wchar_t *b,
+    const wchar_t *c, unsigned int d, uintptr_t e)
+{
+    (void)a; (void)b; (void)c; (void)d; (void)e;
+}
+#endif
+/* Borrow a CRT descriptor without allowing an invalid descriptor to abort the host. */
+static inline HANDLE Platform_WinHandle(int fd)
+{
+    intptr_t handle;
+    if (fd < 0) return INVALID_HANDLE_VALUE;
+#ifdef _MSC_VER
+    _invalid_parameter_handler previous =
+        _set_thread_local_invalid_parameter_handler(Platform_IgnoreInvalidParameter);
+#endif
+    handle = _get_osfhandle(fd);
+#ifdef _MSC_VER
+    _set_thread_local_invalid_parameter_handler(previous);
+#endif
+    return handle == -1 || handle == -2 ? INVALID_HANDLE_VALUE : (HANDLE)handle;
+}
+#endif
+#endif
+
 /* ==== vendored codecs (miniz, stb_image, libwebp) ==== */
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic push
@@ -2187,6 +2218,7 @@ void Termios_Restore(int fd, const TermiosSaved *saved);
 #pragma GCC diagnostic ignored "-Wextra"
 #pragma GCC diagnostic ignored "-Wpedantic"
 #pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wtype-limits"
 #pragma GCC diagnostic ignored "-Wsign-conversion"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wunused-function"
@@ -46497,9 +46529,17 @@ const BackendVTable *Backend_Get(termage_protocol protocol)
     case TERMAGE_PROTOCOL_SIXEL:
         return Sixel_GetVTable();
     case TERMAGE_PROTOCOL_ITERM2:
+#if TERMAGE_OS_WINDOWS
+        return NULL;
+#else
         return Iterm2_GetVTable();
+#endif
     case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
+#if TERMAGE_OS_WINDOWS
+        return NULL;
+#else
         return KittyGraphics_GetVTable();
+#endif
     case TERMAGE_PROTOCOL_DOT_CELL:
         return DotCell_GetVTable();
     default:
@@ -47448,6 +47488,11 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         uint32_t cursorCol = 0u;
         uint32_t gridRows = 0u;
         bool haveCursor = false;
+#if TERMAGE_OS_WINDOWS
+        bool needsCursor = !context->embedded && context->sixelIsScroller &&
+            (!context->rendererSubmitting || !context->sixelCompensationApplied) &&
+            !context->writeFn && Platform_IsTty(context->writeFd);
+#endif
 
         if (context->rendererSubmitting)
         {
@@ -47469,6 +47514,13 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
             haveCursor = gridRows > 0u && Platform_QueryCursor(context, &cursorRow, &cursorCol);
         }
 
+#if TERMAGE_OS_WINDOWS
+        if (needsCursor && (!haveCursor || !gridRows))
+        {
+            status = TERMAGE_STATUS_UNSUPPORTED;
+            goto fail;
+        }
+#endif
         if (haveCursor && gridRows > 0u)
         {
             /* CNL scrolls only the excess lines, then CUU returns the cursor
@@ -55251,6 +55303,10 @@ static void Context_ResolveKittyPolicy(Context *context)
 
 static bool Context_ResolveSixelScroller(void)
 {
+#if TERMAGE_OS_WINDOWS
+    /* Windows console SIXEL placement must account for viewport scrolling. */
+    return true;
+#else
     const char *term = Platform_Getenv("TERM");
     const char *tmux = Platform_Getenv("TMUX");
     const char *sty = Platform_Getenv("STY");
@@ -55261,6 +55317,7 @@ static bool Context_ResolveSixelScroller(void)
     }
 
     return term != NULL && (strncmp(term, "screen", 6U) == 0 || strncmp(term, "tmux", 4U) == 0);
+#endif
 }
 
 static void Context_KittyGraphics_UnlinkImageEntry(KittyGraphicsLiveId *entry)
@@ -62121,6 +62178,19 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
         out->tmux = 0;
     }
 
+#if TERMAGE_OS_WINDOWS
+    /* Hints are eligible only when the caller also has a local console sink. */
+    out->windowsTerminalHint = Detect_EnvValue(envp, "WT_SESSION", &cellValue) && cellValue[0] != '\0';
+    const char *remoteNames[] = {"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "TMUX", "STY"};
+    for (size_t i = 0; i < sizeof remoteNames / sizeof remoteNames[0]; ++i)
+        if (Detect_EnvValue(envp, remoteNames[i], &cellValue) && cellValue[0] != '\0')
+            out->windowsTerminalHint = 0;
+    if (Detect_EnvValue(envp, "TERM", &cellValue) &&
+        (Detect_StartsWith(cellValue, "screen") || Detect_StartsWith(cellValue, "tmux")))
+        out->windowsTerminalHint = 0;
+    out->kittyGraphicsCandidate = out->iterm2Candidate = out->sixelCandidate = 0;
+    out->halfblockCandidate = out->screen = out->tmux = 0;
+#endif
     return TERMAGE_STATUS_OK;
 }
 
@@ -62142,10 +62212,14 @@ static termage_protocol Detect_SelectProtocol(const Context *ctx, const EnvResul
         return TERMAGE_PROTOCOL_HALFBLOCK;
     }
 
+#if !TERMAGE_OS_WINDOWS
     if (kittyGraphicsProbed != 0)
     {
         return TERMAGE_PROTOCOL_KITTY_GRAPHICS;
     }
+#else
+    (void)kittyGraphicsProbed;
+#endif
 
     if (sixelProbed != 0)
     {
@@ -62472,6 +62546,13 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         return status;
     }
 
+#if TERMAGE_OS_WINDOWS
+    if (!ctx->writeFn && Platform_IsTty(ctx->writeFd))
+    {
+        if (!Platform_ConsoleReady(ctx->writeFd)) return TERMAGE_STATUS_UNSUPPORTED;
+        env.sixelCandidate = env.windowsTerminalHint;
+    }
+#endif
     ctx->tmuxWrap = env.tmux != 0;
     Probe_Discard(ctx);
     probeMode = Detect_ProbeMode(ctx, &env);
@@ -62509,11 +62590,23 @@ termage_status termage_detect(termage_context *context, int tty_fd)
 
     /* Some ttys provide pixel and character dimensions through winsize even
      * when they do not answer CSI 16 t. Prefer a protocol reply when present. */
+#if TERMAGE_OS_WINDOWS
+    tty_fd = ctx->writeFn ? -1 : ctx->writeFd;
+#endif
     if (tty_fd >= 0)
     {
         PlatformWindow window;
 
         memset(&window, 0, sizeof window);
+#if TERMAGE_OS_WINDOWS
+        if (Platform_Window(tty_fd, &window) && window.cols && window.rows &&
+            !(ctx->probeResolvedMask & PROBE_RESOLVED_GRID))
+        {
+            ctx->windowGridCols = ctx->metrics.grid_cols = window.cols;
+            ctx->windowGridRows = ctx->metrics.grid_rows = window.rows;
+            ctx->probeResolvedMask |= PROBE_RESOLVED_GRID;
+        }
+#else
         if (Platform_Window(tty_fd, &window) && window.cols > 0 && window.rows > 0
             && window.pixelWidth >= window.cols && window.pixelHeight >= window.rows)
         {
@@ -62537,6 +62630,7 @@ termage_status termage_detect(termage_context *context, int tty_fd)
                 ctx->probeResolvedMask |= PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW;
             }
         }
+#endif
     }
 
     {
@@ -62546,9 +62640,9 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         (void)Detect_Resolve(ctx, &env, kittyGraphicsProbed, sixelProbed);
     }
 
-    ctx->protocolResolved = true;
     ctx->backend = Backend_Get(ctx->protocol);
-    return TERMAGE_STATUS_OK;
+    ctx->protocolResolved = ctx->backend != NULL;
+    return ctx->backend ? TERMAGE_STATUS_OK : TERMAGE_STATUS_UNSUPPORTED;
 }
 
 termage_status termage_probe_begin(termage_context *context)
@@ -62570,6 +62664,15 @@ termage_status termage_probe_begin(termage_context *context)
     }
 
     ctx->tmuxWrap = env.tmux != 0;
+#if TERMAGE_OS_WINDOWS
+    {
+        int savedMask = ctx->probeQueryMask;
+        ctx->probeQueryMask = PROBE_QUERY_DA1 | PROBE_QUERY_CELL | PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
+        status = Probe_Begin(ctx);
+        ctx->probeQueryMask = savedMask;
+        return status;
+    }
+#endif
     if (ctx->protocolOverride == TERMAGE_PROTOCOL_SIXEL)
     {
         int savedMask = ctx->probeQueryMask;
@@ -62627,8 +62730,9 @@ termage_status termage_probe_end(termage_context *context, termage_protocol *pro
     sixelProbed = (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
     resolved = Detect_Resolve(ctx, &env, kittyGraphicsProbed, sixelProbed);
     ctx->protocol = resolved;
-    ctx->protocolResolved = true;
     ctx->backend = Backend_Get(resolved);
+    ctx->protocolResolved = ctx->backend != NULL;
+    if (!ctx->backend) return TERMAGE_STATUS_UNSUPPORTED;
 
     if (protocol != NULL)
     {
@@ -62704,6 +62808,10 @@ static void Probe_AbandonKittyAnimationWait(Context *ctx)
 
 static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
 {
+#if TERMAGE_OS_WINDOWS
+    if (event->kind == RespEvent_KittyGraphics || event->kind == RespEvent_KittyGraphicsError)
+        return; /* Windows never issues Kitty queries. */
+#endif
     if (event->kind == RespEvent_KittyGraphics)
     {
         /* Same Gi=31; prefix for still-image and animation replies: the probe
@@ -62938,6 +63046,9 @@ termage_status Probe_Begin(Context *ctx)
         free(parser);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
+#if TERMAGE_OS_WINDOWS
+    parser->ignoreGraphicsStrings = true;
+#endif
 
     ctx->probeParser = parser;
 
@@ -63455,6 +63566,24 @@ bool Probe_RunRaw(Context *ctx, int fd)
 #endif
 
 #endif
+#if TERMAGE_OS_WINDOWS
+/* ---- src/detect/probe_windows.c ---- */
+#if TERMAGE_OS_WINDOWS
+
+/* Console input belongs to the host. Only explicitly host-fed probes are supported. */
+termage_status Probe_Run(Context *ctx, int fd)
+{
+    (void)ctx; (void)fd;
+    return TERMAGE_STATUS_UNSUPPORTED;
+}
+bool Probe_RunRaw(Context *ctx, int fd)
+{
+    (void)ctx; (void)fd;
+    return false;
+}
+#endif
+
+#endif
 /* ---- src/detect/resp_parser.c ---- */
 
 
@@ -63924,7 +64053,7 @@ static void RespParser_CompleteStringSequence(RespParser *parser)
 {
     RespEvent event;
 
-    if (RespParser_CompleteString(parser, &event))
+    if (!parser->ignoreGraphicsStrings && RespParser_CompleteString(parser, &event))
     {
         RespParser_QueueEvent(parser, &event);
     }
@@ -64463,6 +64592,15 @@ const char *Platform_Getenv(const char *name)
 #endif
 
 #endif
+#if TERMAGE_OS_WINDOWS
+/* ---- src/platform/env_windows.c ---- */
+#if TERMAGE_OS_WINDOWS
+
+char **Platform_Environment(void) { return _environ; }
+const char *Platform_Getenv(const char *name) { return getenv(name); }
+#endif
+
+#endif
 #if TERMAGE_HAS_POSIX_COMPAT
 /* ---- src/platform/file_posix.c ---- */
 #if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
@@ -64748,6 +64886,103 @@ bool Platform_ValidatePngPath(const char *path, const char *canonical,
 #endif
 
 #endif
+#if TERMAGE_OS_WINDOWS
+/* ---- src/platform/file_windows.c ---- */
+#if TERMAGE_OS_WINDOWS
+
+static wchar_t *File_WidePath(const char *path)
+{
+    int n;
+    wchar_t *wide;
+    if (!path || !(n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0))) return NULL;
+    wide = malloc((size_t)n * sizeof *wide);
+    if (!wide) return NULL;
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, n))
+    { free(wide); return NULL; }
+    return wide;
+}
+
+static HANDLE File_Open(const char *path)
+{
+    wchar_t *wide = File_WidePath(path);
+    HANDLE handle;
+    if (!wide) return INVALID_HANDLE_VALUE;
+    handle = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                         NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    free(wide);
+    return handle;
+}
+
+char *Platform_CanonicalPath(const char *path)
+{
+    HANDLE handle = File_Open(path);
+    wchar_t *wide;
+    char *utf8 = NULL;
+    DWORD n;
+    int bytes;
+    if (handle == INVALID_HANDLE_VALUE) return NULL;
+    n = GetFinalPathNameByHandleW(handle, NULL, 0, FILE_NAME_NORMALIZED);
+    wide = n ? malloc(((size_t)n + 1) * sizeof *wide) : NULL;
+    DWORD actual = wide ? GetFinalPathNameByHandleW(handle, wide, n + 1, FILE_NAME_NORMALIZED) : 0;
+    if (actual > 0 && actual <= n)
+    {
+        bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, NULL, 0, NULL, NULL);
+        if (bytes > 0 && (utf8 = malloc((size_t)bytes)) != NULL &&
+            !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, utf8, bytes, NULL, NULL))
+        { free(utf8); utf8 = NULL; }
+    }
+    free(wide);
+    CloseHandle(handle);
+    return utf8;
+}
+
+termage_status File_ReadWithMetadata(const char *path, uint8_t **data, size_t *size,
+                                     PlatformFileStamp *stamp)
+{
+    HANDLE handle;
+    LARGE_INTEGER length;
+    uint8_t *buffer = NULL;
+    size_t offset = 0, capacity;
+    termage_status status = TERMAGE_STATUS_IO;
+    if (!path || !data || !size) return TERMAGE_STATUS_INVALID_ARGUMENT;
+    handle = File_Open(path);
+    if (handle == INVALID_HANDLE_VALUE) return TERMAGE_STATUS_IO;
+    if (GetFileType(handle) != FILE_TYPE_DISK || !GetFileSizeEx(handle, &length) ||
+        length.QuadPart < 0 || (uint64_t)length.QuadPart > TERMAGE_MAX_FILE_BYTES) goto done;
+    capacity = (size_t)length.QuadPart;
+    if (capacity && !(buffer = malloc(capacity))) { status = TERMAGE_STATUS_OUT_OF_MEMORY; goto done; }
+    while (offset < capacity)
+    {
+        DWORD n, chunk = capacity - offset > 0x7fffffffu ? 0x7fffffffu : (DWORD)(capacity - offset);
+        if (!ReadFile(handle, buffer + offset, chunk, &n, NULL)) goto done;
+        if (!n) break;
+        offset += n;
+    }
+    /* Reject growth after the size check instead of silently truncating. */
+    {
+        uint8_t extra;
+        DWORD n;
+        if (!ReadFile(handle, &extra, 1, &n, NULL) || n) goto done;
+    }
+    if (stamp) memset(stamp, 0, sizeof *stamp); /* Windows has no local Kitty transport. */
+    *data = buffer; *size = offset;
+    buffer = NULL;
+    status = TERMAGE_STATUS_OK;
+done:
+    free(buffer);
+    CloseHandle(handle);
+    return status;
+}
+
+bool Platform_ValidatePngPath(const char *path, const char *canonical,
+                              const PlatformFileStamp *stamp, char *out, size_t capacity)
+{
+    (void)path; (void)canonical; (void)stamp; (void)out; (void)capacity;
+    return false;
+}
+#endif
+
+#endif
 #if TERMAGE_HAS_POSIX_COMPAT
 /* ---- src/platform/io_posix.c ---- */
 #if TERMAGE_HAS_POSIX_COMPAT
@@ -64774,6 +65009,95 @@ termage_status Platform_Write(int fd, const uint8_t *data, size_t size, size_t *
 #endif
 
 #endif
+#if TERMAGE_OS_WINDOWS
+/* ---- src/platform/io_windows.c ---- */
+#if TERMAGE_OS_WINDOWS
+
+/* Serialize mode changes made by this library. Restore only bits we enabled. */
+static SRWLOCK s_platformConsoleLock = SRWLOCK_INIT;
+
+bool Platform_ConsoleReady(int fd)
+{
+    HANDLE handle = Platform_WinHandle(fd);
+    DWORD mode, current;
+    DWORD bits = ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+    bool ready = false;
+    AcquireSRWLockExclusive(&s_platformConsoleLock);
+    if (handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode) &&
+        SetConsoleMode(handle, mode | bits))
+    {
+        ready = true;
+        if (GetConsoleMode(handle, &current)) (void)SetConsoleMode(handle, current & ~(bits & ~mode));
+    }
+    ReleaseSRWLockExclusive(&s_platformConsoleLock);
+    return ready;
+}
+
+termage_status Platform_Write(int fd, const uint8_t *data, size_t size, size_t *written)
+{
+    HANDLE handle = Platform_WinHandle(fd);
+    size_t offset = 0;
+    DWORD mode;
+    termage_status status = TERMAGE_STATUS_OK;
+    if (written == NULL) return TERMAGE_STATUS_INVALID_ARGUMENT;
+    *written = 0;
+    if (handle == INVALID_HANDLE_VALUE || (size && !data)) return TERMAGE_STATUS_IO;
+    if (GetConsoleMode(handle, &mode))
+    {
+        DWORD original, current;
+        DWORD required = ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+        AcquireSRWLockExclusive(&s_platformConsoleLock);
+        if (!GetConsoleMode(handle, &original) ||
+            !SetConsoleMode(handle, original | required))
+        {
+            ReleaseSRWLockExclusive(&s_platformConsoleLock);
+            return TERMAGE_STATUS_UNSUPPORTED;
+        }
+        while (offset < size)
+        {
+            wchar_t wide[4096];
+            size_t bytes = size - offset > 4096 ? 4096 : size - offset;
+            int count;
+            DWORD n;
+            /* Keep UTF-8 sequences intact at chunk boundaries. */
+            if (offset + bytes < size)
+                while (bytes && (data[offset + bytes] & 0xc0u) == 0x80u) --bytes;
+            if (!bytes) { status = TERMAGE_STATUS_IO; break; }
+            count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                        (const char *)data + offset, (int)bytes, wide, 4096);
+            if (!count || !WriteConsoleW(handle, wide, (DWORD)count, &n, NULL) || !n)
+            { status = TERMAGE_STATUS_IO; break; }
+            if (n == (DWORD)count) offset += bytes;
+            else
+            {
+                int consumed = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide,
+                                                  (int)n, NULL, 0, NULL, NULL);
+                if (consumed <= 0) { status = TERMAGE_STATUS_IO; break; }
+                offset += (size_t)consumed;
+            }
+        }
+        if (GetConsoleMode(handle, &current))
+            (void)SetConsoleMode(handle, current & ~(required & ~original));
+        ReleaseSRWLockExclusive(&s_platformConsoleLock);
+    }
+    else
+    {
+        /* WriteFile bypasses CRT text translation for pipes and files. */
+        while (offset < size)
+        {
+            DWORD n;
+            DWORD chunk = size - offset > 0x7fffffffu ? 0x7fffffffu : (DWORD)(size - offset);
+            if (!WriteFile(handle, data + offset, chunk, &n, NULL) || !n)
+            { status = TERMAGE_STATUS_IO; break; }
+            offset += n;
+        }
+    }
+    *written = offset;
+    return status;
+}
+#endif
+
+#endif
 #if TERMAGE_HAS_POSIX_COMPAT
 /* ---- src/platform/terminal_posix.c ---- */
 #if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
@@ -64784,6 +65108,12 @@ termage_status Platform_Write(int fd, const uint8_t *data, size_t size, size_t *
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+
+bool Platform_ConsoleReady(int fd)
+{
+    (void)fd;
+    return true;
+}
 
 bool Platform_IsTty(int fd)
 {
@@ -65149,6 +65479,44 @@ done:
 #endif
 
 #endif
+#if TERMAGE_OS_WINDOWS
+/* ---- src/platform/terminal_windows.c ---- */
+#if TERMAGE_OS_WINDOWS
+
+bool Platform_IsTty(int fd)
+{
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    HANDLE handle = Platform_WinHandle(fd);
+    return handle != INVALID_HANDLE_VALUE && GetConsoleScreenBufferInfo(handle, &info) != 0;
+}
+
+bool Platform_Window(int fd, PlatformWindow *window)
+{
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    HANDLE handle = Platform_WinHandle(fd);
+    if (!window || handle == INVALID_HANDLE_VALUE || !GetConsoleScreenBufferInfo(handle, &info)) return false;
+    window->cols = (uint32_t)(info.srWindow.Right - info.srWindow.Left + 1);
+    window->rows = (uint32_t)(info.srWindow.Bottom - info.srWindow.Top + 1);
+    window->pixelWidth = window->pixelHeight = 0;
+    return window->cols && window->rows;
+}
+
+bool Platform_QueryCursor(struct Context *context, uint32_t *row, uint32_t *col)
+{
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    HANDLE handle;
+    if (!context || context->writeFn || !row || !col) return false;
+    handle = Platform_WinHandle(context->writeFd);
+    if (handle == INVALID_HANDLE_VALUE || !GetConsoleScreenBufferInfo(handle, &info) ||
+        info.dwCursorPosition.X < info.srWindow.Left || info.dwCursorPosition.X > info.srWindow.Right ||
+        info.dwCursorPosition.Y < info.srWindow.Top || info.dwCursorPosition.Y > info.srWindow.Bottom) return false;
+    *row = (uint32_t)(info.dwCursorPosition.Y - info.srWindow.Top + 1);
+    *col = (uint32_t)(info.dwCursorPosition.X - info.srWindow.Left + 1);
+    return true;
+}
+#endif
+
+#endif
 #if TERMAGE_HAS_POSIX_COMPAT
 /* ---- src/platform/time_posix.c ---- */
 #if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
@@ -65179,6 +65547,39 @@ bool Platform_ThreadCpuNs(uint64_t *value)
     (void)value;
     return false;
 #endif
+}
+#endif
+
+#endif
+#if TERMAGE_OS_WINDOWS
+/* ---- src/platform/time_windows.c ---- */
+#if TERMAGE_OS_WINDOWS
+
+bool Platform_MonotonicNs(uint64_t *value)
+{
+    LARGE_INTEGER counter, frequency;
+    uint64_t seconds, remainder, fraction;
+    if (!value || !QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0 ||
+        !QueryPerformanceCounter(&counter) || counter.QuadPart < 0) return false;
+    seconds = (uint64_t)counter.QuadPart / (uint64_t)frequency.QuadPart;
+    remainder = (uint64_t)counter.QuadPart % (uint64_t)frequency.QuadPart;
+    /* Fraction is bounded below one second; avoid overflowing the multiplication. */
+    fraction = (uint64_t)((long double)remainder * 1000000000.0L / (long double)frequency.QuadPart);
+    if (seconds > (UINT64_MAX - fraction) / 1000000000ULL) return false;
+    *value = seconds * 1000000000ULL + fraction;
+    return true;
+}
+
+bool Platform_ThreadCpuNs(uint64_t *value)
+{
+    FILETIME create, exit, kernel, user;
+    ULARGE_INTEGER k, u;
+    if (!value || !GetThreadTimes(GetCurrentThread(), &create, &exit, &kernel, &user)) return false;
+    k.LowPart = kernel.dwLowDateTime; k.HighPart = kernel.dwHighDateTime;
+    u.LowPart = user.dwLowDateTime; u.HighPart = user.dwHighDateTime;
+    if (k.QuadPart > UINT64_MAX - u.QuadPart || k.QuadPart + u.QuadPart > UINT64_MAX / 100) return false;
+    *value = (k.QuadPart + u.QuadPart) * 100;
+    return true;
 }
 #endif
 

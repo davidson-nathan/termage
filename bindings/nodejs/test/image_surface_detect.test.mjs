@@ -69,7 +69,7 @@ test('probe methods, origin, draw, and surface operations are available', () => 
     path.join(root, 'tests/fuzz/corpora/resp/kitty_ok_st.bin'),
   );
   probe.probeFeed(kittyReply);
-  assert.equal(probe.probeEnd(), 4);
+  assert.equal(probe.probeEnd(), process.platform === 'win32' ? 5 : 4);
   const passthrough = Buffer.alloc(256);
   assert.equal(typeof probe.probeReadPassthrough(passthrough), 'number');
   probe.close();

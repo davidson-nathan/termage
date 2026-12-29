@@ -1,7 +1,7 @@
 // Copyright 2026 Davidson Nathan
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build unix
+//go:build unix || windows
 
 package termage_test
 
@@ -11,12 +11,19 @@ import (
 	"errors"
 	"math/rand"
 	"regexp"
+	"runtime"
 	"testing"
 
 	tg "github.com/davidson-nathan/termage/bindings/go"
 )
 
 var protocols = []tg.Protocol{tg.ProtocolKittyGraphics, tg.ProtocolSixel, tg.ProtocolITerm2, tg.ProtocolBlockfit, tg.ProtocolHalfblock, tg.ProtocolDotCell}
+
+func init() {
+	if runtime.GOOS == "windows" {
+		protocols = []tg.Protocol{tg.ProtocolSixel, tg.ProtocolBlockfit, tg.ProtocolHalfblock, tg.ProtocolDotCell}
+	}
+}
 
 func capture(t *testing.T, p tg.Protocol) (*tg.Context, *bytes.Buffer) {
 	t.Helper()
@@ -192,6 +199,13 @@ func TestSurfacePlaybackAndProtection(t *testing.T) {
 }
 
 func TestKittyIndependentSurfaces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		_, err := tg.NewContext(&tg.Config{ProtocolOverride: tg.ProtocolKittyGraphics, WriteFD: -1})
+		if !errors.Is(err, tg.ErrUnsupported) {
+			t.Fatal("expected unsupported", err)
+		}
+		return
+	}
 	ctx, b := capture(t, tg.ProtocolKittyGraphics)
 	pixels := make([]byte, 128*128*4)
 	_, _ = rand.New(rand.NewSource(1)).Read(pixels)
@@ -220,7 +234,11 @@ func TestKittyIndependentSurfaces(t *testing.T) {
 
 func TestSurfaceWriteFailure(t *testing.T) {
 	fail := true
-	ctx, err := tg.NewContext(&tg.Config{ProtocolOverride: tg.ProtocolITerm2, WriteFunc: func([]byte) error {
+	protocol := tg.ProtocolITerm2
+	if runtime.GOOS == "windows" {
+		protocol = tg.ProtocolHalfblock
+	}
+	ctx, err := tg.NewContext(&tg.Config{ProtocolOverride: protocol, WriteFunc: func([]byte) error {
 		if fail {
 			return tg.ErrIO
 		}

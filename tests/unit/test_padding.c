@@ -43,7 +43,10 @@ static int CaptureContains(const Capture *capture, const char *sequence)
 int main(void)
 {
     static const termage_protocol protocols[] = {
-        TERMAGE_PROTOCOL_KITTY_GRAPHICS, TERMAGE_PROTOCOL_ITERM2,    TERMAGE_PROTOCOL_SIXEL,
+#ifndef _WIN32
+        TERMAGE_PROTOCOL_KITTY_GRAPHICS, TERMAGE_PROTOCOL_ITERM2,
+#endif
+        TERMAGE_PROTOCOL_SIXEL,
         TERMAGE_PROTOCOL_BLOCKFIT,       TERMAGE_PROTOCOL_HALFBLOCK, TERMAGE_PROTOCOL_DOT_CELL};
     static const uint8_t pixel[4] = {255U, 0U, 0U, 255U};
 

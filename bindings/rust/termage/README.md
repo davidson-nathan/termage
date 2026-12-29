@@ -1,12 +1,12 @@
 # Termage for Rust
 
-Render images and animations in a Unix terminal. The safe `termage` crate
+Render images and animations in a terminal. The safe `termage` crate
 releases native resources through `Drop` and returns errors through `Result`.
-Windows is not supported.
+Native Windows x64 is a target pending emulator validation.
 
 ## Add the dependency
 
-Install a C compiler and a POSIX shell to build the bundled C sources.
+Install a C compiler and a compatible C toolchain to build the bundled C sources.
 Add the following to your application's `Cargo.toml`.
 
 ```toml

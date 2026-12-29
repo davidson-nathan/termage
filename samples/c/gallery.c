@@ -7,8 +7,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <io.h>
+#define STDOUT_FILENO 1
+#define STDIN_FILENO 0
+#define isatty _isatty
+#else
 #include <sys/ioctl.h>
 #include <unistd.h>
+#endif
 
 #define GALLERY_IMAGE_COUNT 6u
 #define GALLERY_TOP_ROW_COUNT 4u
@@ -139,7 +147,11 @@ static int gallery_item_col(uint32_t origin_col, uint32_t span_cols, uint32_t ti
 static void terminal_grid_size(const termage_context *context, uint32_t *cols, uint32_t *rows)
 {
     termage_cell_metrics metrics;
+#ifdef _WIN32
+    CONSOLE_SCREEN_BUFFER_INFO window;
+#else
     struct winsize window;
+#endif
 
     *cols = GALLERY_FALLBACK_COLS;
     *rows = GALLERY_FALLBACK_ROWS;
@@ -151,6 +163,13 @@ static void terminal_grid_size(const termage_context *context, uint32_t *cols, u
         *rows = metrics.grid_rows;
     }
 
+#ifdef _WIN32
+    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &window))
+    {
+        *cols = (uint32_t)(window.srWindow.Right - window.srWindow.Left + 1);
+        *rows = (uint32_t)(window.srWindow.Bottom - window.srWindow.Top + 1);
+    }
+#else
     if (isatty(STDOUT_FILENO) != 0 && ioctl(STDOUT_FILENO, TIOCGWINSZ, &window) == 0
         && window.ws_col > 0 && window.ws_row > 0)
     {
@@ -158,7 +177,10 @@ static void terminal_grid_size(const termage_context *context, uint32_t *cols, u
         *cols = (uint32_t)window.ws_col;
         *rows = (uint32_t)window.ws_row;
     }
+#endif
 }
+
+static termage_status write_stdout(const void *data, size_t size);
 
 static termage_status emit_cup(uint32_t row, uint32_t col)
 {
@@ -178,28 +200,29 @@ static termage_status emit_cup(uint32_t row, uint32_t col)
         return TERMAGE_STATUS_IO;
     }
 
-    while (offset < (size_t)length)
-    {
-        ssize_t written = write(STDOUT_FILENO, sequence + offset, (size_t)length - offset);
-
-        if (written < 0 && errno == EINTR)
-        {
-            continue;
-        }
-
-        if (written <= 0)
-        {
-            return TERMAGE_STATUS_IO;
-        }
-
-        offset += (size_t)written;
-    }
-
-    return TERMAGE_STATUS_OK;
+    (void)offset;
+    return write_stdout(sequence, (size_t)length);
 }
 
 static termage_status write_stdout(const void *data, size_t size)
 {
+#ifdef _WIN32
+    HANDLE handle = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode, current, written;
+    const DWORD bits = ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+    if (GetConsoleMode(handle, &mode))
+    {
+        wchar_t wide[4096];
+        int count;
+        if (size > 4096 || !SetConsoleMode(handle, mode | bits)) return TERMAGE_STATUS_IO;
+        count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, data, (int)size, wide, 4096);
+        int ok = count > 0 && WriteConsoleW(handle, wide, (DWORD)count, &written, NULL) && written == (DWORD)count;
+        if (GetConsoleMode(handle, &current)) (void)SetConsoleMode(handle, current & ~(bits & ~mode));
+        return ok ? TERMAGE_STATUS_OK : TERMAGE_STATUS_IO;
+    }
+    return size <= 0x7fffffffu && WriteFile(handle, data, (DWORD)size, &written, NULL) && written == size
+        ? TERMAGE_STATUS_OK : TERMAGE_STATUS_IO;
+#else
     const uint8_t *bytes = data;
     size_t offset = 0u;
 
@@ -221,6 +244,7 @@ static termage_status write_stdout(const void *data, size_t size)
     }
 
     return TERMAGE_STATUS_OK;
+#endif
 }
 
 static termage_status emit_text_at(uint32_t row, uint32_t col, const char *style, const char *text,
@@ -486,7 +510,7 @@ static void print_usage(FILE *stream)
                     "tmux is not supported by this cursor-positioned gallery.\n");
 }
 
-int main(int argc, char **argv)
+static int gallery_main(int argc, char **argv)
 {
     termage_config config;
     termage_context *context = NULL;
@@ -1123,3 +1147,26 @@ int main(int argc, char **argv)
      * the images just drawn. Process exit reclaims the context. */
     return 0;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **wide)
+{
+    char **argv = calloc((size_t)argc + 1, sizeof *argv);
+    int i, result = 1;
+    if (!argv) return 1;
+    for (i = 0; i < argc; ++i)
+    {
+        int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide[i], -1, NULL, 0, NULL, NULL);
+        if (!n || !(argv[i] = malloc((size_t)n)) ||
+            !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide[i], -1, argv[i], n, NULL, NULL))
+            goto done;
+    }
+    result = gallery_main(argc, argv);
+done:
+    for (i = 0; i < argc; ++i) free(argv[i]);
+    free(argv);
+    return result;
+}
+#else
+int main(int argc, char **argv) { return gallery_main(argc, argv); }
+#endif

@@ -102,7 +102,7 @@ and run:
 cargo run -- image.png
 ```
 
-Both setups require a working C compiler. The Git build also uses a POSIX shell. See the
+Both setups require a working C compiler. Windows builds require a compatible C toolchain. See the
 [Rust binding guide](../bindings/rust/README.md) for API details.
 
 Rust `Config` supports per-context cell-renderer options through the
@@ -200,7 +200,7 @@ uses bounded native queues and copied frame submissions. See the
 The `@nathansan/termage` npm package provides CommonJS and ESM APIs over a
 Node-API 8 native addon. Its `index.d.ts` declares the TypeScript surface, so
 JavaScript and TypeScript callers use the same classes, option objects, and
-numeric enum values. Termage supports Unix only; Windows is not supported.
+numeric enum values. Native Windows x64 is a target under validation. See the [Windows build guide](build-install-package.md#windows-x64-target).
 Install Node.js 18 or newer, a C compiler, `make`, and Python 3, then:
 
 ```sh

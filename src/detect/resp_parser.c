@@ -469,7 +469,7 @@ static void RespParser_CompleteStringSequence(RespParser *parser)
 {
     RespEvent event;
 
-    if (RespParser_CompleteString(parser, &event))
+    if (!parser->ignoreGraphicsStrings && RespParser_CompleteString(parser, &event))
     {
         RespParser_QueueEvent(parser, &event);
     }

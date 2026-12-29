@@ -15,8 +15,7 @@ for instructions on running it from the repository.
 
 ## Install
 
-The native backend requires Node.js 18 or newer on Unix. The Wasm backend
-also supports Windows and browsers.
+The native backend requires Node.js 18 or newer and a C compiler. Windows x64 is a target pending emulator validation. The Wasm backend also supports browsers.
 
 Install a C compiler, `make`, and Python 3, then run the following command.
 
@@ -27,8 +26,8 @@ npm install @nathansan/termage
 The package attempts to build its native addon from source during installation.
 `node-gyp` downloads the Node.js headers automatically. To use local headers,
 set `npm_config_nodedir` to the root of your Node.js source or headers directory.
-If the build fails, or on Windows, the WebAssembly backend remains available.
-Set `TERMAGE_SKIP_NATIVE=1` to skip the native build on Unix.
+If the build fails, the WebAssembly backend remains available.
+Set `TERMAGE_SKIP_NATIVE=1` to skip the native build.
 
 ## Browsers and WebAssembly
 

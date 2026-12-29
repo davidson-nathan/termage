@@ -47,3 +47,9 @@ posix src/platform/file_posix.c
 posix src/platform/io_posix.c
 posix src/platform/terminal_posix.c
 posix src/platform/time_posix.c
+windows src/detect/probe_windows.c
+windows src/platform/env_windows.c
+windows src/platform/file_windows.c
+windows src/platform/io_windows.c
+windows src/platform/terminal_windows.c
+windows src/platform/time_windows.c

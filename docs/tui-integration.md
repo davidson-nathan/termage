@@ -493,7 +493,7 @@ Notes:
   `tea.WithWindowSize(width, height)`.
 - Close the surface before the context. `Context.Close` returns
   `ErrAnimationLive` while a child is open.
-- The Go binding is Unix-only and requires cgo.
+- The Go binding requires cgo. On Windows, WriteFD is a C runtime descriptor; use a write callback for Go-owned handles.
 
 ## Rust with Termage
 

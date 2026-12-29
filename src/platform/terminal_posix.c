@@ -18,6 +18,12 @@
 #include <time.h>
 #include <unistd.h>
 
+bool Platform_ConsoleReady(int fd)
+{
+    (void)fd;
+    return true;
+}
+
 bool Platform_IsTty(int fd)
 {
     return fd >= 0 && isatty(fd) != 0;

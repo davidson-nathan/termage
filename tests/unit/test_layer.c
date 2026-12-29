@@ -43,6 +43,7 @@ static int TestCaps(void)
 
     CHECK(termage_context_get_layer_caps(NULL, &caps) == TERMAGE_STATUS_INVALID_ARGUMENT);
 
+#ifndef _WIN32
     CHECK(open_context(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &ctx));
     CHECK(termage_context_get_layer_caps(ctx, &caps) == TERMAGE_STATUS_OK);
     CHECK((caps & TERMAGE_LAYER_CAP_BEHIND_TEXT) != 0U);
@@ -50,6 +51,7 @@ static int TestCaps(void)
     CHECK((caps & TERMAGE_LAYER_CAP_IMAGE_STACKING) != 0U);
     CHECK((caps & TERMAGE_LAYER_CAP_CELL_OCCLUSION) == 0U);
     termage_context_destroy(ctx);
+#endif
 
     for (size_t i = 0U; i < sizeof cell_protocols / sizeof cell_protocols[0]; ++i)
     {
@@ -172,6 +174,10 @@ int main(void)
     CHECK(TestCaps() == 0);
     CHECK(TestLayerValidation() == 0);
     CHECK(TestCellOcclusions() == 0);
+#ifndef _WIN32
     CHECK(TestKittyOcclusions() == 0);
+#else
+    if (0) CHECK(TestKittyOcclusions() == 0);
+#endif
     return 0;
 }

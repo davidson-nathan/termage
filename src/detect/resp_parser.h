@@ -65,6 +65,7 @@ typedef struct RespParser
     size_t eventHead;
     size_t eventCount;
     bool da1Seen;
+    bool ignoreGraphicsStrings;
     char da1Text[RESP_PARSER_SEQUENCE_CAPACITY + 1u];
     size_t da1TextLength;
 } RespParser;

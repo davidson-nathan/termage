@@ -159,7 +159,7 @@ EOF
 			;;
 		go-module)
 			cat <<EOF
-//go:build unix && termage_version_generated
+//go:build (unix || windows) && termage_version_generated
 
 package termage
 

@@ -7,7 +7,7 @@ For examples, see the [language quickstarts](bindings.md).
 ## Install and link Termage
 
 Use GitHub’s **Source code (tar.gz)** download for the release tag.
-The source build requires CMake 3.21 or newer, a POSIX shell, and a C23-capable
+The Unix source build requires CMake 3.21 or newer, a POSIX shell, and a C23-capable
 compiler. The commands below install under `~/.local` with the bundled JPEG
 and WebP codecs.
 
@@ -39,8 +39,7 @@ need the installed library directory on its runtime library search path.
 
 ## Build and install language bindings
 
-The Python and Node.js bindings are Unix-only and build from source in this
-repository. Each requires a C compiler for the bundled Termage amalgamation.
+The Python and Node.js bindings build from source in this repository. Each requires a C compiler for the bundled Termage amalgamation.
 The binding packages do not ship prebuilt binaries; build them locally.
 
 ### Python
@@ -75,7 +74,7 @@ package with `npm install @nathansan/termage`.
 
 ## Build and stage an installation
 
-The source build requires CMake 3.21 or newer, a POSIX shell, and a C23-capable
+The Unix source build requires CMake 3.21 or newer, a POSIX shell, and a C23-capable
 compiler. The version resolver uses Git metadata when available and generates
 the version header beside its committed fallback during configuration. The install provides
 static and shared libraries, C and C++ public headers, and pkg-config metadata.
@@ -165,3 +164,50 @@ The amalgamation archive contains the
 standalone C source and header, `LICENSE`, `THIRD_PARTY_LICENSES.txt`, and a
 `README.txt`. The bundle archive contains `termage-<version>-bundle/` as its
 top-level directory.
+
+## Windows x64 target
+
+Native Windows builds require CMake 3.21+, Python 3.10+, Ninja, and a C23-capable
+compiler. CI targets LLVM clang-cl 19.1.7 with the Visual Studio x64 build tools.
+Run the following from an x64 Visual Studio developer shell.
+
+PowerShell
+
+```powershell
+cmake -S . -B build/windows -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_BUILD_TYPE=Release -DTERMAGE_BUILD_SAMPLES=ON
+cmake --build build/windows
+ctest --test-dir build/windows --output-on-failure
+cmake --install build/windows --prefix "$PWD/build/windows-install"
+$env:Path = "$PWD/build/windows-install/bin;$env:Path"
+$env:TERMAGE_PROTOCOL = "blockfit"
+.\build\windows\showpng.exe tests/fixtures/jpeg/one_by_one.jpg
+$env:TERMAGE_PROTOCOL = "sixel"
+.\build\windows\showpng.exe tests/fixtures/jpeg/one_by_one.jpg
+Remove-Item Env:TERMAGE_PROTOCOL
+```
+
+CMD
+
+```bat
+cmake -S . -B build/windows -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_BUILD_TYPE=Release -DTERMAGE_BUILD_SAMPLES=ON
+cmake --build build/windows
+ctest --test-dir build/windows --output-on-failure
+cmake --install build/windows --prefix "%CD%/build/windows-install"
+set "PATH=%CD%\build\windows-install\bin;%PATH%"
+set "TERMAGE_PROTOCOL=blockfit"
+build\windows\showpng.exe tests\fixtures\jpeg\one_by_one.jpg
+set "TERMAGE_PROTOCOL=sixel"
+build\windows\showpng.exe tests\fixtures\jpeg\one_by_one.jpg
+set "TERMAGE_PROTOCOL="
+```
+
+Link `termage_static.lib` for static builds or `termage.lib` with
+`TERMAGE_USE_DLL` defined for DLL builds. The DLL must be next to the executable
+or on PATH. MinGW builds use the corresponding `.a` import and static archives.
+SVG runtime support is unavailable on Windows. Unix-only benchmark, PTY and
+fuzz targets are unavailable in native Windows builds.
+
+The Windows Terminal and Classic Console Host visual smoke tests remain release
+gates. Cross-compilation alone does not establish emulator support. See
+[terminal compatibility](terminals.md#windows-terminal-and-classic-console-host)
+and the [interactive test records](windows-smoke-tests.md).

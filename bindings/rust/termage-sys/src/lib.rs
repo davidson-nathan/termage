@@ -11,7 +11,7 @@
 use std::os::raw::{c_char, c_int, c_void};
 
 #[cfg(termage_version_generated)]
-include!("version_generated.rs");
+include!(concat!(env!("OUT_DIR"), "/version_generated.rs"));
 #[cfg(not(termage_version_generated))]
 include!("version.rs");
 

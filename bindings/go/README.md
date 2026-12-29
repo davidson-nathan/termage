@@ -1,7 +1,7 @@
 # Termage for Go
 
-Render images and animations in a Unix terminal with Go 1.22 or newer.
-Windows is not supported.
+Render images and animations in a terminal with Go 1.22 or newer.
+Native Windows x64 is a target pending emulator validation.
 
 ## Install
 
@@ -149,6 +149,10 @@ module version metadata report `0.0.0-dev`.
 To test against an installed C library instead, use the `termage_system` build
 tag. This mode requires pkg-config and the matching library headers.
 
+On Windows, set `CGO_CFLAGS` and `CGO_LDFLAGS` to the installed include and
+library directories using `-I` and `-L`. Place the DLL on PATH.
+The Windows system mode links directly to Termage.
+
 ```sh
 go test -tags termage_system ./...
 ```
@@ -161,3 +165,5 @@ the repository root.
 ```sh
 make go-amalgamation-sync
 ```
+
+On Windows, use a cgo-compatible MinGW compiler and set `CGO_ENABLED=1`. `WriteFD` expects a CRT descriptor. Go file handles can be passed through a write callback.

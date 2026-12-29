@@ -638,3 +638,7 @@ try {
 
 TypeScript callers use the same loop through the package's declarations. See the
 [JavaScript and TypeScript quickstart](bindings.md#javascript-and-typescript).
+
+## Native Windows output
+
+The C write descriptor is a CRT descriptor. Console output uses UTF-8 conversion and temporarily enables VT processing. Redirected descriptors receive binary bytes. Hosts can supply a write callback to avoid descriptor ownership and console mode changes. Windows detection never reads console input; use the probe-feed API when the host owns the input stream. See [terminal limitations](terminals.md#windows-terminal-and-classic-console-host).

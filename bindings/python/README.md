@@ -1,7 +1,7 @@
 # Termage for Python
 
-Render images and animations in a Unix terminal with CPython or PyPy.
-Windows is not supported.
+Render images and animations in a terminal with CPython or PyPy.
+Native Windows x64 is a target pending emulator validation.
 
 ## Install from a checkout
 
@@ -58,3 +58,5 @@ use bounded queues.
 
 See the [language quickstarts](https://github.com/davidson-nathan/termage/blob/main/docs/bindings.md#python) and
 [embedding guide](https://github.com/davidson-nathan/termage/blob/main/docs/embedding.md) for playback and surface examples.
+
+On Windows, install the Visual Studio C build tools. Paths passed to file loaders use UTF-8. See the [Windows terminal limitations](../../docs/terminals.md#windows-terminal-and-classic-console-host).

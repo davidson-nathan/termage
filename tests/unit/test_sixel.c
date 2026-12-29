@@ -1,5 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include "test_win_env.h"
+
 #include "codec/codec.h"
 #include "core.h"
 #include "geometry.h"

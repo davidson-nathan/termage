@@ -19,7 +19,6 @@ import argparse
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 # Trailing // or /* */ comments are common in vendor code (libwebp).
@@ -183,7 +182,7 @@ def source_providers(source_dir: Path) -> dict[Path, str]:
         if not line or line.startswith("#"):
             continue
         provider, relative = line.split(" ", 1)
-        if provider not in {"common", "posix", "linux", "macos"}:
+        if provider not in {"common", "posix", "linux", "macos", "windows"}:
             raise ValueError(f"unknown source provider: {provider}")
         path = (source_dir.parent / relative).resolve()
         if not path.is_file() or path in providers:
@@ -504,6 +503,7 @@ def diagnostic_push() -> list[str]:
         '#pragma GCC diagnostic ignored "-Wextra"\n',
         '#pragma GCC diagnostic ignored "-Wpedantic"\n',
         '#pragma GCC diagnostic ignored "-Wconversion"\n',
+        '#pragma GCC diagnostic ignored "-Wtype-limits"\n',
         '#pragma GCC diagnostic ignored "-Wsign-conversion"\n',
         '#pragma GCC diagnostic ignored "-Wunused-parameter"\n',
         '#pragma GCC diagnostic ignored "-Wunused-function"\n',
@@ -640,28 +640,29 @@ def build_amalgamation(
 
     public_text = ensure_nl(read_text(public_header))
     if version_header_fallback:
-        version_defines = ensure_nl(read_text(include_dir / "termage_version.h"))
-        version_defines = version_defines.replace(
-            "#ifndef TERMAGE_VERSION_H\n#define TERMAGE_VERSION_H\n", "", 1
-        )
-        version_defines = version_defines.rsplit("#endif", 1)[0]
-        version_defines = version_defines.replace(
-            "#if defined(__has_include)",
-            "#if defined(TERMAGE_VERSION_FROM_GENERATED) && defined(__has_include)",
-            1,
-        )
+        # Packaged sources use the distribution's version macros when supplied.
+        version_defines = """#ifndef TERMAGE_VERSION_MAJOR
+#define TERMAGE_VERSION_MAJOR 0
+#endif
+#ifndef TERMAGE_VERSION_MINOR
+#define TERMAGE_VERSION_MINOR 0
+#endif
+#ifndef TERMAGE_VERSION_PATCH
+#define TERMAGE_VERSION_PATCH 0
+#endif
+#ifndef TERMAGE_VERSION_STRING
+#define TERMAGE_VERSION_STRING "0.0.0-dev"
+#endif
+"""
     else:
-        resolver = repo_root.resolve() / "scripts/version.sh"
-        with tempfile.TemporaryDirectory(prefix="termage-version-") as temp_dir:
-            version_header = Path(temp_dir) / "termage_version_generated.h"
-            subprocess.run(
-                ["sh", str(resolver), "generate", "c-header", str(version_header), version],
-                cwd=repo_root.resolve(),
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            version_defines = read_text(version_header)
+        match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.+-]+)?", version)
+        if not match:
+            raise ValueError("invalid version")
+        major, minor, patch = match.groups()
+        version_defines = (f"#define TERMAGE_VERSION_MAJOR {major}\n"
+                           f"#define TERMAGE_VERSION_MINOR {minor}\n"
+                           f"#define TERMAGE_VERSION_PATCH {patch}\n"
+                           f'#define TERMAGE_VERSION_STRING "{version}"\n')
     public_text = public_text.replace(
         '#include <termage_version.h>\n', version_defines
     )
@@ -839,10 +840,10 @@ def main(argv: list[str] | None = None) -> int:
 
     repo_root = Path.cwd()
     if args.version is None:
-        resolver = repo_root / "scripts/version.sh"
+        resolver = repo_root / "scripts/version.py"
         if resolver.is_file():
             result = subprocess.run(
-                ["sh", str(resolver), "full"],
+                [sys.executable, str(resolver), "--root", str(repo_root)],
                 cwd=repo_root,
                 check=True,
                 capture_output=True,

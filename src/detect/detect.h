@@ -15,6 +15,7 @@ extern "C"
         int kittyGraphicsCandidate;
         int iterm2Candidate;
         int sixelCandidate;
+        int windowsTerminalHint;
         int halfblockCandidate;
         int colorDepth;
         int tmux;

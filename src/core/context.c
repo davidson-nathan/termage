@@ -1,4 +1,5 @@
 #include "platform/env.h"
+#include "platform/platform.h"
 #include "core.h"
 
 #include "codec/codec_svg.h"
@@ -79,6 +80,10 @@ static void Context_ResolveKittyPolicy(Context *context)
 
 static bool Context_ResolveSixelScroller(void)
 {
+#if TERMAGE_OS_WINDOWS
+    /* Windows console SIXEL placement must account for viewport scrolling. */
+    return true;
+#else
     const char *term = Platform_Getenv("TERM");
     const char *tmux = Platform_Getenv("TMUX");
     const char *sty = Platform_Getenv("STY");
@@ -89,6 +94,7 @@ static bool Context_ResolveSixelScroller(void)
     }
 
     return term != NULL && (strncmp(term, "screen", 6U) == 0 || strncmp(term, "tmux", 4U) == 0);
+#endif
 }
 
 static void Context_KittyGraphics_UnlinkImageEntry(KittyGraphicsLiveId *entry)

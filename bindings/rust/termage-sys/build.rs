@@ -8,7 +8,7 @@
 
 use std::env;
 use std::path::PathBuf;
-use std::process::Command;
+mod version_resolver;
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -18,70 +18,45 @@ fn main() {
         .expect("termage-sys: cannot resolve repository root from bindings/rust/termage-sys");
 
     let static_build = env::var_os("CARGO_FEATURE_STATIC").is_some();
-    let version_script = root.join("scripts/version.sh");
-    let version_module = manifest_dir.join("src/version_generated.rs");
-    if static_build {
-        let version_output = Command::new("sh")
-            .arg(&version_script)
-            .arg("full")
-            .current_dir(&root)
-            .output()
-            .expect("termage-sys: unable to derive source version");
-        assert!(
-            version_output.status.success(),
-            "termage-sys: source version derivation failed"
-        );
-        let version = String::from_utf8(version_output.stdout)
-            .expect("termage-sys: version output is not UTF-8")
-            .trim()
-            .to_owned();
-        for (kind, path) in [
-            ("c-header", root.join("include/termage_version_generated.h")),
-            ("rust-module", version_module.clone()),
-        ] {
-            let status = Command::new("sh")
-                .arg(&version_script)
-                .args(["generate", kind])
-                .arg(path)
-                .arg(&version)
-                .current_dir(&root)
-                .status()
-                .expect("termage-sys: unable to generate version adapter");
-            assert!(
-                status.success(),
-                "termage-sys: version adapter generation failed"
-            );
-        }
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let version = if static_build {
+        version_resolver::resolve(&root)
     } else {
-        let version_output = Command::new("pkg-config")
-            .args(["--modversion", "termage"])
-            .output()
-            .expect("termage-sys: pkg-config is required for external linking");
+        println!("cargo:rerun-if-env-changed=TERMAGE_LIB_VERSION");
+        let linked = env::var("TERMAGE_LIB_VERSION")
+            .ok()
+            .or_else(|| {
+                std::process::Command::new("pkg-config")
+                    .args(["--modversion", "termage"])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            })
+            .expect("external linking requires pkg-config or TERMAGE_LIB_VERSION");
         assert!(
-            version_output.status.success(),
-            "termage-sys: unable to query linked Termage version"
+            version_resolver::valid(&linked),
+            "invalid linked Termage version"
         );
-        let version = String::from_utf8(version_output.stdout)
-            .expect("termage-sys: version output is not UTF-8")
-            .trim()
-            .to_owned();
-        let status = Command::new("sh")
-            .arg(&version_script)
-            .args(["generate", "rust-module"])
-            .arg(&version_module)
-            .arg(&version)
-            .current_dir(&root)
-            .status()
-            .expect("termage-sys: unable to generate external-link version adapter");
-        assert!(
-            status.success(),
-            "termage-sys: version adapter generation failed"
-        );
-    }
+        linked
+    };
+    let numeric = version.split(['-', '+']).next().unwrap();
+    let parts: Vec<&str> = numeric.split('.').collect();
+    let (major, minor, patch) = (parts[0], parts[1], parts[2]);
+    std::fs::write(out.join("termage_version_generated.h"), format!(
+        "#ifndef TERMAGE_VERSION_GENERATED_H\n#define TERMAGE_VERSION_GENERATED_H\n#define TERMAGE_VERSION_MAJOR {major}\n#define TERMAGE_VERSION_MINOR {minor}\n#define TERMAGE_VERSION_PATCH {patch}\n#define TERMAGE_VERSION_STRING \"{version}\"\n#endif\n"
+    )).unwrap();
+    std::fs::write(out.join("version_generated.rs"), format!(
+        "pub const TERMAGE_VERSION_MAJOR: u32 = {major};\npub const TERMAGE_VERSION_MINOR: u32 = {minor};\npub const TERMAGE_VERSION_PATCH: u32 = {patch};\npub const TERMAGE_VERSION_STRING: &str = \"{version}\";\n"
+    )).unwrap();
     println!("cargo:rustc-cfg=termage_version_generated");
     println!("cargo:rustc-check-cfg=cfg(termage_version_generated)");
-    println!("cargo:rerun-if-changed={}", version_script.display());
-    println!("cargo:rerun-if-changed={}", version_module.display());
+    println!("cargo:rerun-if-changed=version_resolver.rs");
+    println!("cargo:rerun-if-env-changed=TERMAGE_RELEASE_VERSION");
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.join("scripts/version.sh").display()
+    );
     println!(
         "cargo:rerun-if-changed={}",
         root.join(".termage-version").display()
@@ -119,6 +94,8 @@ fn main() {
     let mut core = cc::Build::new();
     core.std("c17")
         .define("MINIZ_NO_STDIO", None)
+        .define("TERMAGE_VERSION_FROM_GENERATED", None)
+        .include(&out)
         .include(&include)
         .include(&src)
         .include(src.join("core"))
@@ -135,7 +112,7 @@ fn main() {
 
     let target_os = env::var("CARGO_CFG_TARGET_OS").expect("missing target OS");
     assert!(
-        matches!(target_os.as_str(), "linux" | "macos"),
+        matches!(target_os.as_str(), "linux" | "macos" | "windows"),
         "unsupported Termage target: {target_os}"
     );
     let manifest = root.join("src/platform/sources.txt");
@@ -147,10 +124,13 @@ fn main() {
     {
         let (provider, relative) = line.split_once(' ').expect("invalid source entry");
         assert!(
-            matches!(provider, "common" | "posix" | "linux" | "macos"),
+            matches!(provider, "common" | "posix" | "linux" | "macos" | "windows"),
             "unknown provider"
         );
-        if provider == "common" || provider == "posix" || provider == target_os {
+        if provider == "common"
+            || (provider == "posix" && target_os != "windows")
+            || provider == target_os
+        {
             let path = root.join(relative);
             println!("cargo:rerun-if-changed={}", path.display());
             core.file(path);
@@ -232,5 +212,7 @@ fn main() {
     webp.compile("termage_webp");
 
     // libwebp / math helpers.
-    println!("cargo:rustc-link-lib=m");
+    if target_os != "windows" {
+        println!("cargo:rustc-link-lib=m");
+    }
 }

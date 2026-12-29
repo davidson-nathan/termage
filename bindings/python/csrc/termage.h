@@ -30,15 +30,6 @@
 
 #include <stddef.h>
 #include <stdint.h>
-
-#if defined(TERMAGE_VERSION_FROM_GENERATED) && defined(__has_include)
-#if __has_include("termage_version_generated.h")
-#include "termage_version_generated.h"
-#define TERMAGE_VERSION_RESOLVED 1
-#endif
-#endif
-
-#ifndef TERMAGE_VERSION_RESOLVED
 #ifndef TERMAGE_VERSION_MAJOR
 #define TERMAGE_VERSION_MAJOR 0
 #endif
@@ -51,8 +42,15 @@
 #ifndef TERMAGE_VERSION_STRING
 #define TERMAGE_VERSION_STRING "0.0.0-dev"
 #endif
-#endif
 
+/* Define TERMAGE_USE_DLL for DLL consumers. Static consumers leave it unset. */
+#if defined(_WIN32) && defined(TERMAGE_BUILD_DLL)
+#define TERMAGE_API __declspec(dllexport)
+#elif defined(_WIN32) && defined(TERMAGE_USE_DLL)
+#define TERMAGE_API __declspec(dllimport)
+#else
+#define TERMAGE_API
+#endif
 
 #ifdef __cplusplus
 extern "C"
@@ -324,66 +322,66 @@ extern "C"
      0}
 
     /* Version and status introspection. Returned strings are static. */
-#ifdef TERMAGE_EXPORT_PUBLIC
+#if defined(TERMAGE_EXPORT_PUBLIC) && (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 #pragma GCC visibility push(default)
 #endif
-    const char *termage_version(void);
-    const char *termage_status_string(termage_status status);
+    TERMAGE_API const char * termage_version(void);
+    TERMAGE_API const char * termage_status_string(termage_status status);
 
     /* Context lifecycle. config may be NULL for defaults. On failure *context is
      * left NULL. termage_context_destroy is safe on NULL and on a context whose
      * create failed. */
-    termage_status termage_context_create(termage_context **context, const termage_config *config);
-    void termage_context_destroy(termage_context *context);
-    termage_status termage_context_get_protocol(const termage_context *context,
+    TERMAGE_API termage_status termage_context_create(termage_context **context, const termage_config *config);
+    TERMAGE_API void termage_context_destroy(termage_context *context);
+    TERMAGE_API termage_status termage_context_get_protocol(const termage_context *context,
                                                 termage_protocol *protocol);
-    termage_status termage_context_get_cell_metrics(const termage_context *context,
+    TERMAGE_API termage_status termage_context_get_cell_metrics(const termage_context *context,
                                                     termage_cell_metrics *metrics);
     /* Reports layering support for the resolved backend as a termage_layer_cap
      * bitmask. Returns 0 before the protocol is resolved. */
-    termage_status termage_context_get_layer_caps(const termage_context *context, uint32_t *caps);
+    TERMAGE_API termage_status termage_context_get_layer_caps(const termage_context *context, uint32_t *caps);
 
     /* Detection. termage_detect probes the given tty fd directly (saves/restores
      * terminal state). Alternatively a host event loop that owns the tty can use
      * probe_begin / probe_feed / probe_end: begin emits the queries, feed
      * forwards terminal responses, end resolves and caches. */
-    termage_status termage_detect(termage_context *context, int tty_fd);
-    termage_status termage_probe_begin(termage_context *context);
-    termage_status termage_probe_feed(termage_context *context, const void *data, size_t size);
-    termage_status termage_probe_end(termage_context *context, termage_protocol *protocol);
+    TERMAGE_API termage_status termage_detect(termage_context *context, int tty_fd);
+    TERMAGE_API termage_status termage_probe_begin(termage_context *context);
+    TERMAGE_API termage_status termage_probe_feed(termage_context *context, const void *data, size_t size);
+    TERMAGE_API termage_status termage_probe_end(termage_context *context, termage_protocol *protocol);
     /* Read bytes received during probing that were not recognized as capability
      * replies. This is the lossless hand-off for hosts that feed a mixed tty
      * stream (responses plus keystrokes) to termage_probe_feed. Bytes are copied
      * in FIFO order and consumed; *size is the number copied. A zero-capacity
      * call is a non-consuming no-op. Call after probe_end as well: bytes from a
      * partial escape/string at the end of the stream are returned here. */
-    termage_status termage_probe_read_passthrough(termage_context *context, void *data,
+    TERMAGE_API termage_status termage_probe_read_passthrough(termage_context *context, void *data,
                                                   size_t capacity, size_t *size);
 
     /* Image loading. *image is caller-owned; destroy with termage_image_destroy.
      * The sniffing loaders (termage_image_load / termage_image_load_file) detect
      * the format from magic bytes. Explicit loaders return
      * TERMAGE_STATUS_DECODE on a format mismatch. */
-    termage_status termage_image_load(termage_context *context, const void *data, size_t size,
+    TERMAGE_API termage_status termage_image_load(termage_context *context, const void *data, size_t size,
                                       termage_image **image);
-    termage_status termage_image_load_file(termage_context *context, const char *path,
+    TERMAGE_API termage_status termage_image_load_file(termage_context *context, const char *path,
                                            termage_image **image);
-    termage_status termage_image_load_png(termage_context *context, const void *data, size_t size,
+    TERMAGE_API termage_status termage_image_load_png(termage_context *context, const void *data, size_t size,
                                           termage_image **image);
-    termage_status termage_image_load_png_file(termage_context *context, const char *path,
+    TERMAGE_API termage_status termage_image_load_png_file(termage_context *context, const char *path,
                                                termage_image **image);
-    termage_status termage_image_load_jpeg(termage_context *context, const void *data, size_t size,
+    TERMAGE_API termage_status termage_image_load_jpeg(termage_context *context, const void *data, size_t size,
                                            termage_image **image);
-    termage_status termage_image_load_webp(termage_context *context, const void *data, size_t size,
+    TERMAGE_API termage_status termage_image_load_webp(termage_context *context, const void *data, size_t size,
                                            termage_image **image);
-    termage_status termage_image_load_gif(termage_context *context, const void *data, size_t size,
+    TERMAGE_API termage_status termage_image_load_gif(termage_context *context, const void *data, size_t size,
                                           termage_image **image);
-    termage_status termage_image_create_rgba(termage_context *context, const uint8_t *rgba,
+    TERMAGE_API termage_status termage_image_create_rgba(termage_context *context, const uint8_t *rgba,
                                              uint32_t width, uint32_t height, uint32_t stride,
                                              termage_image **image);
-    termage_status termage_image_get_size(const termage_image *image, uint32_t *width,
+    TERMAGE_API termage_status termage_image_get_size(const termage_image *image, uint32_t *width,
                                           uint32_t *height);
-    void termage_image_destroy(termage_image *image);
+    TERMAGE_API void termage_image_destroy(termage_image *image);
 
     /* Embedded output uses zero-based cell coordinates. Each flush starts at
      * this origin. Pass NULL to resume cursor-relative output. Change only
@@ -396,7 +394,7 @@ extern "C"
         int synchronized_output; /* caller has verified DEC mode 2026 */
     } termage_origin;
 
-    termage_status termage_set_origin(termage_context *context, const termage_origin *origin);
+    TERMAGE_API termage_status termage_set_origin(termage_context *context, const termage_origin *origin);
 
     /* Surface coordinates are zero-based. The parent and its output callback
      * must outlive all surfaces. Serialize calls sharing a parent. Each surface
@@ -410,41 +408,41 @@ extern "C"
         uint64_t packets;
     } termage_surface_stats;
 
-    termage_status termage_surface_create(termage_context *parent, const termage_origin *origin,
+    TERMAGE_API termage_status termage_surface_create(termage_context *parent, const termage_origin *origin,
                                           const termage_placement *placement,
                                           termage_surface **out);
     /* Synchronous presentation borrows pixels only during the call. The host
      * chooses presentation times. Frame PTS and duration are ignored. */
-    termage_status termage_surface_present(termage_surface *surface,
+    TERMAGE_API termage_status termage_surface_present(termage_surface *surface,
                                            const termage_frame_view *view);
-    termage_status termage_surface_draw(termage_surface *surface, const termage_image *image);
-    termage_status termage_surface_configure(termage_surface *surface, const termage_origin *origin,
+    TERMAGE_API termage_status termage_surface_draw(termage_surface *surface, const termage_image *image);
+    TERMAGE_API termage_status termage_surface_configure(termage_surface *surface, const termage_origin *origin,
                                              const termage_placement *placement);
     /* Replace the zero-based absolute screen rectangles that sit in front of
      * this surface. count == 0 clears all occlusions and rects may be NULL.
      * Cell backends skip these cells on the next submission. Non-empty sets
      * return UNSUPPORTED on backends without occlusion support; Kitty accepts
      * them as a no-op when the surface sits behind colored backgrounds. */
-    termage_status termage_surface_set_occlusions(termage_surface *surface,
+    TERMAGE_API termage_status termage_surface_set_occlusions(termage_surface *surface,
                                                   const termage_rect *rects, size_t count);
     /* Change only the stacking layer; geometry and renderer state are kept. */
-    termage_status termage_surface_set_layer(termage_surface *surface, termage_layer layer);
-    termage_status termage_surface_clear(termage_surface *surface);
-    termage_status termage_surface_get_stats(const termage_surface *surface,
+    TERMAGE_API termage_status termage_surface_set_layer(termage_surface *surface, termage_layer layer);
+    TERMAGE_API termage_status termage_surface_clear(termage_surface *surface);
+    TERMAGE_API termage_status termage_surface_get_stats(const termage_surface *surface,
                                              termage_surface_stats *out);
     /* Clears the owned output and releases resources even on output failure. */
-    termage_status termage_surface_destroy(termage_surface *surface);
+    TERMAGE_API termage_status termage_surface_destroy(termage_surface *surface);
 
     /* Drawing. placement may be NULL for defaults (natural size, aspect
      * preserved, centered). The terminal must be detected; otherwise
      * TERMAGE_STATUS_UNSUPPORTED. termage_flush pushes buffered output to the
      * configured sink. */
-    termage_status termage_draw(termage_context *context, const termage_image *image,
+    TERMAGE_API termage_status termage_draw(termage_context *context, const termage_image *image,
                                 const termage_placement *placement);
-    termage_status termage_clear_screen(termage_context *context);
-    termage_status termage_clear_region(termage_context *context, uint32_t col, uint32_t row,
+    TERMAGE_API termage_status termage_clear_screen(termage_context *context);
+    TERMAGE_API termage_status termage_clear_region(termage_context *context, uint32_t col, uint32_t row,
                                         uint32_t cols, uint32_t rows);
-    termage_status termage_flush(termage_context *context);
+    TERMAGE_API termage_status termage_flush(termage_context *context);
 
     /* Animation (additive ABI).
      *
@@ -477,48 +475,48 @@ extern "C"
      * A live drained queue has the same producer-wait contract; playback remains
      * active until end_stream or an error.
      */
-    termage_status termage_animation_create(termage_context *context,
+    TERMAGE_API termage_status termage_animation_create(termage_context *context,
                                             termage_animation **animation);
-    void termage_animation_destroy(termage_animation *animation);
+    TERMAGE_API void termage_animation_destroy(termage_animation *animation);
 
-    termage_status termage_animation_feed_frame(termage_animation *animation, const uint8_t *rgba,
+    TERMAGE_API termage_status termage_animation_feed_frame(termage_animation *animation, const uint8_t *rgba,
                                                 uint32_t width, uint32_t height, uint32_t stride,
                                                 uint32_t delay_ms);
-    termage_status termage_animation_push_frame_copy(termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_push_frame_copy(termage_animation *animation,
                                                      const termage_frame_view *view,
                                                      uint64_t pts_ns, uint64_t duration_ns);
-    termage_status termage_animation_push_frame_ref(termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_push_frame_ref(termage_animation *animation,
                                                     termage_frame_ref *owned_ref);
-    termage_status termage_animation_set_source(termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_set_source(termage_animation *animation,
                                                 const termage_frame_source_ops *ops,
                                                 void *userdata);
-    termage_status termage_animation_end_stream(termage_animation *animation);
-    termage_status termage_animation_set_options(termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_end_stream(termage_animation *animation);
+    TERMAGE_API termage_status termage_animation_set_options(termage_animation *animation,
                                                  const termage_animation_options *options);
-    termage_status termage_animation_set_loop(termage_animation *animation, uint32_t loop_count);
+    TERMAGE_API termage_status termage_animation_set_loop(termage_animation *animation, uint32_t loop_count);
 
-    termage_status termage_animation_load_gif(termage_context *context, const void *data,
+    TERMAGE_API termage_status termage_animation_load_gif(termage_context *context, const void *data,
                                               size_t size, termage_animation **animation);
-    termage_status termage_animation_load_webp(termage_context *context, const void *data,
+    TERMAGE_API termage_status termage_animation_load_webp(termage_context *context, const void *data,
                                                size_t size, termage_animation **animation);
 
-    termage_status termage_animation_get_frame_count(const termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_get_frame_count(const termage_animation *animation,
                                                      uint32_t *count);
-    termage_status termage_animation_get_size(const termage_animation *animation, uint32_t *width,
+    TERMAGE_API termage_status termage_animation_get_size(const termage_animation *animation, uint32_t *width,
                                               uint32_t *height);
-    termage_status termage_animation_get_frame_delay(const termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_get_frame_delay(const termage_animation *animation,
                                                      uint32_t index, uint32_t *delay_ms);
-    termage_status termage_animation_get_frame_pixels(const termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_get_frame_pixels(const termage_animation *animation,
                                                       uint32_t index, const uint8_t **rgba,
                                                       uint32_t *stride);
 
-    termage_status termage_animation_play(termage_animation *animation,
+    TERMAGE_API termage_status termage_animation_play(termage_animation *animation,
                                           const termage_placement *placement, uint64_t now_ms,
                                           uint64_t *next_due_ms);
-    termage_status termage_animation_tick(termage_animation *animation, uint64_t now_ms,
+    TERMAGE_API termage_status termage_animation_tick(termage_animation *animation, uint64_t now_ms,
                                           uint64_t *next_due_ms);
-    termage_status termage_animation_stop(termage_animation *animation);
-#ifdef TERMAGE_EXPORT_PUBLIC
+    TERMAGE_API termage_status termage_animation_stop(termage_animation *animation);
+#if defined(TERMAGE_EXPORT_PUBLIC) && (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 #pragma GCC visibility pop
 #endif
 

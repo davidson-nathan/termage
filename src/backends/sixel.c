@@ -2,6 +2,7 @@
 #include "detect/probe.h"
 #include "detect/resp_parser.h"
 #include "platform/terminal.h"
+#include "platform/platform.h"
 #include "geometry.h"
 
 #include "quantize.h"
@@ -947,6 +948,11 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         uint32_t cursorCol = 0u;
         uint32_t gridRows = 0u;
         bool haveCursor = false;
+#if TERMAGE_OS_WINDOWS
+        bool needsCursor = !context->embedded && context->sixelIsScroller &&
+            (!context->rendererSubmitting || !context->sixelCompensationApplied) &&
+            !context->writeFn && Platform_IsTty(context->writeFd);
+#endif
 
         if (context->rendererSubmitting)
         {
@@ -968,6 +974,13 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
             haveCursor = gridRows > 0u && Platform_QueryCursor(context, &cursorRow, &cursorCol);
         }
 
+#if TERMAGE_OS_WINDOWS
+        if (needsCursor && (!haveCursor || !gridRows))
+        {
+            status = TERMAGE_STATUS_UNSUPPORTED;
+            goto fail;
+        }
+#endif
         if (haveCursor && gridRows > 0u)
         {
             /* CNL scrolls only the excess lines, then CUU returns the cursor

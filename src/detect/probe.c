@@ -1,4 +1,5 @@
 #include "detect/probe.h"
+#include "platform/platform.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -61,6 +62,10 @@ static void Probe_AbandonKittyAnimationWait(Context *ctx)
 
 static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
 {
+#if TERMAGE_OS_WINDOWS
+    if (event->kind == RespEvent_KittyGraphics || event->kind == RespEvent_KittyGraphicsError)
+        return; /* Windows never issues Kitty queries. */
+#endif
     if (event->kind == RespEvent_KittyGraphics)
     {
         /* Same Gi=31; prefix for still-image and animation replies: the probe
@@ -295,6 +300,9 @@ termage_status Probe_Begin(Context *ctx)
         free(parser);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
+#if TERMAGE_OS_WINDOWS
+    parser->ignoreGraphicsStrings = true;
+#endif
 
     ctx->probeParser = parser;
 

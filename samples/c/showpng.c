@@ -1,13 +1,19 @@
 #include "termage.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
+#if defined(_WIN32)
+#include <windows.h>
+#include <io.h>
+#include <fcntl.h>
+#define STDOUT_FILENO 1
+#define isatty _isatty
+#else
 #include <unistd.h>
+#endif
 
 #define SHOWPNG_MAX_FILE_BYTES (512u * 1024u * 1024u)
 
@@ -148,72 +154,31 @@ static int parse_dimension(const char *text, uint32_t *value)
 
 static termage_status read_file(const char *path, uint8_t **data, size_t *size)
 {
-    int descriptor;
-    struct stat information;
+    FILE *file;
+    long length;
     uint8_t *buffer = NULL;
-    size_t requested;
-    size_t offset = 0u;
-
-    if (path == NULL || data == NULL || size == NULL)
-    {
-        return TERMAGE_STATUS_INVALID_ARGUMENT;
-    }
-
-    descriptor = open(path, O_RDONLY);
-
-    if (descriptor < 0)
-    {
-        return TERMAGE_STATUS_IO;
-    }
-
-    if (fstat(descriptor, &information) < 0 || information.st_size < 0
-        || (uintmax_t)information.st_size > (uintmax_t)SHOWPNG_MAX_FILE_BYTES
-        || (uintmax_t)information.st_size > (uintmax_t)SIZE_MAX)
-    {
-        (void)close(descriptor);
-        return TERMAGE_STATUS_IO;
-    }
-
-    requested = (size_t)information.st_size;
-
-    if (requested != 0u)
-    {
-        buffer = (uint8_t *)malloc(requested);
-
-        if (buffer == NULL)
-        {
-            (void)close(descriptor);
-            return TERMAGE_STATUS_OUT_OF_MEMORY;
-        }
-    }
-
-    while (offset < requested)
-    {
-        ssize_t count = read(descriptor, buffer + offset, requested - offset);
-
-        if (count < 0 && errno == EINTR)
-        {
-            continue;
-        }
-
-        if (count <= 0)
-        {
-            free(buffer);
-            (void)close(descriptor);
-            return TERMAGE_STATUS_IO;
-        }
-
-        offset += (size_t)count;
-    }
-
-    if (close(descriptor) < 0)
-    {
-        free(buffer);
-        return TERMAGE_STATUS_IO;
-    }
-
+#ifdef _WIN32
+    int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    wchar_t *wide = count > 0 ? malloc((size_t)count * sizeof *wide) : NULL;
+    if (!wide) return TERMAGE_STATUS_IO;
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, count))
+    { free(wide); return TERMAGE_STATUS_IO; }
+    file = _wfopen(wide, L"rb");
+    free(wide);
+#else
+    file = fopen(path, "rb");
+#endif
+    if (!file) return TERMAGE_STATUS_IO;
+    if (fseek(file, 0, SEEK_END) || (length = ftell(file)) < 0 ||
+        (unsigned long)length > SHOWPNG_MAX_FILE_BYTES || fseek(file, 0, SEEK_SET))
+    { fclose(file); return TERMAGE_STATUS_IO; }
+    if (length && !(buffer = malloc((size_t)length)))
+    { fclose(file); return TERMAGE_STATUS_OUT_OF_MEMORY; }
+    if ((length && fread(buffer, 1, (size_t)length, file) != (size_t)length) || fgetc(file) != EOF || ferror(file))
+    { free(buffer); fclose(file); return TERMAGE_STATUS_IO; }
+    if (fclose(file)) { free(buffer); return TERMAGE_STATUS_IO; }
     *data = buffer;
-    *size = requested;
+    *size = (size_t)length;
     return TERMAGE_STATUS_OK;
 }
 
@@ -272,7 +237,7 @@ static termage_status load_pinned(termage_context *context, const char *path, sh
     return status;
 }
 
-int main(int argc, char **argv)
+static int show_main(int argc, char **argv)
 {
     termage_config config;
     termage_context *context = NULL;
@@ -480,3 +445,27 @@ int main(int argc, char **argv)
      * reclaims the context at process exit. */
     return 0;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **wide)
+{
+    char **argv = calloc((size_t)argc + 1, sizeof *argv);
+    int i, result = 1;
+    if (!argv) return 1;
+    for (i = 0; i < argc; ++i)
+    {
+        int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide[i], -1, NULL, 0, NULL, NULL);
+        if (!n || !(argv[i] = malloc((size_t)n)) ||
+            !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide[i], -1, argv[i], n, NULL, NULL))
+            goto done;
+    }
+    if (!_isatty(STDOUT_FILENO)) (void)_setmode(STDOUT_FILENO, _O_BINARY);
+    result = show_main(argc, argv);
+done:
+    for (i = 0; i < argc; ++i) free(argv[i]);
+    free(argv);
+    return result;
+}
+#else
+int main(int argc, char **argv) { return show_main(argc, argv); }
+#endif

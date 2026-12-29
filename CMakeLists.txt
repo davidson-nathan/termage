@@ -10,12 +10,40 @@ project(termage LANGUAGES C)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(TERMAGE_TARGET linux)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    set(TERMAGE_TARGET windows)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(TERMAGE_TARGET macos)
 else()
     message(FATAL_ERROR "Unsupported Termage target: ${CMAKE_SYSTEM_NAME}")
 endif()
 
+if(TERMAGE_TARGET STREQUAL "windows")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(TERMAGE_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/version.py"
+                --root "${CMAKE_CURRENT_SOURCE_DIR}"
+                --header "${TERMAGE_GENERATED_INCLUDE_DIR}/termage_version_generated.h"
+        OUTPUT_VARIABLE TERMAGE_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE version_result)
+    if(NOT version_result EQUAL 0)
+        message(FATAL_ERROR "Unable to resolve Termage version")
+    endif()
+    string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)" numeric "${TERMAGE_VERSION}")
+    set(TERMAGE_VERSION_MAJOR "${CMAKE_MATCH_1}")
+    set(TERMAGE_VERSION_MINOR "${CMAKE_MATCH_2}")
+    set(TERMAGE_VERSION_PATCH "${CMAKE_MATCH_3}")
+    set(TERMAGE_VERSION_NUMERIC "${numeric}")
+    set(PROJECT_VERSION "${numeric}")
+    set(CMAKE_PROJECT_VERSION "${numeric}")
+    set(termage_VERSION "${numeric}")
+    set(termage_VERSION_MAJOR "${TERMAGE_VERSION_MAJOR}")
+    set(termage_VERSION_MINOR "${TERMAGE_VERSION_MINOR}")
+    set(termage_VERSION_PATCH "${TERMAGE_VERSION_PATCH}")
+    set(TERMAGE_VERSION_HEADER "${TERMAGE_GENERATED_INCLUDE_DIR}/termage_version_generated.h")
+else()
 find_program(TERMAGE_GIT_EXECUTABLE git)
 if(TERMAGE_GIT_EXECUTABLE)
     foreach(git_path IN ITEMS HEAD packed-refs refs refs/tags)
@@ -106,7 +134,17 @@ if(NOT TERMAGE_VERSION_HEADER_RESULT EQUAL 0)
     message(FATAL_ERROR "Unable to generate the Termage public version header")
 endif()
 
-set(CMAKE_C_STANDARD 23)
+    set(TERMAGE_VERSION_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/termage_version_generated.h")
+endif()
+
+if(TERMAGE_TARGET STREQUAL "windows" AND MSVC)
+    # CMake exposes clang-cl's MSVC frontend through /std:c17. The shared
+    # sources also support C17 for the native bindings.
+    set(TERMAGE_C_STANDARD 17)
+else()
+    set(TERMAGE_C_STANDARD 23)
+endif()
+set(CMAKE_C_STANDARD ${TERMAGE_C_STANDARD})
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
@@ -119,6 +157,12 @@ option(TERMAGE_BUILD_CONFORMANCE "Build pseudo-terminal conformance tests" OFF)
 option(TERMAGE_WARNINGS_AS_ERRORS "Treat warnings as errors" ON)
 option(TERMAGE_SVG
        "Enable runtime SVG decoding through librsvg/cairo/gobject" OFF)
+if(TERMAGE_TARGET STREQUAL "windows" AND TERMAGE_SVG)
+    message(FATAL_ERROR "TERMAGE_SVG is not supported on Windows")
+endif()
+if(TERMAGE_TARGET STREQUAL "windows" AND (TERMAGE_BUILD_CONFORMANCE OR TERMAGE_FUZZING))
+    message(FATAL_ERROR "POSIX conformance and fuzz targets are unavailable on Windows")
+endif()
 
 # Codec selection is deliberately a configure-time decision. The default
 # remains a completely self-contained build; the system variants are for
@@ -149,8 +193,15 @@ set(TERMAGE_SYSTEM_CODEC_INCLUDE_DIRS)
 set(TERMAGE_SYSTEM_CODEC_LIBRARIES)
 set(TERMAGE_CODEC_DEFINITIONS)
 set(TERMAGE_PKGCONFIG_REQUIRES_PRIVATE)
-set(TERMAGE_PKGCONFIG_LIBS_PRIVATE "-lm")
+set(TERMAGE_PKGCONFIG_LIBS_PRIVATE)
+if(NOT TERMAGE_TARGET STREQUAL "windows")
+    set(TERMAGE_PKGCONFIG_LIBS_PRIVATE "-lm")
+endif()
 set(TERMAGE_SVG_THREAD_LIBRARIES)
+set(TERMAGE_MATH_LIBRARY)
+if(NOT TERMAGE_TARGET STREQUAL "windows")
+    set(TERMAGE_MATH_LIBRARY m)
+endif()
 
 if(TERMAGE_JPEG_BACKEND STREQUAL "system")
     find_package(JPEG QUIET)
@@ -271,16 +322,18 @@ foreach(entry IN LISTS TERMAGE_SOURCE_ENTRIES)
     if(entry MATCHES "^#" OR entry STREQUAL "")
         continue()
     endif()
-    if(NOT entry MATCHES "^(common|posix|linux|macos) (src/.+\\.c)$")
+    if(NOT entry MATCHES "^(common|posix|linux|macos|windows) (src/.+\\.c)$")
         message(FATAL_ERROR "Invalid Termage source entry: ${entry}")
     endif()
     set(provider "${CMAKE_MATCH_1}")
     set(source "${CMAKE_MATCH_2}")
-    if(provider STREQUAL "common" OR provider STREQUAL "posix" OR provider STREQUAL TERMAGE_TARGET)
+    if(provider STREQUAL "common" OR provider STREQUAL TERMAGE_TARGET OR
+       (provider STREQUAL "posix" AND NOT TERMAGE_TARGET STREQUAL "windows"))
         list(APPEND TERMAGE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${source}")
     endif()
 endforeach()
 
+if(NOT TERMAGE_TARGET STREQUAL "windows")
 include(CheckSymbolExists)
 include(CMakePushCheckState)
 cmake_push_check_state(RESET)
@@ -291,6 +344,7 @@ if(NOT TERMAGE_HAS_POSIX_CLOCK_GETTIME)
 endif()
 check_symbol_exists(CLOCK_THREAD_CPUTIME_ID "time.h" TERMAGE_HAS_THREAD_CPU_CLOCK)
 cmake_pop_check_state()
+endif()
 
 # Vendor sources compile without -Werror / strict warnings. Listed
 # explicitly for determinism.
@@ -369,11 +423,21 @@ function(termage_supported_flags output)
     set(${output} "${flags}" PARENT_SCOPE)
 endfunction()
 
-termage_supported_flags(TERMAGE_BASE_WARNINGS -Wall -Wextra -Wpedantic)
-termage_supported_flags(TERMAGE_STRICT_WARNINGS -Werror -Wconversion -Wshadow)
-termage_supported_flags(TERMAGE_VENDOR_FLAGS -Wno-error -Wno-conversion -Wno-shadow)
-termage_supported_flags(TERMAGE_WEBP_FLAGS -Wno-pedantic)
-termage_supported_flags(TERMAGE_JPEG_FLAGS -Wno-unused-parameter)
+if(MSVC)
+    # clang-cl interprets -Wall as every diagnostic, including padding and
+    # unsafe-buffer diagnostics. Use the MSVC warning levels for this driver.
+    set(TERMAGE_BASE_WARNINGS /W3)
+    set(TERMAGE_STRICT_WARNINGS /WX)
+    set(TERMAGE_VENDOR_FLAGS /W0)
+    set(TERMAGE_WEBP_FLAGS /W0)
+    set(TERMAGE_JPEG_FLAGS /W0)
+else()
+    termage_supported_flags(TERMAGE_BASE_WARNINGS -Wall -Wextra -Wpedantic)
+    termage_supported_flags(TERMAGE_STRICT_WARNINGS -Werror -Wconversion -Wshadow)
+    termage_supported_flags(TERMAGE_VENDOR_FLAGS -Wno-error -Wno-conversion -Wno-shadow)
+    termage_supported_flags(TERMAGE_WEBP_FLAGS -Wno-pedantic)
+    termage_supported_flags(TERMAGE_JPEG_FLAGS -Wno-unused-parameter)
+endif()
 
 function(termage_apply_warnings target_name)
     target_compile_options(${target_name} PRIVATE ${TERMAGE_BASE_WARNINGS})
@@ -385,6 +449,7 @@ endfunction()
 function(termage_configure_lib target_name)
     target_include_directories(${target_name}
         PUBLIC
+            $<BUILD_INTERFACE:${TERMAGE_GENERATED_INCLUDE_DIR}>
             $<BUILD_INTERFACE:${TERMAGE_PUBLIC_INCLUDE_DIR}>
             $<INSTALL_INTERFACE:include>
         PRIVATE
@@ -408,7 +473,11 @@ function(termage_configure_lib target_name)
     # The vendored stb_image and several in-tree paths use libm. Link it into
     # the library targets themselves so shared consumers do not need to add a
     # dependency that is intentionally private in termage.pc.
-    target_link_libraries(${target_name} PRIVATE m)
+    if(NOT TERMAGE_TARGET STREQUAL "windows")
+        target_link_libraries(${target_name} PRIVATE m)
+    else()
+        target_compile_definitions(${target_name} PRIVATE TERMAGE_VERSION_FROM_GENERATED)
+    endif()
     if(TERMAGE_HAS_THREAD_CPU_CLOCK)
         target_compile_definitions(${target_name} PRIVATE TERMAGE_HAS_THREAD_CPU_CLOCK=1)
     else()
@@ -419,7 +488,7 @@ function(termage_configure_lib target_name)
     termage_apply_warnings(${target_name})
     set_target_properties(${target_name} PROPERTIES
         OUTPUT_NAME termage
-        C_STANDARD 23
+        C_STANDARD ${TERMAGE_C_STANDARD}
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS OFF)
 endfunction()
@@ -435,6 +504,10 @@ target_compile_definitions(termage_bench_static PRIVATE TERMAGE_BENCH_INSTRUMENT
 
 add_library(termage_shared SHARED ${TERMAGE_SOURCES} ${TERMAGE_VENDOR_SOURCES})
 termage_configure_lib(termage_shared)
+if(TERMAGE_TARGET STREQUAL "windows")
+    set_target_properties(termage_static PROPERTIES OUTPUT_NAME termage_static)
+    target_compile_definitions(termage_shared PRIVATE TERMAGE_BUILD_DLL INTERFACE TERMAGE_USE_DLL)
+endif()
 set_target_properties(termage_shared PROPERTIES
     VERSION ${TERMAGE_VERSION_MAJOR}.${TERMAGE_VERSION_MINOR}.${TERMAGE_VERSION_PATCH}
     SOVERSION ${TERMAGE_SOVERSION})
@@ -498,7 +571,7 @@ install(TARGETS termage_static termage_shared
 install(FILES "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage.h"
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage_version.h"
-              "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage_version_generated.h"
+              "${TERMAGE_VERSION_HEADER}"
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bindings/cpp/include/termage"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
@@ -532,15 +605,20 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/termage.pc"
 if(TERMAGE_BUILD_TESTS OR TERMAGE_FUZZING OR TERMAGE_BUILD_CONFORMANCE)
     if(TERMAGE_BUILD_TESTS)
         enable_testing()
-        add_test(NAME termage-version-resolver
-                 COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-version.sh")
+        if(TERMAGE_TARGET STREQUAL "windows")
+            add_test(NAME termage-version-resolver COMMAND "${Python3_EXECUTABLE}"
+                     "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-version.py")
+        else()
+            add_test(NAME termage-version-resolver
+                     COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-version.sh")
+        endif()
     endif()
     add_subdirectory(tests)
 endif()
 
 # Optional timing harness for detection fast paths.
 add_executable(probecap "${CMAKE_CURRENT_SOURCE_DIR}/tools/probecap.c")
-target_link_libraries(probecap PRIVATE termage_static m)
+target_link_libraries(probecap PRIVATE termage_static ${TERMAGE_MATH_LIBRARY})
 if(TERMAGE_SYSTEM_CODEC_LIBRARIES)
     target_link_libraries(probecap PRIVATE ${TERMAGE_SYSTEM_CODEC_LIBRARIES})
 endif()
@@ -553,6 +631,26 @@ set_target_properties(probecap PROPERTIES
     C_EXTENSIONS OFF
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
 
+option(TERMAGE_BUILD_SAMPLES "Build C viewer samples" OFF)
+if(TERMAGE_BUILD_SAMPLES)
+    add_executable(showpng samples/c/showpng.c)
+    target_link_libraries(showpng PRIVATE termage_static ${TERMAGE_MATH_LIBRARY})
+    add_executable(gallery samples/c/gallery.c)
+    target_link_libraries(gallery PRIVATE termage_static ${TERMAGE_MATH_LIBRARY})
+    if(MINGW)
+        target_link_options(showpng PRIVATE -municode)
+        target_link_options(gallery PRIVATE -municode)
+    endif()
+    if(TERMAGE_TARGET STREQUAL "windows")
+        add_executable(windows_smoke samples/c/windows_smoke.c)
+        target_link_libraries(windows_smoke PRIVATE termage_static)
+        if(MINGW)
+            target_link_options(windows_smoke PRIVATE -municode)
+        endif()
+    endif()
+endif()
+
+if(NOT TERMAGE_TARGET STREQUAL "windows")
 add_executable(bench_detect "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/bench-detect.c")
 target_link_libraries(bench_detect PRIVATE termage_static m)
 if(TERMAGE_SYSTEM_CODEC_LIBRARIES)
@@ -584,3 +682,5 @@ set_target_properties(bench_render PROPERTIES
     C_STANDARD_REQUIRED ON
     C_EXTENSIONS OFF
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/benchmarks")
+
+endif()

@@ -1,13 +1,13 @@
 # Termage for Rust
 
-Use [`termage`](termage/README.md) to render images and animations in a Unix
+Use [`termage`](termage/README.md) to render images and animations in a
 terminal. It manages native resources and reports errors through `Result`.
 Use [`termage-sys`](termage-sys/README.md) for direct access to the C API.
-Windows is not supported.
+Native Windows x64 is a target pending emulator validation.
 
 ## Add from GitHub
 
-Install a C compiler and a POSIX shell. The default build compiles the C
+Install a C compiler and a compatible C toolchain. The default build compiles the C
 library and bundled codecs. Add this dependency to your application's
 `Cargo.toml`.
 

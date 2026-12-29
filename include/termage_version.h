@@ -1,7 +1,10 @@
 #ifndef TERMAGE_VERSION_H
 #define TERMAGE_VERSION_H
 
-#if defined(__has_include)
+#if defined(TERMAGE_VERSION_FROM_GENERATED)
+#include <termage_version_generated.h>
+#define TERMAGE_VERSION_RESOLVED 1
+#elif defined(__has_include)
 #if __has_include("termage_version_generated.h")
 #include "termage_version_generated.h"
 #define TERMAGE_VERSION_RESOLVED 1

@@ -1,4 +1,5 @@
 #include "core.h"
+#include "platform/platform.h"
 
 #include <stdlib.h>
 
@@ -70,9 +71,17 @@ const BackendVTable *Backend_Get(termage_protocol protocol)
     case TERMAGE_PROTOCOL_SIXEL:
         return Sixel_GetVTable();
     case TERMAGE_PROTOCOL_ITERM2:
+#if TERMAGE_OS_WINDOWS
+        return NULL;
+#else
         return Iterm2_GetVTable();
+#endif
     case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
+#if TERMAGE_OS_WINDOWS
+        return NULL;
+#else
         return KittyGraphics_GetVTable();
+#endif
     case TERMAGE_PROTOCOL_DOT_CELL:
         return DotCell_GetVTable();
     default:

@@ -1,5 +1,6 @@
 import ctypes
 import re
+import sys
 from pathlib import Path
 
 from cffi import FFI
@@ -33,6 +34,9 @@ else:
 if ctypes.sizeof(ctypes.c_size_t) == ctypes.sizeof(ctypes.c_ulong):
     size_decl = "typedef unsigned long size_t;"
     ptrdiff_decl = "typedef signed long ptrdiff_t;"
+elif ctypes.sizeof(ctypes.c_size_t) == 8:
+    size_decl = "typedef unsigned long long size_t;"
+    ptrdiff_decl = "typedef signed long long ptrdiff_t;"
 else:
     size_decl = "typedef unsigned int size_t;"
     ptrdiff_decl = "typedef signed int ptrdiff_t;"
@@ -148,7 +152,7 @@ termage_status termage_animation_tick(termage_animation *,uint64_t,uint64_t *);
 termage_status termage_animation_stop(termage_animation *);
 """)
 ffibuilder.set_source("termage._ffi", '#include "termage.h"', include_dirs=[csrc],
-                      sources=[f"{csrc}/termage.c"], libraries=["m"], define_macros=version_macros,
-                      extra_compile_args=["-std=c17"])
+                      sources=[f"{csrc}/termage.c"], libraries=[] if sys.platform == "win32" else ["m"], define_macros=version_macros,
+                      extra_compile_args=["/std:c17"] if sys.platform == "win32" else ["-std=c17"])
 if __name__ == "__main__":
     ffibuilder.compile(verbose=True)

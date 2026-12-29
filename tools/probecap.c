@@ -12,9 +12,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "platform/env.h"
+#include "platform/platform.h"
+#if TERMAGE_OS_WINDOWS
+#include <io.h>
+#define STDIN_FILENO 0
+#else
 #include <unistd.h>
-
-extern char **environ;
+#endif
 
 static const char *Cli_ProtocolName(termage_protocol protocol)
 {
@@ -51,9 +56,10 @@ static bool Cli_EnvSet(const char *name)
 
     nameLength = strlen(name);
 
-    for (index = 0; environ != NULL && environ[index] != NULL; ++index)
+    char **envEntries = Platform_Environment();
+    for (index = 0; envEntries != NULL && envEntries[index] != NULL; ++index)
     {
-        const char *entry = environ[index];
+        const char *entry = envEntries[index];
         const char *equals = strchr(entry, '=');
         size_t entryNameLength = equals == NULL ? strlen(entry) : (size_t)(equals - entry);
 
@@ -78,9 +84,10 @@ static const char *Cli_EnvValue(const char *name)
 
     nameLength = strlen(name);
 
-    for (index = 0; environ != NULL && environ[index] != NULL; ++index)
+    char **envEntries = Platform_Environment();
+    for (index = 0; envEntries != NULL && envEntries[index] != NULL; ++index)
     {
-        const char *entry = environ[index];
+        const char *entry = envEntries[index];
         const char *equals = strchr(entry, '=');
         size_t entryNameLength = equals == NULL ? strlen(entry) : (size_t)(equals - entry);
 
@@ -229,6 +236,9 @@ static void Cli_PrintEvidence(const EnvResult *env)
 
 static int Cli_OpenProbeFd(void)
 {
+#if TERMAGE_OS_WINDOWS
+    return -1; /* Windows probes are driven explicitly by the host. */
+#else
     int fd = open("/dev/tty", O_RDWR | O_NOCTTY);
 
     if (fd >= 0)
@@ -237,6 +247,7 @@ static int Cli_OpenProbeFd(void)
     }
 
     return STDIN_FILENO;
+#endif
 }
 
 static void Cli_PrintJson(const Context *ctx, const EnvResult *env, bool kittyVerbose)
@@ -385,16 +396,32 @@ int main(int argc, char **argv)
     if (kittyVerbose)
     {
         /* Match backend QuietMode(): exact "1" enables q=0 on transmit. */
+#if TERMAGE_OS_WINDOWS
+        if (_putenv_s("TERMAGE_KITTY_GRAPHICS_VERBOSE", "1") != 0)
+#else
         if (setenv("TERMAGE_KITTY_GRAPHICS_VERBOSE", "1", 1) != 0)
+#endif
         {
             fprintf(stderr, "probecap: warning: could not set "
                             "TERMAGE_KITTY_GRAPHICS_VERBOSE\n");
         }
     }
 
-    (void)Detect_EnvScan(environ, &env);
+#if TERMAGE_OS_WINDOWS
+    if (probe)
+    {
+        fputs("probecap: Windows requires a host-driven probe API\n", stderr);
+        return 2;
+    }
+#endif
+    (void)Detect_EnvScan(Platform_Environment(), &env);
 
     memset(&config, 0, sizeof config);
+#if TERMAGE_OS_WINDOWS
+    config.write_fd = 1;
+#else
+    config.write_fd = -1;
+#endif
     config.sixel_dither = dither ? 1 : 0;
 
     if (termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK)
@@ -408,10 +435,12 @@ int main(int argc, char **argv)
 
         (void)termage_detect(publicContext, probe ? probeFd : -1);
 
+#if !TERMAGE_OS_WINDOWS
         if (probeFd >= 0 && probeFd != STDIN_FILENO)
         {
             (void)close(probeFd);
         }
+#endif
 
         if (json)
         {

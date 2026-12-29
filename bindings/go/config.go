@@ -1,7 +1,7 @@
 // Copyright 2026 Davidson Nathan
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build unix
+//go:build (unix || windows)
 
 package termage
 
@@ -12,7 +12,8 @@ type WriteFunc func(p []byte) error
 // Config configures a Context. A nil Config in NewContext selects C defaults.
 type Config struct {
 	// WriteFD is the file descriptor used when WriteFunc is nil.
-	// Use -1 for none. Ignored when WriteFunc is set.
+	// Use -1 for none. On Windows this is a C runtime descriptor, not a Go os.File handle.
+	// Ignored when WriteFunc is set.
 	WriteFD int
 
 	// WriteFunc, if non-nil, receives all emitted bytes (preferred over WriteFD).

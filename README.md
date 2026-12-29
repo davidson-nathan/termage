@@ -1,14 +1,15 @@
 # termage
 
 ![Platform: Linux and macOS](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS-0F766E)
+![Windows x64 target](https://img.shields.io/badge/Windows%20x64-Validation%20pending-yellow)
 ![Language: C23](https://img.shields.io/badge/Language-C23-blue)
 ![Bindings: C++, Rust, Go, Python, JavaScript, TypeScript](https://img.shields.io/badge/Bindings-C%2B%2B%20%7C%20Rust%20%7C%20Go%20%7C%20Python%20%7C%20JavaScript%20%7C%20TypeScript-blue)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-**termage** is a Unix-only C library for detecting terminal image protocols,
+**termage** is a C library for detecting terminal image protocols,
 decoding common image formats, and rendering images in terminal applications. It
 provides a C ABI with C++, Rust, Go, Python, JavaScript, and TypeScript
-bindings. Linux is covered by CI.
+bindings. Linux and macOS are covered by CI. Native Windows x64 is a target pending interactive emulator validation. See the [Windows build guide](docs/build-install-package.md#windows-x64-target).
 
 Termage supports six renderers, automatic terminal detection, common still-image
 formats and GIF/WebP animation, and reusable bindings for C++, Rust, Go, Python,

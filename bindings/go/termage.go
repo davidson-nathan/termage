@@ -1,7 +1,7 @@
 // Copyright 2026 Davidson Nathan
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build unix
+//go:build (unix || windows)
 
 // Package termage is the idiomatic Go binding for the termage C library.
 //
@@ -14,7 +14,7 @@
 //   - A finalizer logs if Close was skipped (never silent).
 //   - Contexts are not thread-safe; one context per goroutine, or serialize.
 //
-// Build constraint: unix only (linux, darwin, freebsd, …).
+// Build constraint: Unix or Windows with cgo.
 package termage
 
 /*

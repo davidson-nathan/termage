@@ -1089,15 +1089,20 @@ static int Test_LoopOverrideSuppressesSource(void)
 int main(void)
 {
     if (Test_GifMultiFrame() != 0 || Test_GifDisposal3() != 0 || Test_WebpAnim() != 0
-        || Test_KittyDecodedAnimationPlayback() != 0 || Test_KittyOversizedFiniteFallback() != 0
         || Test_LoopOverrideSuppressesSource() != 0 || Test_HostLoopVirtualClock() != 0
-        || Test_HostLoopNearUint64Max() != 0 || Test_KittyGraphicsProtocolAnimControl() != 0
-        || Test_KittyGraphicsBasicOnlyNoAnimControl() != 0 || Test_KittyGraphicsLiveRootEdit() != 0
-        || Test_KittyGraphicsLiveStopDeletes() != 0 || Test_FeedAndStaticGifStillWorks() != 0
+        || Test_HostLoopNearUint64Max() != 0 || Test_FeedAndStaticGifStillWorks() != 0
         || Test_ByteBudgetRejects() != 0 || Test_StopAndDestroyAfterWriterError() != 0)
-    {
         return 1;
-    }
+#ifndef _WIN32
+    if (Test_KittyDecodedAnimationPlayback() != 0 || Test_KittyOversizedFiniteFallback() != 0
+        || Test_KittyGraphicsProtocolAnimControl() != 0 || Test_KittyGraphicsBasicOnlyNoAnimControl() != 0
+        || Test_KittyGraphicsLiveRootEdit() != 0 || Test_KittyGraphicsLiveStopDeletes() != 0)
+        return 1;
+#else
+    if (0) (void)(Test_KittyDecodedAnimationPlayback() + Test_KittyOversizedFiniteFallback()
+        + Test_KittyGraphicsProtocolAnimControl() + Test_KittyGraphicsBasicOnlyNoAnimControl()
+        + Test_KittyGraphicsLiveRootEdit() + Test_KittyGraphicsLiveStopDeletes());
+#endif
 
     return 0;
 }

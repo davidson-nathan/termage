@@ -147,3 +147,27 @@ The C viewer accepts the same rendering switch: `showpng --dither image.png`. It
 only affects SIXEL palette remapping; the default is off and other protocols
 ignore it. See [protocols/sixel.md](protocols/sixel.md) for SIXEL placement and
 scroll behavior.
+
+## Windows Terminal and Classic Console Host
+
+Native Windows support targets SIXEL and the three text renderers in Windows
+Terminal. Classic Console Host targets Halfblock, BlockFit and Dot-cell when VT
+output and the selected font support them. Kitty and iTerm2 return
+`TERMAGE_STATUS_UNSUPPORTED` on native Windows. SIXEL in Classic Console Host
+is unsupported. Force `TERMAGE_PROTOCOL=blockfit` for text output when needed.
+
+A local console with a nonempty `WT_SESSION` is a SIXEL candidate. The variable
+can be inherited, so it cannot identify the visible emulator. SSH and multiplexer
+environment hints suppress this candidate. Redirected output and callbacks do
+not establish terminal identity. Explicit protocol overrides request the encoder
+and do not verify display support.
+
+Windows reads the visible console viewport for the grid. Cell pixels use
+host-fed responses or explicit overrides when available and otherwise use the
+8×16 fallback. Console output requires VT processing. If activation fails,
+detection returns UNSUPPORTED. The library does not read console input to
+discover capabilities. Font coverage and color depth affect text fidelity.
+
+Interactive verification is pending for both visible emulators. Record the
+Windows build, emulator version, font, compiler, output path, renderer and
+results for resizing, placement, clearing, scrolling and animation separately.

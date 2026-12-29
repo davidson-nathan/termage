@@ -26,10 +26,6 @@
 #error "Unsupported Termage operating system"
 #endif
 
-#if TERMAGE_OS_WINDOWS
-#error "Native Windows support is not enabled"
-#endif
-
 #define TERMAGE_OS_POSIX (TERMAGE_OS_LINUX || TERMAGE_OS_MACOS)
 /* Emscripten provides the POSIX compatibility APIs used by the browser build. */
 #define TERMAGE_HAS_POSIX_COMPAT (TERMAGE_OS_POSIX || TERMAGE_TARGET_EMSCRIPTEN)

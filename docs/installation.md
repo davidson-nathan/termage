@@ -1,6 +1,6 @@
 # Install Termage
 
-Termage supports Unix. Choose your language below for installation commands and
+Choose your language below for installation commands and
 prerequisites. Release archives are available on
 [GitHub Releases](https://github.com/davidson-nathan/termage/releases).
 
@@ -105,7 +105,7 @@ c++ -std=c++20 -Ithird_party/termage -Ithird_party/termage/cpp/include \
 ## Rust
 
 Add the Git dependency to your Cargo project. The build requires a C compiler
-and a POSIX shell. Choose a tag that contains the Rust binding you need.
+for your platform. Choose a tag that contains the Rust binding you need.
 
 ```sh
 cargo add termage --git https://github.com/davidson-nathan/termage.git --tag v0.3.1
@@ -156,3 +156,7 @@ npm install --save-dev @types/node
 
 See the [language quickstarts](bindings.md) for examples and the
 [build and packaging guide](build-install-package.md) for build options.
+
+## Windows x64 target
+
+Build from source using CMake, Python 3.10+, and a C23-capable compiler in a Visual Studio developer shell. See the [Windows build guide](build-install-package.md#windows-x64-target) for commands and current validation status.
