@@ -27,8 +27,13 @@ for target in "${targets[@]}"; do
 	out_dir_for "$target" >/dev/null
 done
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/termage-amalgamation.XXXXXX")
-trap 'rm -r -- "$tmp"' EXIT
+if [[ -n "${TERMAGE_AMALGAMATION_DIR:-}" ]]; then
+    tmp=$TERMAGE_AMALGAMATION_DIR
+    [[ -d "$tmp" ]] || { echo 'error: amalgamation directory must exist' >&2; exit 1; }
+else
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/termage-amalgamation.XXXXXX")
+    trap 'rm -r -- "$tmp"' EXIT
+fi
 python3 tools/amalgamate.py --out-dir "$tmp" \
 	--version "$version" --version-header-fallback
 

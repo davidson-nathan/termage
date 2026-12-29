@@ -77,6 +77,15 @@ NON_PORTABLE_SYSTEM_HEADERS = frozenset(
         # TERMAGE_CODEC_SVG guard so the default amalgamation has no dynamic
         # loader surface or platform-specific requirement.
         "dlfcn.h",
+        "pthread.h",
+        "termios.h",
+        "poll.h",
+        "fcntl.h",
+        "unistd.h",
+        "sys/stat.h",
+        "sys/ioctl.h",
+        "crt_externs.h",
+        "TargetConditionals.h",
     }
 )
 
@@ -167,9 +176,22 @@ STATIC_DEF_RE = re.compile(
 TYPEDEF_CLOSE_RE = re.compile(r"^\s*\}\s*(\w+)\s*;\s*$")
 
 
-def sorted_c_sources(source_dir: Path) -> list[Path]:
-    files = [p for p in source_dir.rglob("*.c") if p.is_file()]
-    return sorted(files, key=lambda p: p.as_posix())
+def source_providers(source_dir: Path) -> dict[Path, str]:
+    manifest = source_dir / "platform/sources.txt"
+    providers = {}
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        provider, relative = line.split(" ", 1)
+        if provider not in {"common", "posix", "linux", "macos"}:
+            raise ValueError(f"unknown source provider: {provider}")
+        path = (source_dir.parent / relative).resolve()
+        if not path.is_file() or path in providers:
+            raise ValueError(f"invalid source entry: {relative}")
+        providers[path] = provider
+    if set(source_dir.rglob("*.c")) != set(providers):
+        raise ValueError("source manifest does not match source tree")
+    return providers
 
 
 def read_text(path: Path) -> str:
@@ -536,7 +558,8 @@ def build_amalgamation(
     if not public_header.is_file():
         raise FileNotFoundError(f"missing public header: {public_header}")
 
-    sources = sorted_c_sources(source_dir)
+    providers = source_providers(source_dir)
+    sources = sorted(providers)
     if not sources:
         raise FileNotFoundError(f"no .c sources under {source_dir}")
 
@@ -655,6 +678,9 @@ def build_amalgamation(
     parts.append("    && !defined(_DEFAULT_SOURCE)\n")
     parts.append("#define _DEFAULT_SOURCE 1\n")
     parts.append("#endif\n")
+    parts.append("#if defined(_POSIX_C_SOURCE) && !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE) && !defined(_WIN32)\n")
+    parts.append("#define _XOPEN_SOURCE 700\n")
+    parts.append("#endif\n")
     parts.append("\n")
     parts.append("/* Amalgamation is always the self-contained vendor build. */\n")
     parts.append("#ifdef TERMAGE_CODEC_JPEG_SYSTEM\n")
@@ -766,7 +792,13 @@ def build_amalgamation(
         rel = src.relative_to(root).as_posix()
         raw_text = "".join(strip_includes(read_text(src)))
         deduped = dedupe_internal_c_text(raw_text, seen_typedefs, seen_forwards)
+        provider = providers[src]
+        if provider != "common":
+            guard = "TERMAGE_HAS_POSIX_COMPAT" if provider == "posix" else f"TERMAGE_OS_{provider.upper()}"
+            parts.append(f"#if {guard}\n")
         emit_section(parts, rel, split_lines(ensure_nl(deduped)))
+        if provider != "common":
+            parts.append("#endif\n")
 
     # Self-test main (opt-in)
     parts.append("#ifdef TERMAGE_AMALGAMATION\n")

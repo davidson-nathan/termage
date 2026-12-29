@@ -18,8 +18,13 @@ out_dir_for() {
     esac
 }
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/termage-amalgamation.XXXXXX")
-trap 'rm -r -- "$tmp"' EXIT
+if [[ -n "${TERMAGE_AMALGAMATION_DIR:-}" ]]; then
+    tmp=$TERMAGE_AMALGAMATION_DIR
+    [[ -d "$tmp" ]] || { echo 'error: amalgamation directory must exist' >&2; exit 1; }
+else
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/termage-amalgamation.XXXXXX")
+    trap 'rm -r -- "$tmp"' EXIT
+fi
 version=$(sh scripts/version.sh fallback)
 changed_version=9.8.7-check
 

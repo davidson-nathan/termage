@@ -1,3 +1,4 @@
+#include "platform/env.h"
 #include "core.h"
 
 #include "codec/codec_svg.h"
@@ -5,9 +6,7 @@
 #include "detect/resp_parser.h"
 #include "passthrough/tmux.h"
 
-#include <errno.h>
 #include <stdlib.h>
-#include <unistd.h>
 
 static bool Context_EqualsIgnoreCase(const char *left, const char *right)
 {
@@ -38,13 +37,13 @@ static bool Context_EqualsIgnoreCase(const char *left, const char *right)
 
 static void Context_ResolveKittyPolicy(Context *context)
 {
-    const char *policy = getenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
+    const char *policy = Platform_Getenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
 
     context->kittyPayloadPolicy = KittyPayloadPolicy_Auto;
     {
-        const char *sshTty = getenv("SSH_TTY");
-        const char *sshConnection = getenv("SSH_CONNECTION");
-        const char *sshClient = getenv("SSH_CLIENT");
+        const char *sshTty = Platform_Getenv("SSH_TTY");
+        const char *sshConnection = Platform_Getenv("SSH_CONNECTION");
+        const char *sshClient = Platform_Getenv("SSH_CLIENT");
 
         context->kittySessionRemote = (sshTty != NULL && sshTty[0] != '\0')
                                       || (sshConnection != NULL && sshConnection[0] != '\0')
@@ -71,7 +70,7 @@ static void Context_ResolveKittyPolicy(Context *context)
         return;
     }
 
-    policy = getenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
+    policy = Platform_Getenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
     if (policy != NULL && policy[0] == '0' && policy[1] == '\0')
     {
         context->kittyPayloadPolicy = KittyPayloadPolicy_Raw;
@@ -80,9 +79,9 @@ static void Context_ResolveKittyPolicy(Context *context)
 
 static bool Context_ResolveSixelScroller(void)
 {
-    const char *term = getenv("TERM");
-    const char *tmux = getenv("TMUX");
-    const char *sty = getenv("STY");
+    const char *term = Platform_Getenv("TERM");
+    const char *tmux = Platform_Getenv("TMUX");
+    const char *sty = Platform_Getenv("STY");
 
     if ((tmux != NULL && tmux[0] != '\0') || (sty != NULL && sty[0] != '\0'))
     {

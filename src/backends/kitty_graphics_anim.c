@@ -1,3 +1,4 @@
+#include "platform/env.h"
 #include "core.h"
 #include "base64.h"
 #include "geometry.h"
@@ -68,7 +69,7 @@ KittyAnimEncodeCounters KittyGraphicsAnim_DebugGetEncodeCounters(const Animation
 
 int KittyGraphicsAnim_QuietMode(void)
 {
-    const char *verbose = getenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
+    const char *verbose = Platform_Getenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
 
     if (verbose != NULL && verbose[0] == '1' && verbose[1] == '\0')
     {

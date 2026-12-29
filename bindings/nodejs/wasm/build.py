@@ -39,11 +39,21 @@ def main():
     webp = [ROOT / p for p in re.findall(r'\$\{CMAKE_CURRENT_SOURCE_DIR\}/([^"\s]+)', webp_list[1])]
     if not webp:
         raise RuntimeError('Empty WebP source list')
-    sources = sorted((ROOT / 'src').rglob('*.c')) + [ROOT / 'vendor/miniz/miniz.c',
+    # The browser target uses the common and Emscripten-compatible POSIX providers.
+    entries = (ROOT / 'src/platform/sources.txt').read_text().splitlines()
+    sources = []
+    for entry in entries:
+        if not entry or entry.startswith('#'):
+            continue
+        provider, path = entry.split(' ', 1)
+        if provider in ('common', 'posix'):
+            sources.append(ROOT / path)
+    sources += [ROOT / 'vendor/miniz/miniz.c',
         ROOT / 'vendor/jpeg/stb_image_impl.c'] + webp + [HERE / 'src/bridge.c']
     includes = ['include', 'src', 'src/core', 'src/backends', 'src/codec', 'src/detect',
                 'src/passthrough', 'vendor/miniz', 'vendor/jpeg', 'vendor/webp']
-    flags = ['-O2', '-std=c17', '-D_DEFAULT_SOURCE=1', '-DMINIZ_NO_STDIO']
+    flags = ['-O2', '-std=c17', '-D_DEFAULT_SOURCE=1', '-DMINIZ_NO_STDIO',
+             f'-ffile-prefix-map={ROOT}=.']
     flags += ['-I' + str(local_include)] + ['-I' + str(ROOT / path) for path in includes]
 
     def compile_source(item):

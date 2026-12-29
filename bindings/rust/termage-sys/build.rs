@@ -7,7 +7,7 @@
 //! (`bindings/rust/termage-sys` → `../../..`).
 
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
@@ -133,16 +133,28 @@ fn main() {
         .flag_if_supported("-Wextra")
         .flag_if_supported("-Wno-unused-parameter");
 
-    let mut src_files = collect_c_files(&src);
-    src_files.sort();
+    let target_os = env::var("CARGO_CFG_TARGET_OS").expect("missing target OS");
     assert!(
-        !src_files.is_empty(),
-        "termage-sys: no C sources under {}",
-        src.display()
+        matches!(target_os.as_str(), "linux" | "macos"),
+        "unsupported Termage target: {target_os}"
     );
-    for f in &src_files {
-        println!("cargo:rerun-if-changed={}", f.display());
-        core.file(f);
+    let manifest = root.join("src/platform/sources.txt");
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    let entries = std::fs::read_to_string(&manifest).expect("cannot read source manifest");
+    for line in entries
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    {
+        let (provider, relative) = line.split_once(' ').expect("invalid source entry");
+        assert!(
+            matches!(provider, "common" | "posix" | "linux" | "macos"),
+            "unknown provider"
+        );
+        if provider == "common" || provider == "posix" || provider == target_os {
+            let path = root.join(relative);
+            println!("cargo:rerun-if-changed={}", path.display());
+            core.file(path);
+        }
     }
     core.compile("termage_core");
 
@@ -221,21 +233,4 @@ fn main() {
 
     // libwebp / math helpers.
     println!("cargo:rustc-link-lib=m");
-}
-
-fn collect_c_files(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return out,
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            out.extend(collect_c_files(&path));
-        } else if path.extension().and_then(|e| e.to_str()) == Some("c") {
-            out.push(path);
-        }
-    }
-    out
 }

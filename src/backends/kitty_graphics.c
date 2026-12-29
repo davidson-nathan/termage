@@ -1,33 +1,16 @@
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE)
-#define _XOPEN_SOURCE 700
-#endif
-
+#include "platform/env.h"
 #include "core.h"
 #include "codec/codec.h"
 #include "geometry.h"
 #include "png_encode.h"
 #include "base64.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <time.h>
-#include <unistd.h>
 
-#ifndef TERMAGE_PATH_MAX
-#ifdef PATH_MAX
-#define TERMAGE_PATH_MAX PATH_MAX
-#else
+/* Maximum inline path storage for the optional file transport. */
 #define TERMAGE_PATH_MAX 4096
-#endif
-#endif
 
 /* Kitty graphics protocol backend (APC: ESC _ G ... ESC \).
  *
@@ -80,7 +63,7 @@ static termage_status KittyGraphics_EmitCUP(Context *context, uint32_t row, uint
 
 static int KittyGraphics_QuietMode(void)
 {
-    const char *verbose = getenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
+    const char *verbose = Platform_Getenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
 
     if (verbose != NULL && verbose[0] == '1' && verbose[1] == '\0')
     {
@@ -92,19 +75,19 @@ static int KittyGraphics_QuietMode(void)
 
 static bool KittyGraphics_EnvNonEmpty(const char *name)
 {
-    const char *value = getenv(name);
+    const char *value = Platform_Getenv(name);
 
     return value != NULL && value[0] != '\0';
 }
 
 static bool KittyGraphics_EnvPresent(const char *name)
 {
-    return getenv(name) != NULL;
+    return Platform_Getenv(name) != NULL;
 }
 
 static bool KittyGraphics_EnvEquals(const char *name, const char *expected)
 {
-    const char *value = getenv(name);
+    const char *value = Platform_Getenv(name);
 
     return value != NULL && expected != NULL && strcmp(value, expected) == 0;
 }
@@ -119,7 +102,7 @@ static bool KittyGraphics_IsKonsole(void)
 
 static bool KittyGraphics_IsKittyTerminal(void)
 {
-    const char *term = getenv("TERM");
+    const char *term = Platform_Getenv("TERM");
 
     if (KittyGraphics_EnvNonEmpty("KITTY_WINDOW_ID"))
     {
@@ -160,135 +143,11 @@ static bool KittyGraphics_AllowsFileTransport(void)
     return KittyGraphics_IsKittyTerminal() || KittyGraphics_IsGhostty();
 }
 
-/* Darwin hides the timespec members when only POSIX interfaces are enabled. */
-static struct timespec KittyGraphics_FileModificationTime(const struct stat *fileStat)
+static bool KittyGraphics_LocalFilePath(const Image *image, char *out, size_t capacity)
 {
-#if defined(__APPLE__) && defined(_POSIX_C_SOURCE) && !defined(_DARWIN_C_SOURCE)
-    struct timespec result = {fileStat->st_mtime, fileStat->st_mtimensec};
-    return result;
-#elif defined(__APPLE__)
-    return fileStat->st_mtimespec;
-#else
-    return fileStat->st_mtim;
-#endif
-}
-
-static struct timespec KittyGraphics_FileChangeTime(const struct stat *fileStat)
-{
-#if defined(__APPLE__) && defined(_POSIX_C_SOURCE) && !defined(_DARWIN_C_SOURCE)
-    struct timespec result = {fileStat->st_ctime, fileStat->st_ctimensec};
-    return result;
-#elif defined(__APPLE__)
-    return fileStat->st_ctimespec;
-#else
-    return fileStat->st_ctim;
-#endif
-}
-
-static bool KittyGraphics_TimestampsMatch(const struct timespec *actual,
-                                          const struct timespec *expected)
-{
-    return actual->tv_sec == expected->tv_sec && actual->tv_nsec == expected->tv_nsec;
-}
-
-static bool KittyGraphics_FileStatMatches(const struct stat *actual, const struct stat *expected)
-{
-    struct timespec actualModificationTime;
-    struct timespec expectedModificationTime;
-    struct timespec actualChangeTime;
-    struct timespec expectedChangeTime;
-
-    if (actual == NULL || expected == NULL || !S_ISREG(actual->st_mode)
-        || actual->st_dev != expected->st_dev || actual->st_ino != expected->st_ino
-        || actual->st_size != expected->st_size)
-    {
-        return false;
-    }
-
-    actualModificationTime = KittyGraphics_FileModificationTime(actual);
-    expectedModificationTime = KittyGraphics_FileModificationTime(expected);
-    actualChangeTime = KittyGraphics_FileChangeTime(actual);
-    expectedChangeTime = KittyGraphics_FileChangeTime(expected);
-
-    return KittyGraphics_TimestampsMatch(&actualModificationTime, &expectedModificationTime)
-           && KittyGraphics_TimestampsMatch(&actualChangeTime, &expectedChangeTime);
-}
-
-/* Kitty t=f is resolved against the terminal process cwd, not the client
- * cwd. Relative paths therefore silently fail to display. */
-static bool KittyGraphics_LocalFilePath(const Image *image, char *out, size_t outSize)
-{
-    static const uint8_t k_pngSignature[8] = {0x89u, 0x50u, 0x4Eu, 0x47u,
-                                              0x0Du, 0x0Au, 0x1Au, 0x0Au};
-    struct stat fileInfo;
-    uint8_t signature[sizeof k_pngSignature];
-    int descriptor;
-    size_t offset = 0U;
-
-    if (image == NULL || out == NULL || outSize == 0U || image->sourcePath == NULL
-        || image->sourceAbsolutePath == NULL || !image->sourceFileStatValid
-        || realpath(image->sourcePath, out) == NULL || strcmp(out, image->sourceAbsolutePath) != 0)
-    {
-        return false;
-    }
-
-    /* The payload is base64 encoded, but reject control characters anyway so
-     * a future non-base64 path transport cannot turn a retained path into an
-     * escape sequence. */
-    for (const unsigned char *cursor = (const unsigned char *)out; *cursor != '\0'; ++cursor)
-    {
-        if (*cursor < 0x20u || *cursor == 0x7Fu)
-        {
-            return false;
-        }
-    }
-
-    descriptor = open(out, O_RDONLY);
-
-    if (descriptor < 0)
-    {
-        return false;
-    }
-
-    if (fstat(descriptor, &fileInfo) < 0
-        || !KittyGraphics_FileStatMatches(&fileInfo, &image->sourceFileStat)
-        || fileInfo.st_size < (off_t)sizeof k_pngSignature
-        || (uintmax_t)fileInfo.st_size > (uintmax_t)TERMAGE_MAX_FILE_BYTES)
-    {
-        (void)close(descriptor);
-        return false;
-    }
-
-    while (offset < sizeof signature)
-    {
-        ssize_t readCount = read(descriptor, signature + offset, sizeof signature - offset);
-
-        if (readCount < 0)
-        {
-            if (errno == EINTR)
-            {
-                continue;
-            }
-
-            (void)close(descriptor);
-            return false;
-        }
-
-        if (readCount == 0)
-        {
-            (void)close(descriptor);
-            return false;
-        }
-
-        offset += (size_t)readCount;
-    }
-
-    if (close(descriptor) < 0 || memcmp(signature, k_pngSignature, sizeof k_pngSignature) != 0)
-    {
-        return false;
-    }
-
-    return true;
+    return image != NULL && image->sourceFileStatValid &&
+           Platform_ValidatePngPath(image->sourcePath, image->sourceAbsolutePath,
+                                    &image->sourceFileStat, out, capacity);
 }
 
 static bool KittyGraphics_HasRetainedPng(const Image *image)

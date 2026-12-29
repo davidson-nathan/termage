@@ -1,12 +1,8 @@
-#ifdef TERMAGE_BENCH_INSTRUMENT
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 #include "geometry.h"
 
 #include <stdlib.h>
 #ifdef TERMAGE_BENCH_INSTRUMENT
-#include <time.h>
+#include "platform/time.h"
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -502,15 +498,13 @@ TERMAGE_SCALE_BOX_BUFFER_IMPL(const Image *src, uint32_t width, uint32_t height,
 termage_status Scale_BoxToBuffer(const Image *src, uint32_t width, uint32_t height,
                                  uint8_t *outPixels, size_t outCapacity)
 {
-    struct timespec start;
-    struct timespec end;
+    uint64_t start, end;
+    bool timed = Platform_ThreadCpuNs(&start);
     termage_status status;
 
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
     status = Scale_BoxToBufferImpl(src, width, height, outPixels, outCapacity);
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
-    BenchTiming_RecordScaleComposite(((double)(end.tv_sec - start.tv_sec) * 1000.0)
-                                     + ((double)(end.tv_nsec - start.tv_nsec) / 1000000.0));
+    if (timed && Platform_ThreadCpuNs(&end) && end >= start)
+        BenchTiming_RecordScaleComposite((double)(end - start) / 1000000.0);
     return status;
 }
 #endif
@@ -659,14 +653,12 @@ TERMAGE_COMPOSITE_IMPL(Image *image, uint32_t bgRgba)
 #ifdef TERMAGE_BENCH_INSTRUMENT
 void Composite_OverBg(Image *image, uint32_t bgRgba)
 {
-    struct timespec start;
-    struct timespec end;
+    uint64_t start, end;
+    bool timed = Platform_ThreadCpuNs(&start);
 
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
     Composite_OverBgImpl(image, bgRgba);
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
-    BenchTiming_RecordScaleComposite(((double)(end.tv_sec - start.tv_sec) * 1000.0)
-                                     + ((double)(end.tv_nsec - start.tv_nsec) / 1000000.0));
+    if (timed && Platform_ThreadCpuNs(&end) && end >= start)
+        BenchTiming_RecordScaleComposite((double)(end - start) / 1000000.0);
 }
 #endif
 

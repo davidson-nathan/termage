@@ -1,25 +1,14 @@
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 #include "core.h"
 #include "detect/probe.h"
 #include "detect/resp_parser.h"
-#include "detect/termios_util.h"
+#include "platform/terminal.h"
 #include "geometry.h"
 
 #include "quantize.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <limits.h>
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
-#include <time.h>
-#include <unistd.h>
 
 /* SIXEL graphics backend.
  *
@@ -352,329 +341,9 @@ static termage_status Sixel_EncodeGraphicsAlloc(Buffer *buffer, const QuantizeRe
     return status;
 }
 
-static int Sixel_RemainingMs(const struct timespec *now, const struct timespec *deadline)
-{
-    int64_t seconds;
-    int64_t nanoseconds;
-    int64_t milliseconds;
-
-    if (now->tv_sec > deadline->tv_sec
-        || (now->tv_sec == deadline->tv_sec && now->tv_nsec >= deadline->tv_nsec))
-    {
-        return 0;
-    }
-
-    seconds = (int64_t)(deadline->tv_sec - now->tv_sec);
-    nanoseconds = (int64_t)(deadline->tv_nsec - now->tv_nsec);
-
-    if (nanoseconds < 0)
-    {
-        seconds -= 1;
-        nanoseconds += 1000000000LL;
-    }
-
-    milliseconds = seconds * 1000LL + nanoseconds / 1000000LL;
-    return milliseconds > 50LL ? 50 : (int)milliseconds;
-}
-
-static bool Sixel_WriteQuery(int fd)
-{
-    static const char query[] = "\x1b[6n";
-    size_t offset = 0u;
-
-    while (offset < sizeof query - 1u)
-    {
-        ssize_t written = write(fd, query + offset, (sizeof query - 1u) - offset);
-
-        if (written > 0)
-        {
-            offset += (size_t)written;
-        }
-        else if (written < 0 && errno == EINTR)
-        {
-            continue;
-        }
-        else
-        {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-static int Sixel_OpenQueryFd(const Context *context)
-{
-    int flags;
-    int accessMode;
-    int queryFd;
-    char writeTty[PATH_MAX];
-    char queryTty[PATH_MAX];
-
-    if (context == NULL || context->writeFn != NULL || context->writeFd < 0
-        || isatty(context->writeFd) == 0)
-    {
-        return -1;
-    }
-
-    flags = fcntl(context->writeFd, F_GETFL);
-
-    if (flags < 0)
-    {
-        return -1;
-    }
-
-    accessMode = flags & O_ACCMODE;
-
-    if (accessMode == O_RDWR)
-    {
-        /* A read/write fd is the preferred path.  This is also the only path
-         * available to embedders using a pty without a controlling terminal. */
-        return context->writeFd;
-    }
-
-    /* stdout is commonly O_WRONLY even when it names the controlling tty.
-     * Query through /dev/tty only when it resolves to the exact same tty; a
-     * different controlling terminal must never receive a cursor query. */
-    queryFd = open("/dev/tty", O_RDWR | O_NOCTTY);
-
-    if (queryFd < 0 || isatty(queryFd) == 0)
-    {
-        if (queryFd >= 0)
-        {
-            (void)close(queryFd);
-        }
-
-        return -1;
-    }
-
-    if (ttyname_r(context->writeFd, writeTty, sizeof writeTty) != 0
-        || ttyname_r(queryFd, queryTty, sizeof queryTty) != 0 || strcmp(writeTty, queryTty) != 0)
-    {
-        (void)close(queryFd);
-        return -1;
-    }
-
-    return queryFd;
-}
-
-static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut, uint32_t *colOut)
-{
-    RespParser *parser;
-    TermiosSaved saved;
-    struct timespec start;
-    struct timespec deadline;
-    int originalFlags;
-    int queryFd = -1;
-    bool flagsChanged = false;
-    bool closeQueryFd = false;
-    bool found = false;
-
-    if (context == NULL || rowOut == NULL || colOut == NULL || context->emitBuffer.count != 0u)
-    {
-        return false;
-    }
-
-    queryFd = Sixel_OpenQueryFd(context);
-
-    if (queryFd < 0)
-    {
-        return false;
-    }
-
-    closeQueryFd = queryFd != context->writeFd;
-
-    parser = context->sixelParser;
-
-    if (parser == NULL)
-    {
-        parser = malloc(sizeof *parser);
-
-        if (parser == NULL || !RespParser_Init(parser))
-        {
-            free(parser);
-
-            if (closeQueryFd)
-            {
-                (void)close(queryFd);
-            }
-
-            return false;
-        }
-
-        context->sixelParser = parser;
-    }
-    else if (!RespParser_Init(parser))
-    {
-        if (closeQueryFd)
-        {
-            (void)close(queryFd);
-        }
-        return false;
-    }
-
-    if (!Termios_SaveRaw(queryFd, &saved))
-    {
-        if (closeQueryFd)
-        {
-            (void)close(queryFd);
-        }
-        return false;
-    }
-
-    originalFlags = fcntl(queryFd, F_GETFL);
-
-    if (originalFlags < 0
-        || ((originalFlags & O_NONBLOCK) == 0
-            && fcntl(queryFd, F_SETFL, originalFlags | O_NONBLOCK) != 0))
-    {
-        Termios_Restore(queryFd, &saved);
-        if (closeQueryFd)
-        {
-            (void)close(queryFd);
-        }
-        return false;
-    }
-
-    flagsChanged = (originalFlags & O_NONBLOCK) == 0;
-
-    if (!Sixel_WriteQuery(queryFd) || clock_gettime(CLOCK_MONOTONIC, &start) != 0)
-    {
-        goto done;
-    }
-
-    deadline = start;
-    deadline.tv_nsec += 50000000L;
-
-    if (deadline.tv_nsec >= 1000000000L)
-    {
-        deadline.tv_sec += 1;
-        deadline.tv_nsec -= 1000000000L;
-    }
-
-    for (;;)
-    {
-        struct timespec now;
-        struct pollfd pollFd;
-        int timeout;
-
-        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-        {
-            break;
-        }
-
-        timeout = Sixel_RemainingMs(&now, &deadline);
-
-        if (timeout == 0)
-        {
-            break;
-        }
-
-        pollFd.fd = queryFd;
-        pollFd.events = POLLIN;
-        pollFd.revents = 0;
-
-        if (poll(&pollFd, 1u, timeout) < 0)
-        {
-            if (errno == EINTR)
-            {
-                continue;
-            }
-            break;
-        }
-
-        if ((pollFd.revents & (POLLIN | POLLHUP | POLLERR)) == 0)
-        {
-            continue;
-        }
-
-        for (;;)
-        {
-            uint8_t bytes[256];
-            ssize_t count = read(queryFd, bytes, sizeof bytes);
-            ssize_t index;
-
-            if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-            {
-                break;
-            }
-
-            if (count <= 0)
-            {
-                break;
-            }
-
-            for (index = 0; index < count; ++index)
-            {
-                RespEvent event;
-
-                RespParser_Feed(parser, bytes[index]);
-
-                while (RespParser_Poll(parser, &event))
-                {
-                    if (event.kind == RespEvent_CursorReport)
-                    {
-                        *rowOut = event.a;
-                        *colOut = event.b;
-                        found = true;
-                    }
-                    else if (event.kind == RespEvent_Passthrough
-                             && !Buffer_AppendByte(&context->probePassthrough, event.byte))
-                    {
-                        found = false;
-                    }
-                }
-            }
-
-            if (found)
-            {
-                goto done;
-            }
-        }
-
-        if (found)
-        {
-            break;
-        }
-    }
-
-done:
-    RespParser_Finish(parser);
-
-    {
-        RespEvent event;
-
-        while (RespParser_Poll(parser, &event))
-        {
-            if (event.kind == RespEvent_CursorReport)
-            {
-                *rowOut = event.a;
-                *colOut = event.b;
-                found = true;
-            }
-            else if (event.kind == RespEvent_Passthrough)
-            {
-                (void)Buffer_AppendByte(&context->probePassthrough, event.byte);
-            }
-        }
-    }
-
-    if (flagsChanged)
-    {
-        (void)fcntl(queryFd, F_SETFL, originalFlags);
-    }
-
-    Termios_Restore(queryFd, &saved);
-    if (closeQueryFd)
-    {
-        (void)close(queryFd);
-    }
-    return found;
-}
-
 static uint32_t Sixel_QueryGridRows(const Context *context)
 {
-    struct winsize size;
+    PlatformWindow size;
 
     if (context == NULL)
     {
@@ -683,9 +352,9 @@ static uint32_t Sixel_QueryGridRows(const Context *context)
 
     memset(&size, 0, sizeof size);
 
-    if (context->writeFd >= 0 && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_row > 0)
+    if (Platform_Window(context->writeFd, &size) && size.rows > 0U)
     {
-        return (uint32_t)size.ws_row;
+        return (uint32_t)size.rows;
     }
 
     if ((context->probeResolvedMask & PROBE_RESOLVED_GRID) != 0 && context->metrics.grid_rows > 0u)
@@ -845,7 +514,7 @@ termage_status Sixel_PrepareSession(Context *context)
      * save marker and before any synchronized region can be opened. Frame
      * submission uses this prepared geometry and never reads the input tty. */
     if (context->sixelIsScroller && context->sixelGridRows > 0u
-        && Sixel_QueryCursor(context, &context->sixelCursorRow, &context->sixelCursorCol))
+        && Platform_QueryCursor(context, &context->sixelCursorRow, &context->sixelCursorCol))
     {
         context->sixelCursorValid = true;
     }
@@ -1296,7 +965,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         else if (!context->embedded && context->sixelIsScroller)
         {
             gridRows = Sixel_QueryGridRows(context);
-            haveCursor = gridRows > 0u && Sixel_QueryCursor(context, &cursorRow, &cursorCol);
+            haveCursor = gridRows > 0u && Platform_QueryCursor(context, &cursorRow, &cursorCol);
         }
 
         if (haveCursor && gridRows > 0u)
@@ -1375,7 +1044,7 @@ static termage_status Sixel_ClearScreen(Context *context)
     termage_status status;
     uint32_t cols = 0U;
     uint32_t rows = 0U;
-    struct winsize size;
+    PlatformWindow size;
 
     if (context == NULL)
     {
@@ -1383,11 +1052,11 @@ static termage_status Sixel_ClearScreen(Context *context)
     }
 
     memset(&size, 0, sizeof size);
-    if (context->writeFn == NULL && context->writeFd >= 0 && isatty(context->writeFd) != 0
-        && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_col > 0U && size.ws_row > 0U)
+    if (context->writeFn == NULL && Platform_IsTty(context->writeFd)
+        && Platform_Window(context->writeFd, &size) && size.cols > 0U && size.rows > 0U)
     {
-        cols = (uint32_t)size.ws_col;
-        rows = (uint32_t)size.ws_row;
+        cols = (uint32_t)size.cols;
+        rows = (uint32_t)size.rows;
     }
     else if (context->windowGridCols > 0U && context->windowGridRows > 0U)
     {

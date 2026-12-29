@@ -31,6 +31,11 @@ def copy_working_tree(dest):
 
 
 def add_legacy_harness(dest):
+    # The historical tree needs the current optional clock adapter for the harness.
+    platform = dest / "src/platform"
+    platform.mkdir(parents=True, exist_ok=True)
+    for name in ("platform.h", "time.h", "time_posix.c"):
+        shutil.copy2(ROOT / "src/platform" / name, platform / name)
     # The specified historical commit predates bench_render and its timing hooks.
     (dest / "benchmarks").mkdir(exist_ok=True)
     shutil.copy2(ROOT / "benchmarks/bench-render.c", dest / "benchmarks/bench-render.c")
@@ -60,24 +65,24 @@ def add_legacy_harness(dest):
         if text.count(old) != 1:
             raise RuntimeError("Legacy scale adapter needs updating")
         text = text.replace(old, new)
-    scale.write_text("#define _POSIX_C_SOURCE 200809L\n#include <time.h>\n" + text + """
+    scale.write_text('#define TERMAGE_BENCH_INSTRUMENT 1\n#include "platform/time.h"\n' + text + """
 termage_status Scale_BoxToBuffer(const Image *src, uint32_t width, uint32_t height,
                                 uint8_t *outPixels, size_t outCapacity)
 {
-    struct timespec start, end;
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
+    uint64_t start, end;
+    bool timed = Platform_ThreadCpuNs(&start);
     termage_status status = Scale_BoxToBufferImpl(src, width, height, outPixels, outCapacity);
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
-    BenchTiming_RecordScaleComposite((double)(end.tv_sec-start.tv_sec)*1000.0 + (double)(end.tv_nsec-start.tv_nsec)/1000000.0);
+    if (timed && Platform_ThreadCpuNs(&end) && end >= start)
+        BenchTiming_RecordScaleComposite((double)(end - start) / 1000000.0);
     return status;
 }
 void Composite_OverBg(Image *image, uint32_t bgRgba)
 {
-    struct timespec start, end;
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
+    uint64_t start, end;
+    bool timed = Platform_ThreadCpuNs(&start);
     Composite_OverBgImpl(image, bgRgba);
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
-    BenchTiming_RecordScaleComposite((double)(end.tv_sec-start.tv_sec)*1000.0 + (double)(end.tv_nsec-start.tv_nsec)/1000000.0);
+    if (timed && Platform_ThreadCpuNs(&end) && end >= start)
+        BenchTiming_RecordScaleComposite((double)(end - start) / 1000000.0);
 }
 """)
     with (dest / "CMakeLists.txt").open("a") as stream:

@@ -1,3 +1,5 @@
+#include "platform/platform.h"
+#if TERMAGE_HAS_POSIX_COMPAT
 #include "detect/termios_util.h"
 
 #include <stddef.h>
@@ -46,3 +48,5 @@ void Termios_Restore(int fd, const TermiosSaved *saved)
 
     (void)tcsetattr(fd, TCSANOW, &saved->original);
 }
+
+#endif

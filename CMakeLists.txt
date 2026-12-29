@@ -8,6 +8,14 @@ endif()
 
 project(termage LANGUAGES C)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(TERMAGE_TARGET linux)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    set(TERMAGE_TARGET macos)
+else()
+    message(FATAL_ERROR "Unsupported Termage target: ${CMAKE_SYSTEM_NAME}")
+endif()
+
 find_program(TERMAGE_GIT_EXECUTABLE git)
 if(TERMAGE_GIT_EXECUTABLE)
     foreach(git_path IN ITEMS HEAD packed-refs refs refs/tags)
@@ -254,8 +262,35 @@ else()
     set(TERMAGE_PKGCONFIG_REQUIRES_PRIVATE_TEXT "")
 endif()
 
-file(GLOB_RECURSE TERMAGE_SOURCES CONFIGURE_DEPENDS
-     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c")
+# Shared with the Rust build and amalgamator. Each source has one provider.
+set(TERMAGE_SOURCE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/sources.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TERMAGE_SOURCE_MANIFEST}")
+file(STRINGS "${TERMAGE_SOURCE_MANIFEST}" TERMAGE_SOURCE_ENTRIES)
+set(TERMAGE_SOURCES)
+foreach(entry IN LISTS TERMAGE_SOURCE_ENTRIES)
+    if(entry MATCHES "^#" OR entry STREQUAL "")
+        continue()
+    endif()
+    if(NOT entry MATCHES "^(common|posix|linux|macos) (src/.+\\.c)$")
+        message(FATAL_ERROR "Invalid Termage source entry: ${entry}")
+    endif()
+    set(provider "${CMAKE_MATCH_1}")
+    set(source "${CMAKE_MATCH_2}")
+    if(provider STREQUAL "common" OR provider STREQUAL "posix" OR provider STREQUAL TERMAGE_TARGET)
+        list(APPEND TERMAGE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${source}")
+    endif()
+endforeach()
+
+include(CheckSymbolExists)
+include(CMakePushCheckState)
+cmake_push_check_state(RESET)
+set(CMAKE_REQUIRED_DEFINITIONS -D_POSIX_C_SOURCE=200809L)
+check_symbol_exists(clock_gettime "time.h" TERMAGE_HAS_POSIX_CLOCK_GETTIME)
+if(NOT TERMAGE_HAS_POSIX_CLOCK_GETTIME)
+    message(FATAL_ERROR "Termage requires clock_gettime for monotonic deadlines")
+endif()
+check_symbol_exists(CLOCK_THREAD_CPUTIME_ID "time.h" TERMAGE_HAS_THREAD_CPU_CLOCK)
+cmake_pop_check_state()
 
 # Vendor sources compile without -Werror / strict warnings. Listed
 # explicitly for determinism.
@@ -374,6 +409,11 @@ function(termage_configure_lib target_name)
     # the library targets themselves so shared consumers do not need to add a
     # dependency that is intentionally private in termage.pc.
     target_link_libraries(${target_name} PRIVATE m)
+    if(TERMAGE_HAS_THREAD_CPU_CLOCK)
+        target_compile_definitions(${target_name} PRIVATE TERMAGE_HAS_THREAD_CPU_CLOCK=1)
+    else()
+        target_compile_definitions(${target_name} PRIVATE TERMAGE_HAS_THREAD_CPU_CLOCK=0)
+    endif()
     # Termage reads files itself and only uses miniz on memory buffers.
     target_compile_definitions(${target_name} PRIVATE MINIZ_NO_STDIO)
     termage_apply_warnings(${target_name})

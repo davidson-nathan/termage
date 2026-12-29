@@ -216,10 +216,10 @@ void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size, ImageFor
 }
 
 void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
-                                    const struct stat *fileStat)
+                                    const PlatformFileStamp *fileStat)
 {
     if (image == NULL || absolutePathOwned == NULL || fileStat == NULL
-        || !S_ISREG(fileStat->st_mode))
+        || !fileStat->regular)
     {
         free(absolutePathOwned);
         return;

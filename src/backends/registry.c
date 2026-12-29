@@ -1,8 +1,6 @@
 #include "core.h"
 
-#include <errno.h>
 #include <stdlib.h>
-#include <unistd.h>
 
 static termage_status Backend_StubDraw(Context *context, const Image *image,
                                        const termage_placement *placement)

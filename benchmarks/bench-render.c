@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "core.h"
+#include "platform/time.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -283,24 +284,14 @@ static int Bench_ParseOptions(int argc, char **argv, BenchOptions *options)
 
 static double Bench_WallNowMs(void)
 {
-    struct timespec ts;
-
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-    {
-        return 0.0;
-    }
-    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1000000.0;
+    uint64_t ns;
+    return Platform_MonotonicNs(&ns) ? (double)ns / 1000000.0 : -1.0;
 }
 
 static double Bench_CpuNowMs(void)
 {
-    struct timespec ts;
-
-    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0)
-    {
-        return 0.0;
-    }
-    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1000000.0;
+    uint64_t ns;
+    return Platform_ThreadCpuNs(&ns) ? (double)ns / 1000000.0 : -1.0;
 }
 
 static void Bench_WaitUntil(uint64_t dueMs)
@@ -310,7 +301,7 @@ static void Bench_WaitUntil(uint64_t dueMs)
         double now = Bench_WallNowMs();
         struct timespec delay;
 
-        if (now >= (double)dueMs)
+        if (now < 0.0 || now >= (double)dueMs)
         {
             return;
         }
@@ -339,7 +330,10 @@ static int Bench_Write(void *userData, const void *data, size_t size)
         return -1;
     }
     sink->bytes += (uint64_t)size;
-    sink->writeMs += Bench_CpuNowMs() - start;
+    double end = Bench_CpuNowMs();
+    if (start < 0.0 || end < start)
+        return -1;
+    sink->writeMs += end - start;
     return 0;
 }
 
@@ -628,10 +622,12 @@ static int Bench_RunOne(const BenchOptions *options, termage_protocol protocol,
         {
             Bench_WaitUntil(nextDue);
         }
-        nowMs = (uint64_t)Bench_WallNowMs();
         BenchTiming_Reset();
         start = Bench_WallNowMs();
         cpuStart = Bench_CpuNowMs();
+        if (start < 0.0 || cpuStart < 0.0)
+            break;
+        nowMs = (uint64_t)start;
         if (animationMode)
         {
             status = frame == 0U ? termage_animation_play(animation, &placement, nowMs, &nextDue)
@@ -646,8 +642,12 @@ static int Bench_RunOne(const BenchOptions *options, termage_protocol protocol,
                 status = termage_flush(context);
             }
         }
-        cpuElapsed = Bench_CpuNowMs() - cpuStart;
-        elapsed = Bench_WallNowMs() - start;
+        double cpuEnd = Bench_CpuNowMs();
+        double wallEnd = Bench_WallNowMs();
+        if (cpuEnd < cpuStart || wallEnd < start)
+            break;
+        cpuElapsed = cpuEnd - cpuStart;
+        elapsed = wallEnd - start;
         if (status != TERMAGE_STATUS_OK)
         {
             break;
@@ -830,6 +830,12 @@ int main(int argc, char **argv)
     BenchWorkload workload;
     size_t index;
     int first = 1;
+
+    if (Bench_WallNowMs() < 0.0 || Bench_CpuNowMs() < 0.0)
+    {
+        fputs("benchmark clocks unavailable\n", stderr);
+        return 77;
+    }
 
     if (!Bench_ParseOptions(argc, argv, &options))
     {

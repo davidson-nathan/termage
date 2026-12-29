@@ -1,15 +1,12 @@
 #include "detect/detect.h"
 
 #include "detect/probe.h"
-#include "detect/termios_util.h"
+#include "platform/terminal.h"
+#include "platform/env.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
-
-extern char **environ;
 
 static bool Detect_EnvValue(char *const *envp, const char *name, const char **value)
 {
@@ -797,7 +794,6 @@ termage_status termage_detect(termage_context *context, int tty_fd)
 {
     Context *ctx = (Context *)context;
     EnvResult env;
-    TermiosSaved saved;
     termage_status status;
     bool canProbe;
     DetectProbeMode probeMode;
@@ -807,7 +803,7 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Detect_EnvScan(environ, &env);
+    status = Detect_EnvScan(Platform_Environment(), &env);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -817,9 +813,9 @@ termage_status termage_detect(termage_context *context, int tty_fd)
     ctx->tmuxWrap = env.tmux != 0;
     Probe_Discard(ctx);
     probeMode = Detect_ProbeMode(ctx, &env);
-    canProbe = tty_fd >= 0 && isatty(tty_fd) != 0 && probeMode != DETECT_PROBE_SKIP;
+    canProbe = Platform_IsTty(tty_fd) && probeMode != DETECT_PROBE_SKIP;
 
-    if (canProbe && Termios_SaveRaw(tty_fd, &saved))
+    if (canProbe)
     {
         int previousWriteFd = ctx->writeFd;
         bool useTtyFd = ctx->writeFn == NULL && ctx->writeFd < 0;
@@ -836,15 +832,14 @@ termage_status termage_detect(termage_context *context, int tty_fd)
             ctx->writeFd = tty_fd;
         }
 
-        (void)Probe_Run(ctx, tty_fd);
+        bool ran = Probe_RunRaw(ctx, tty_fd);
         ctx->writeFd = previousWriteFd;
         Detect_RestoreProbePolicy(ctx, savedTimeout, savedMask, savedSkip);
-        Termios_Restore(tty_fd, &saved);
 
         /* Kitty graphics verification miss: the environment can lie (SSH
          * SendEnv). Drop the candidate so resolution falls through (WezTerm
          * → iTerm2). */
-        if (waitedForKittyGraphics && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
+        if (ran && waitedForKittyGraphics && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
         {
             env.kittyGraphicsCandidate = 0;
         }
@@ -854,29 +849,29 @@ termage_status termage_detect(termage_context *context, int tty_fd)
      * when they do not answer CSI 16 t. Prefer a protocol reply when present. */
     if (tty_fd >= 0)
     {
-        struct winsize window;
+        PlatformWindow window;
 
         memset(&window, 0, sizeof window);
-        if (ioctl(tty_fd, TIOCGWINSZ, &window) == 0 && window.ws_col > 0 && window.ws_row > 0
-            && window.ws_xpixel >= window.ws_col && window.ws_ypixel >= window.ws_row)
+        if (Platform_Window(tty_fd, &window) && window.cols > 0 && window.rows > 0
+            && window.pixelWidth >= window.cols && window.pixelHeight >= window.rows)
         {
             if ((ctx->probeResolvedMask & PROBE_RESOLVED_CELL) == 0 && env.cellOverrideSet == 0)
             {
                 ctx->metrics.cell_width_px =
-                    ((uint32_t)window.ws_xpixel + window.ws_col / 2u) / window.ws_col;
+                    ((uint32_t)window.pixelWidth + window.cols / 2u) / window.cols;
                 ctx->metrics.cell_height_px =
-                    ((uint32_t)window.ws_ypixel + window.ws_row / 2u) / window.ws_row;
+                    ((uint32_t)window.pixelHeight + window.rows / 2u) / window.rows;
                 ctx->probeResolvedMask |= PROBE_RESOLVED_CELL;
             }
             if ((ctx->probeResolvedMask & (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
                 != (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
             {
-                ctx->windowPixelWidth = (uint32_t)window.ws_xpixel;
-                ctx->windowPixelHeight = (uint32_t)window.ws_ypixel;
-                ctx->windowGridCols = (uint32_t)window.ws_col;
-                ctx->windowGridRows = (uint32_t)window.ws_row;
-                ctx->metrics.grid_cols = (uint32_t)window.ws_col;
-                ctx->metrics.grid_rows = (uint32_t)window.ws_row;
+                ctx->windowPixelWidth = (uint32_t)window.pixelWidth;
+                ctx->windowPixelHeight = (uint32_t)window.pixelHeight;
+                ctx->windowGridCols = (uint32_t)window.cols;
+                ctx->windowGridRows = (uint32_t)window.rows;
+                ctx->metrics.grid_cols = (uint32_t)window.cols;
+                ctx->metrics.grid_rows = (uint32_t)window.rows;
                 ctx->probeResolvedMask |= PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW;
             }
         }
@@ -905,7 +900,7 @@ termage_status termage_probe_begin(termage_context *context)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Detect_EnvScan(environ, &env);
+    status = Detect_EnvScan(Platform_Environment(), &env);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -950,7 +945,7 @@ termage_status termage_probe_end(termage_context *context, termage_protocol *pro
         return status;
     }
 
-    status = Detect_EnvScan(environ, &env);
+    status = Detect_EnvScan(Platform_Environment(), &env);
 
     if (status != TERMAGE_STATUS_OK)
     {

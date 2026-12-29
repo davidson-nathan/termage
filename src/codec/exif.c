@@ -1,3 +1,4 @@
+#include "platform/env.h"
 #include "exif.h"
 
 #include <stdlib.h>
@@ -289,7 +290,7 @@ static bool Exif_EqualsIgnoreCase(const char *left, const char *right)
 
 bool Exif_IsEnabled(void)
 {
-    const char *value = getenv("TERMAGE_EXIF");
+    const char *value = Platform_Getenv("TERMAGE_EXIF");
 
     return value == NULL || !Exif_EqualsIgnoreCase(value, "off");
 }

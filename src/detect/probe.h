@@ -34,6 +34,8 @@ extern "C"
 #define PROBE_QUERY_ALL 0x7F
 
 termage_status Probe_Run(Context *ctx, int fd);
+/* Save and restore tty mode around Probe_Run. False means raw mode was unavailable. */
+bool Probe_RunRaw(Context *ctx, int fd);
 termage_status Probe_Begin(Context *ctx);
 termage_status Probe_Feed(Context *ctx, const void *data, size_t size);
 termage_status Probe_End(Context *ctx);

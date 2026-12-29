@@ -6,6 +6,7 @@
  * TERMAGE_STATUS_DECODE on malformed input. DStyle-C naming. */
 
 #include "core.h"
+#include "platform/file.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -49,11 +50,8 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
 
 /* Reads a whole file into a heap buffer (caller frees). Size capped at
  * TERMAGE_MAX_FILE_BYTES. */
-#define TERMAGE_MAX_FILE_BYTES (512u * 1024u * 1024u)
 termage_status File_Read(const char *path, uint8_t **outData,
                          size_t *outSize);
-termage_status File_ReadWithMetadata(const char *path, uint8_t **outData,
-                                     size_t *outSize, struct stat *fileStat);
 
 #ifdef __cplusplus
 }

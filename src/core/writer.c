@@ -1,26 +1,15 @@
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
-    !defined(_DEFAULT_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 #include "core.h"
 
 #include "passthrough/tmux.h"
 
-#include <errno.h>
-#include <time.h>
-#include <unistd.h>
+#include "platform/io.h"
+#include "platform/time.h"
 
 static uint64_t Writer_NowNs(void)
 {
-    struct timespec now;
-
-    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-    {
-        return 0U;
-    }
-
-    return (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
+    uint64_t now = 0;
+    (void)Platform_MonotonicNs(&now);
+    return now;
 }
 
 static void Writer_RecordDuration(Context *context, uint64_t started)
@@ -58,33 +47,10 @@ static termage_status Writer_FlushWrappedPending(Context *context)
 
     remaining = context->writerWrappedPending.count;
 
-    while (remaining > 0U)
-    {
-        ssize_t written = write(context->writeFd,
-                                context->writerWrappedPending.data + offset,
-                                remaining);
-
-        if (written < 0)
-        {
-            if (errno == EINTR)
-            {
-                continue;
-            }
-
-            status = TERMAGE_STATUS_IO;
-            break;
-        }
-
-        if (written == 0)
-        {
-            status = TERMAGE_STATUS_IO;
-            break;
-        }
-
-        offset += (size_t)written;
-        remaining -= (size_t)written;
-        context->writerBytesWritten += (uint64_t)written;
-    }
+    status = Platform_Write(context->writeFd, context->writerWrappedPending.data,
+                            remaining, &offset);
+    remaining -= offset;
+    context->writerBytesWritten += (uint64_t)offset;
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -204,32 +170,9 @@ termage_status Writer_Flush(Context *context)
     }
     else if (context->writeFd >= 0)
     {
-        while (remaining > 0U)
-        {
-            ssize_t written = write(context->writeFd, data + offset,
-                                    remaining);
-
-            if (written < 0)
-            {
-                if (errno == EINTR)
-                {
-                    continue;
-                }
-
-                status = TERMAGE_STATUS_IO;
-                break;
-            }
-
-            if (written == 0)
-            {
-                status = TERMAGE_STATUS_IO;
-                break;
-            }
-
-            offset += (size_t)written;
-            remaining -= (size_t)written;
-            context->writerBytesWritten += (uint64_t)written;
-        }
+        status = Platform_Write(context->writeFd, data, remaining, &offset);
+        remaining -= offset;
+        context->writerBytesWritten += (uint64_t)offset;
 
         if (status == TERMAGE_STATUS_OK && remaining == 0U)
         {

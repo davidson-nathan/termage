@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
+#include "platform/file.h"
 
 #include "termage.h"
 
@@ -107,7 +107,7 @@ extern "C"
         ImageFormat sourceFormat;
         char *sourcePath;           /* owned duplicate for file-loaded images; nullable */
         char *sourceAbsolutePath;   /* canonical load-time path; nullable */
-        struct stat sourceFileStat; /* metadata for the bytes loaded from sourcePath */
+        PlatformFileStamp sourceFileStat; /* metadata for the bytes loaded from sourcePath */
         bool sourceFileStatValid;
         /* Entries remain owned by their Context.  Image destruction detaches the
          * back-links but deliberately leaves the terminal id live until that
@@ -137,7 +137,7 @@ extern "C"
     void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size, ImageFormat format,
                                  char *pathOwned);
     void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
-                                        const struct stat *fileStat);
+                                        const PlatformFileStamp *fileStat);
     char *Image_DuplicatePath(const char *path);
     void Image_Destroy(Image *image);
 

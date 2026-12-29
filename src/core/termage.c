@@ -1,10 +1,3 @@
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE)
-#define _XOPEN_SOURCE 700
-#endif
-
 #include "core.h"
 #include "geometry.h"
 
@@ -184,13 +177,13 @@ static termage_status Termage_LoadImageBytes(Context *context, const uint8_t *da
 }
 
 static void Termage_AttachFileSource(Image *image, uint8_t *data, size_t size, ImageFormat format,
-                                     char *pathCopy, const char *path, const struct stat *fileStat)
+                                     char *pathCopy, const char *path, const PlatformFileStamp *fileStat)
 {
     char *absolutePath = NULL;
 
     if (path != NULL)
     {
-        absolutePath = realpath(path, NULL);
+        absolutePath = Platform_CanonicalPath(path);
     }
 
     Image_AttachSourceOwned(image, data, size, format, pathCopy);
@@ -229,7 +222,7 @@ termage_status termage_image_load_file(termage_context *context, const char *pat
     ImageFormat format;
     Image *decoded = NULL;
     char *pathCopy = NULL;
-    struct stat fileStat;
+    PlatformFileStamp fileStat;
     termage_status status;
 
     if (image == NULL)
@@ -294,7 +287,7 @@ termage_status termage_image_load_png_file(termage_context *context, const char 
     size_t size = 0;
     Image *decoded = NULL;
     char *pathCopy = NULL;
-    struct stat fileStat;
+    PlatformFileStamp fileStat;
     termage_status status;
 
     if (image == NULL)

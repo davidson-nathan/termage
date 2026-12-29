@@ -3,6 +3,8 @@
 
 #include <stdbool.h>
 
+#include "platform/platform.h"
+#if TERMAGE_HAS_POSIX_COMPAT
 #include <termios.h>
 
 #ifdef __cplusplus
@@ -23,4 +25,5 @@ void Termios_Restore(int fd, const TermiosSaved *saved);
 }
 #endif
 
+#endif /* TERMAGE_HAS_POSIX_COMPAT */
 #endif /* TERMAGE_TERMIOS_UTIL_H */

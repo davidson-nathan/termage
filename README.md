@@ -153,6 +153,7 @@ for runnable examples and language-specific guidance.
 - [Image formats, loaders, and limits](docs/image-formats.md)
 - [Installation guide](docs/installation.md)
 - [Build, install, and package Termage](docs/build-install-package.md)
+- [Private platform organization and contributor checklist](docs/platform-organization.md)
 
 Static SVG decoding is optional. Enable it in the source CMake build with
 `-DTERMAGE_SVG=ON` and install the SVG runtime libraries listed in the

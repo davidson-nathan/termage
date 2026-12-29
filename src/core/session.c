@@ -1,3 +1,4 @@
+#include "platform/env.h"
 #include "core.h"
 
 #include "geometry.h"
@@ -7,7 +8,7 @@
 
 static int AnimationRenderer_ResolveZlibLevel(bool streaming)
 {
-    const char *value = getenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL");
+    const char *value = Platform_Getenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL");
     int defaultLevel = streaming ? 1 : 6;
     char *end = NULL;
     long parsed;

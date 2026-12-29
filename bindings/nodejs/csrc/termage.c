@@ -6,6 +6,9 @@
     && !defined(_DEFAULT_SOURCE)
 #define _DEFAULT_SOURCE 1
 #endif
+#if defined(_POSIX_C_SOURCE) && !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE) && !defined(_WIN32)
+#define _XOPEN_SOURCE 700
+#endif
 
 /* Amalgamation is always the self-contained vendor build. */
 #ifdef TERMAGE_CODEC_JPEG_SYSTEM
@@ -553,22 +556,39 @@ extern "C"
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <termios.h>
 #include <stdlib.h>
-#include <errno.h>
-#include <fcntl.h>
 #include <limits.h>
-#include <time.h>
-#include <unistd.h>
-#include <poll.h>
-#include <sys/ioctl.h>
 #include <setjmp.h>
 #include <math.h>
-#include <pthread.h>
+#include <errno.h>
+#include <time.h>
 #include <assert.h>
 #include <stdarg.h>
 #include <inttypes.h>
+
+/* ---- src/platform/file.h ---- */
+#ifndef TERMAGE_PLATFORM_FILE_H
+#define TERMAGE_PLATFORM_FILE_H
+
+#define TERMAGE_MAX_FILE_BYTES (512u * 1024u * 1024u)
+
+/* Portable snapshot of the identity and nanosecond timestamps of an open file. */
+typedef struct PlatformFileStamp
+{
+    uintmax_t device, inode, size;
+    intmax_t modifiedSeconds, changedSeconds;
+    long modifiedNanoseconds, changedNanoseconds;
+    bool regular;
+} PlatformFileStamp;
+
+/* The caller owns returned data and canonical paths (free). Metadata is optional. */
+termage_status File_ReadWithMetadata(const char *path, uint8_t **data, size_t *size,
+                                     PlatformFileStamp *stamp);
+char *Platform_CanonicalPath(const char *path);
+/* Borrow inputs and output storage. Return false on any validation failure. */
+bool Platform_ValidatePngPath(const char *path, const char *canonical,
+                              const PlatformFileStamp *stamp, char *out, size_t capacity);
+#endif
 
 /* ---- src/core/core.h ---- */
 #ifndef TERMAGE_INTERNAL_H
@@ -673,7 +693,7 @@ extern "C"
         ImageFormat sourceFormat;
         char *sourcePath;           /* owned duplicate for file-loaded images; nullable */
         char *sourceAbsolutePath;   /* canonical load-time path; nullable */
-        struct stat sourceFileStat; /* metadata for the bytes loaded from sourcePath */
+        PlatformFileStamp sourceFileStat; /* metadata for the bytes loaded from sourcePath */
         bool sourceFileStatValid;
         /* Entries remain owned by their Context.  Image destruction detaches the
          * back-links but deliberately leaves the terminal id live until that
@@ -703,7 +723,7 @@ extern "C"
     void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size, ImageFormat format,
                                  char *pathOwned);
     void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
-                                        const struct stat *fileStat);
+                                        const PlatformFileStamp *fileStat);
     char *Image_DuplicatePath(const char *path);
     void Image_Destroy(Image *image);
 
@@ -1583,6 +1603,14 @@ bool Base64_Encode(Buffer *out, const uint8_t *data, size_t size);
 
 #endif /* TERMAGE_BASE64_H */
 
+/* ---- src/platform/env.h ---- */
+#ifndef TERMAGE_PLATFORM_ENV_H
+#define TERMAGE_PLATFORM_ENV_H
+/* Borrow the process environment. Its lifetime follows the host C runtime. */
+char **Platform_Environment(void);
+const char *Platform_Getenv(const char *name);
+#endif
+
 /* ---- src/codec/codec.h ---- */
 #ifndef TERMAGE_CODEC_H
 #define TERMAGE_CODEC_H
@@ -1634,11 +1662,8 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
 
 /* Reads a whole file into a heap buffer (caller frees). Size capped at
  * TERMAGE_MAX_FILE_BYTES. */
-#define TERMAGE_MAX_FILE_BYTES (512u * 1024u * 1024u)
 termage_status File_Read(const char *path, uint8_t **outData,
                          size_t *outSize);
-termage_status File_ReadWithMetadata(const char *path, uint8_t **outData,
-                                     size_t *outSize, struct stat *fileStat);
 
 #ifdef __cplusplus
 }
@@ -1767,6 +1792,8 @@ extern "C"
 #define PROBE_QUERY_ALL 0x7F
 
 termage_status Probe_Run(Context *ctx, int fd);
+/* Save and restore tty mode around Probe_Run. False means raw mode was unavailable. */
+bool Probe_RunRaw(Context *ctx, int fd);
 termage_status Probe_Begin(Context *ctx);
 termage_status Probe_Feed(Context *ctx, const void *data, size_t size);
 termage_status Probe_End(Context *ctx);
@@ -1781,31 +1808,21 @@ bool Probe_IsComplete(const Context *ctx);
 
 #endif /* TERMAGE_PROBE_H */
 
-/* ---- src/detect/termios_util.h ---- */
-#ifndef TERMAGE_TERMIOS_UTIL_H
-#define TERMAGE_TERMIOS_UTIL_H
+/* ---- src/platform/terminal.h ---- */
+#ifndef TERMAGE_PLATFORM_TERMINAL_H
+#define TERMAGE_PLATFORM_TERMINAL_H
 
-
-
-#ifdef __cplusplus
-extern "C"
+struct Context;
+typedef struct PlatformWindow
 {
+    uint32_t cols, rows, pixelWidth, pixelHeight;
+} PlatformWindow;
+
+/* All descriptors are borrowed. Grid and pixel validity are independent. */
+bool Platform_IsTty(int fd);
+bool Platform_Window(int fd, PlatformWindow *window);
+bool Platform_QueryCursor(struct Context *context, uint32_t *row, uint32_t *col);
 #endif
-
-typedef struct TermiosSaved
-{
-    struct termios original;
-    bool active;
-} TermiosSaved;
-
-bool Termios_SaveRaw(int fd, TermiosSaved *saved);
-void Termios_Restore(int fd, const TermiosSaved *saved);
-
-#ifdef __cplusplus
-}
-#endif
-
-#endif /* TERMAGE_TERMIOS_UTIL_H */
 
 /* ---- src/core/quantize.h ---- */
 #ifndef TERMAGE_QUANTIZE_H
@@ -2018,6 +2035,23 @@ termage_status Tmux_Wrap(Buffer *out, const Buffer *raw);
 
 #endif /* TERMAGE_TMUX_H */
 
+/* ---- src/platform/time.h ---- */
+#ifndef TERMAGE_PLATFORM_TIME_H
+#define TERMAGE_PLATFORM_TIME_H
+
+/* Values are nanoseconds. False means unavailable or overflow; output is untouched. */
+bool Platform_MonotonicNs(uint64_t *value);
+bool Platform_ThreadCpuNs(uint64_t *value);
+#endif
+
+/* ---- src/platform/io.h ---- */
+#ifndef TERMAGE_PLATFORM_IO_H
+#define TERMAGE_PLATFORM_IO_H
+
+/* Borrow fd and data. written receives the exact consumed prefix, even on error. */
+termage_status Platform_Write(int fd, const uint8_t *data, size_t size, size_t *written);
+#endif
+
 /* ---- src/detect/detect.h ---- */
 #ifndef TERMAGE_DETECT_H
 #define TERMAGE_DETECT_H
@@ -2074,6 +2108,76 @@ extern "C"
 #endif
 
 #endif /* TERMAGE_DETECT_H */
+
+/* ---- src/platform/platform.h ---- */
+#ifndef TERMAGE_PLATFORM_H
+#define TERMAGE_PLATFORM_H
+
+#define TERMAGE_OS_WINDOWS 0
+#define TERMAGE_OS_LINUX 0
+#define TERMAGE_OS_MACOS 0
+#define TERMAGE_OS_UNIX_GENERIC 0
+#define TERMAGE_TARGET_EMSCRIPTEN 0
+#if defined(__EMSCRIPTEN__)
+#undef TERMAGE_TARGET_EMSCRIPTEN
+#define TERMAGE_TARGET_EMSCRIPTEN 1
+#elif defined(_WIN32)
+#undef TERMAGE_OS_WINDOWS
+#define TERMAGE_OS_WINDOWS 1
+#elif defined(__APPLE__)
+#include <TargetConditionals.h>
+#if !TARGET_OS_OSX || TARGET_OS_MACCATALYST
+#error "Termage supports macOS, not other Apple targets"
+#endif
+#undef TERMAGE_OS_MACOS
+#define TERMAGE_OS_MACOS 1
+#elif defined(__linux__) && !defined(__ANDROID__)
+#undef TERMAGE_OS_LINUX
+#define TERMAGE_OS_LINUX 1
+#else
+#error "Unsupported Termage operating system"
+#endif
+
+#if TERMAGE_OS_WINDOWS
+#error "Native Windows support is not enabled"
+#endif
+
+#define TERMAGE_OS_POSIX (TERMAGE_OS_LINUX || TERMAGE_OS_MACOS)
+/* Emscripten provides the POSIX compatibility APIs used by the browser build. */
+#define TERMAGE_HAS_POSIX_COMPAT (TERMAGE_OS_POSIX || TERMAGE_TARGET_EMSCRIPTEN)
+#if TERMAGE_OS_WINDOWS + TERMAGE_OS_LINUX + TERMAGE_OS_MACOS + TERMAGE_OS_UNIX_GENERIC + TERMAGE_TARGET_EMSCRIPTEN != 1
+#error "Exactly one Termage target must be selected"
+#endif
+#endif
+
+/* ---- src/detect/termios_util.h ---- */
+#ifndef TERMAGE_TERMIOS_UTIL_H
+#define TERMAGE_TERMIOS_UTIL_H
+
+
+#if TERMAGE_HAS_POSIX_COMPAT
+#include <termios.h>
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+typedef struct TermiosSaved
+{
+    struct termios original;
+    bool active;
+} TermiosSaved;
+
+bool Termios_SaveRaw(int fd, TermiosSaved *saved);
+void Termios_Restore(int fd, const TermiosSaved *saved);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* TERMAGE_HAS_POSIX_COMPAT */
+#endif /* TERMAGE_TERMIOS_UTIL_H */
 
 /* ==== vendored codecs (miniz, stb_image, libwebp) ==== */
 #if defined(__clang__) || defined(__GNUC__)
@@ -6571,6 +6675,7 @@ extern "C" {
 #ifdef MINIZ_NO_STDIO
 #define MZ_FILE void *
 #else
+#include <sys/stat.h>
 
 #if defined(_MSC_VER) || defined(__MINGW64__)
 
@@ -20556,6 +20661,7 @@ int WebPAvoidSlowMemory(const WebPDecBuffer* const output,
 #endif
 
 #if defined(WEBP_USE_THREAD) && !defined(_WIN32)
+#include <pthread.h>  // NOLINT
 
 #define WEBP_DSP_INIT(func)                                         \
   do {                                                              \
@@ -38817,6 +38923,7 @@ typedef struct {
 
 #else  // !_WIN32
 
+#include <pthread.h>
 
 #endif  // _WIN32
 
@@ -42608,22 +42715,10 @@ const BackendVTable *Iterm2_GetVTable(void)
 }
 
 /* ---- src/backends/kitty_graphics.c ---- */
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE)
-#define _XOPEN_SOURCE 700
-#endif
 
 
-
-#ifndef TERMAGE_PATH_MAX
-#ifdef PATH_MAX
-#define TERMAGE_PATH_MAX PATH_MAX
-#else
+/* Maximum inline path storage for the optional file transport. */
 #define TERMAGE_PATH_MAX 4096
-#endif
-#endif
 
 /* Kitty graphics protocol backend (APC: ESC _ G ... ESC \).
  *
@@ -42676,7 +42771,7 @@ static termage_status KittyGraphics_EmitCUP(Context *context, uint32_t row, uint
 
 static int KittyGraphics_QuietMode(void)
 {
-    const char *verbose = getenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
+    const char *verbose = Platform_Getenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
 
     if (verbose != NULL && verbose[0] == '1' && verbose[1] == '\0')
     {
@@ -42688,19 +42783,19 @@ static int KittyGraphics_QuietMode(void)
 
 static bool KittyGraphics_EnvNonEmpty(const char *name)
 {
-    const char *value = getenv(name);
+    const char *value = Platform_Getenv(name);
 
     return value != NULL && value[0] != '\0';
 }
 
 static bool KittyGraphics_EnvPresent(const char *name)
 {
-    return getenv(name) != NULL;
+    return Platform_Getenv(name) != NULL;
 }
 
 static bool KittyGraphics_EnvEquals(const char *name, const char *expected)
 {
-    const char *value = getenv(name);
+    const char *value = Platform_Getenv(name);
 
     return value != NULL && expected != NULL && strcmp(value, expected) == 0;
 }
@@ -42715,7 +42810,7 @@ static bool KittyGraphics_IsKonsole(void)
 
 static bool KittyGraphics_IsKittyTerminal(void)
 {
-    const char *term = getenv("TERM");
+    const char *term = Platform_Getenv("TERM");
 
     if (KittyGraphics_EnvNonEmpty("KITTY_WINDOW_ID"))
     {
@@ -42756,135 +42851,11 @@ static bool KittyGraphics_AllowsFileTransport(void)
     return KittyGraphics_IsKittyTerminal() || KittyGraphics_IsGhostty();
 }
 
-/* Darwin hides the timespec members when only POSIX interfaces are enabled. */
-static struct timespec KittyGraphics_FileModificationTime(const struct stat *fileStat)
+static bool KittyGraphics_LocalFilePath(const Image *image, char *out, size_t capacity)
 {
-#if defined(__APPLE__) && defined(_POSIX_C_SOURCE) && !defined(_DARWIN_C_SOURCE)
-    struct timespec result = {fileStat->st_mtime, fileStat->st_mtimensec};
-    return result;
-#elif defined(__APPLE__)
-    return fileStat->st_mtimespec;
-#else
-    return fileStat->st_mtim;
-#endif
-}
-
-static struct timespec KittyGraphics_FileChangeTime(const struct stat *fileStat)
-{
-#if defined(__APPLE__) && defined(_POSIX_C_SOURCE) && !defined(_DARWIN_C_SOURCE)
-    struct timespec result = {fileStat->st_ctime, fileStat->st_ctimensec};
-    return result;
-#elif defined(__APPLE__)
-    return fileStat->st_ctimespec;
-#else
-    return fileStat->st_ctim;
-#endif
-}
-
-static bool KittyGraphics_TimestampsMatch(const struct timespec *actual,
-                                          const struct timespec *expected)
-{
-    return actual->tv_sec == expected->tv_sec && actual->tv_nsec == expected->tv_nsec;
-}
-
-static bool KittyGraphics_FileStatMatches(const struct stat *actual, const struct stat *expected)
-{
-    struct timespec actualModificationTime;
-    struct timespec expectedModificationTime;
-    struct timespec actualChangeTime;
-    struct timespec expectedChangeTime;
-
-    if (actual == NULL || expected == NULL || !S_ISREG(actual->st_mode)
-        || actual->st_dev != expected->st_dev || actual->st_ino != expected->st_ino
-        || actual->st_size != expected->st_size)
-    {
-        return false;
-    }
-
-    actualModificationTime = KittyGraphics_FileModificationTime(actual);
-    expectedModificationTime = KittyGraphics_FileModificationTime(expected);
-    actualChangeTime = KittyGraphics_FileChangeTime(actual);
-    expectedChangeTime = KittyGraphics_FileChangeTime(expected);
-
-    return KittyGraphics_TimestampsMatch(&actualModificationTime, &expectedModificationTime)
-           && KittyGraphics_TimestampsMatch(&actualChangeTime, &expectedChangeTime);
-}
-
-/* Kitty t=f is resolved against the terminal process cwd, not the client
- * cwd. Relative paths therefore silently fail to display. */
-static bool KittyGraphics_LocalFilePath(const Image *image, char *out, size_t outSize)
-{
-    static const uint8_t k_pngSignature[8] = {0x89u, 0x50u, 0x4Eu, 0x47u,
-                                              0x0Du, 0x0Au, 0x1Au, 0x0Au};
-    struct stat fileInfo;
-    uint8_t signature[sizeof k_pngSignature];
-    int descriptor;
-    size_t offset = 0U;
-
-    if (image == NULL || out == NULL || outSize == 0U || image->sourcePath == NULL
-        || image->sourceAbsolutePath == NULL || !image->sourceFileStatValid
-        || realpath(image->sourcePath, out) == NULL || strcmp(out, image->sourceAbsolutePath) != 0)
-    {
-        return false;
-    }
-
-    /* The payload is base64 encoded, but reject control characters anyway so
-     * a future non-base64 path transport cannot turn a retained path into an
-     * escape sequence. */
-    for (const unsigned char *cursor = (const unsigned char *)out; *cursor != '\0'; ++cursor)
-    {
-        if (*cursor < 0x20u || *cursor == 0x7Fu)
-        {
-            return false;
-        }
-    }
-
-    descriptor = open(out, O_RDONLY);
-
-    if (descriptor < 0)
-    {
-        return false;
-    }
-
-    if (fstat(descriptor, &fileInfo) < 0
-        || !KittyGraphics_FileStatMatches(&fileInfo, &image->sourceFileStat)
-        || fileInfo.st_size < (off_t)sizeof k_pngSignature
-        || (uintmax_t)fileInfo.st_size > (uintmax_t)TERMAGE_MAX_FILE_BYTES)
-    {
-        (void)close(descriptor);
-        return false;
-    }
-
-    while (offset < sizeof signature)
-    {
-        ssize_t readCount = read(descriptor, signature + offset, sizeof signature - offset);
-
-        if (readCount < 0)
-        {
-            if (errno == EINTR)
-            {
-                continue;
-            }
-
-            (void)close(descriptor);
-            return false;
-        }
-
-        if (readCount == 0)
-        {
-            (void)close(descriptor);
-            return false;
-        }
-
-        offset += (size_t)readCount;
-    }
-
-    if (close(descriptor) < 0 || memcmp(signature, k_pngSignature, sizeof k_pngSignature) != 0)
-    {
-        return false;
-    }
-
-    return true;
+    return image != NULL && image->sourceFileStatValid &&
+           Platform_ValidatePngPath(image->sourcePath, image->sourceAbsolutePath,
+                                    &image->sourceFileStat, out, capacity);
 }
 
 static bool KittyGraphics_HasRetainedPng(const Image *image)
@@ -44433,7 +44404,7 @@ KittyAnimEncodeCounters KittyGraphicsAnim_DebugGetEncodeCounters(const Animation
 
 int KittyGraphicsAnim_QuietMode(void)
 {
-    const char *verbose = getenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
+    const char *verbose = Platform_Getenv("TERMAGE_KITTY_GRAPHICS_VERBOSE");
 
     if (verbose != NULL && verbose[0] == '1' && verbose[1] == '\0')
     {
@@ -46537,10 +46508,6 @@ const BackendVTable *Backend_Get(termage_protocol protocol)
 }
 
 /* ---- src/backends/sixel.c ---- */
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 
 
 
@@ -46875,329 +46842,9 @@ static termage_status Sixel_EncodeGraphicsAlloc(Buffer *buffer, const QuantizeRe
     return status;
 }
 
-static int Sixel_RemainingMs(const struct timespec *now, const struct timespec *deadline)
-{
-    int64_t seconds;
-    int64_t nanoseconds;
-    int64_t milliseconds;
-
-    if (now->tv_sec > deadline->tv_sec
-        || (now->tv_sec == deadline->tv_sec && now->tv_nsec >= deadline->tv_nsec))
-    {
-        return 0;
-    }
-
-    seconds = (int64_t)(deadline->tv_sec - now->tv_sec);
-    nanoseconds = (int64_t)(deadline->tv_nsec - now->tv_nsec);
-
-    if (nanoseconds < 0)
-    {
-        seconds -= 1;
-        nanoseconds += 1000000000LL;
-    }
-
-    milliseconds = seconds * 1000LL + nanoseconds / 1000000LL;
-    return milliseconds > 50LL ? 50 : (int)milliseconds;
-}
-
-static bool Sixel_WriteQuery(int fd)
-{
-    static const char query[] = "\x1b[6n";
-    size_t offset = 0u;
-
-    while (offset < sizeof query - 1u)
-    {
-        ssize_t written = write(fd, query + offset, (sizeof query - 1u) - offset);
-
-        if (written > 0)
-        {
-            offset += (size_t)written;
-        }
-        else if (written < 0 && errno == EINTR)
-        {
-            continue;
-        }
-        else
-        {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-static int Sixel_OpenQueryFd(const Context *context)
-{
-    int flags;
-    int accessMode;
-    int queryFd;
-    char writeTty[PATH_MAX];
-    char queryTty[PATH_MAX];
-
-    if (context == NULL || context->writeFn != NULL || context->writeFd < 0
-        || isatty(context->writeFd) == 0)
-    {
-        return -1;
-    }
-
-    flags = fcntl(context->writeFd, F_GETFL);
-
-    if (flags < 0)
-    {
-        return -1;
-    }
-
-    accessMode = flags & O_ACCMODE;
-
-    if (accessMode == O_RDWR)
-    {
-        /* A read/write fd is the preferred path.  This is also the only path
-         * available to embedders using a pty without a controlling terminal. */
-        return context->writeFd;
-    }
-
-    /* stdout is commonly O_WRONLY even when it names the controlling tty.
-     * Query through /dev/tty only when it resolves to the exact same tty; a
-     * different controlling terminal must never receive a cursor query. */
-    queryFd = open("/dev/tty", O_RDWR | O_NOCTTY);
-
-    if (queryFd < 0 || isatty(queryFd) == 0)
-    {
-        if (queryFd >= 0)
-        {
-            (void)close(queryFd);
-        }
-
-        return -1;
-    }
-
-    if (ttyname_r(context->writeFd, writeTty, sizeof writeTty) != 0
-        || ttyname_r(queryFd, queryTty, sizeof queryTty) != 0 || strcmp(writeTty, queryTty) != 0)
-    {
-        (void)close(queryFd);
-        return -1;
-    }
-
-    return queryFd;
-}
-
-static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut, uint32_t *colOut)
-{
-    RespParser *parser;
-    TermiosSaved saved;
-    struct timespec start;
-    struct timespec deadline;
-    int originalFlags;
-    int queryFd = -1;
-    bool flagsChanged = false;
-    bool closeQueryFd = false;
-    bool found = false;
-
-    if (context == NULL || rowOut == NULL || colOut == NULL || context->emitBuffer.count != 0u)
-    {
-        return false;
-    }
-
-    queryFd = Sixel_OpenQueryFd(context);
-
-    if (queryFd < 0)
-    {
-        return false;
-    }
-
-    closeQueryFd = queryFd != context->writeFd;
-
-    parser = context->sixelParser;
-
-    if (parser == NULL)
-    {
-        parser = malloc(sizeof *parser);
-
-        if (parser == NULL || !RespParser_Init(parser))
-        {
-            free(parser);
-
-            if (closeQueryFd)
-            {
-                (void)close(queryFd);
-            }
-
-            return false;
-        }
-
-        context->sixelParser = parser;
-    }
-    else if (!RespParser_Init(parser))
-    {
-        if (closeQueryFd)
-        {
-            (void)close(queryFd);
-        }
-        return false;
-    }
-
-    if (!Termios_SaveRaw(queryFd, &saved))
-    {
-        if (closeQueryFd)
-        {
-            (void)close(queryFd);
-        }
-        return false;
-    }
-
-    originalFlags = fcntl(queryFd, F_GETFL);
-
-    if (originalFlags < 0
-        || ((originalFlags & O_NONBLOCK) == 0
-            && fcntl(queryFd, F_SETFL, originalFlags | O_NONBLOCK) != 0))
-    {
-        Termios_Restore(queryFd, &saved);
-        if (closeQueryFd)
-        {
-            (void)close(queryFd);
-        }
-        return false;
-    }
-
-    flagsChanged = (originalFlags & O_NONBLOCK) == 0;
-
-    if (!Sixel_WriteQuery(queryFd) || clock_gettime(CLOCK_MONOTONIC, &start) != 0)
-    {
-        goto done;
-    }
-
-    deadline = start;
-    deadline.tv_nsec += 50000000L;
-
-    if (deadline.tv_nsec >= 1000000000L)
-    {
-        deadline.tv_sec += 1;
-        deadline.tv_nsec -= 1000000000L;
-    }
-
-    for (;;)
-    {
-        struct timespec now;
-        struct pollfd pollFd;
-        int timeout;
-
-        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-        {
-            break;
-        }
-
-        timeout = Sixel_RemainingMs(&now, &deadline);
-
-        if (timeout == 0)
-        {
-            break;
-        }
-
-        pollFd.fd = queryFd;
-        pollFd.events = POLLIN;
-        pollFd.revents = 0;
-
-        if (poll(&pollFd, 1u, timeout) < 0)
-        {
-            if (errno == EINTR)
-            {
-                continue;
-            }
-            break;
-        }
-
-        if ((pollFd.revents & (POLLIN | POLLHUP | POLLERR)) == 0)
-        {
-            continue;
-        }
-
-        for (;;)
-        {
-            uint8_t bytes[256];
-            ssize_t count = read(queryFd, bytes, sizeof bytes);
-            ssize_t index;
-
-            if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-            {
-                break;
-            }
-
-            if (count <= 0)
-            {
-                break;
-            }
-
-            for (index = 0; index < count; ++index)
-            {
-                RespEvent event;
-
-                RespParser_Feed(parser, bytes[index]);
-
-                while (RespParser_Poll(parser, &event))
-                {
-                    if (event.kind == RespEvent_CursorReport)
-                    {
-                        *rowOut = event.a;
-                        *colOut = event.b;
-                        found = true;
-                    }
-                    else if (event.kind == RespEvent_Passthrough
-                             && !Buffer_AppendByte(&context->probePassthrough, event.byte))
-                    {
-                        found = false;
-                    }
-                }
-            }
-
-            if (found)
-            {
-                goto done;
-            }
-        }
-
-        if (found)
-        {
-            break;
-        }
-    }
-
-done:
-    RespParser_Finish(parser);
-
-    {
-        RespEvent event;
-
-        while (RespParser_Poll(parser, &event))
-        {
-            if (event.kind == RespEvent_CursorReport)
-            {
-                *rowOut = event.a;
-                *colOut = event.b;
-                found = true;
-            }
-            else if (event.kind == RespEvent_Passthrough)
-            {
-                (void)Buffer_AppendByte(&context->probePassthrough, event.byte);
-            }
-        }
-    }
-
-    if (flagsChanged)
-    {
-        (void)fcntl(queryFd, F_SETFL, originalFlags);
-    }
-
-    Termios_Restore(queryFd, &saved);
-    if (closeQueryFd)
-    {
-        (void)close(queryFd);
-    }
-    return found;
-}
-
 static uint32_t Sixel_QueryGridRows(const Context *context)
 {
-    struct winsize size;
+    PlatformWindow size;
 
     if (context == NULL)
     {
@@ -47206,9 +46853,9 @@ static uint32_t Sixel_QueryGridRows(const Context *context)
 
     memset(&size, 0, sizeof size);
 
-    if (context->writeFd >= 0 && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_row > 0)
+    if (Platform_Window(context->writeFd, &size) && size.rows > 0U)
     {
-        return (uint32_t)size.ws_row;
+        return (uint32_t)size.rows;
     }
 
     if ((context->probeResolvedMask & PROBE_RESOLVED_GRID) != 0 && context->metrics.grid_rows > 0u)
@@ -47368,7 +47015,7 @@ termage_status Sixel_PrepareSession(Context *context)
      * save marker and before any synchronized region can be opened. Frame
      * submission uses this prepared geometry and never reads the input tty. */
     if (context->sixelIsScroller && context->sixelGridRows > 0u
-        && Sixel_QueryCursor(context, &context->sixelCursorRow, &context->sixelCursorCol))
+        && Platform_QueryCursor(context, &context->sixelCursorRow, &context->sixelCursorCol))
     {
         context->sixelCursorValid = true;
     }
@@ -47819,7 +47466,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         else if (!context->embedded && context->sixelIsScroller)
         {
             gridRows = Sixel_QueryGridRows(context);
-            haveCursor = gridRows > 0u && Sixel_QueryCursor(context, &cursorRow, &cursorCol);
+            haveCursor = gridRows > 0u && Platform_QueryCursor(context, &cursorRow, &cursorCol);
         }
 
         if (haveCursor && gridRows > 0u)
@@ -47898,7 +47545,7 @@ static termage_status Sixel_ClearScreen(Context *context)
     termage_status status;
     uint32_t cols = 0U;
     uint32_t rows = 0U;
-    struct winsize size;
+    PlatformWindow size;
 
     if (context == NULL)
     {
@@ -47906,11 +47553,11 @@ static termage_status Sixel_ClearScreen(Context *context)
     }
 
     memset(&size, 0, sizeof size);
-    if (context->writeFn == NULL && context->writeFd >= 0 && isatty(context->writeFd) != 0
-        && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_col > 0U && size.ws_row > 0U)
+    if (context->writeFn == NULL && Platform_IsTty(context->writeFd)
+        && Platform_Window(context->writeFd, &size) && size.cols > 0U && size.rows > 0U)
     {
-        cols = (uint32_t)size.ws_col;
-        rows = (uint32_t)size.ws_row;
+        cols = (uint32_t)size.cols;
+        rows = (uint32_t)size.rows;
     }
     else if (context->windowGridCols > 0U && context->windowGridRows > 0U)
     {
@@ -48379,7 +48026,7 @@ static bool Exif_EqualsIgnoreCase(const char *left, const char *right)
 
 bool Exif_IsEnabled(void)
 {
-    const char *value = getenv("TERMAGE_EXIF");
+    const char *value = Platform_Getenv("TERMAGE_EXIF");
 
     return value == NULL || !Exif_EqualsIgnoreCase(value, "off");
 }
@@ -48506,180 +48153,9 @@ termage_status Exif_TransformRgba(const uint8_t *pixels, uint32_t width,
 
 /* ---- src/codec/file.c ---- */
 
-
-static bool File_Grow(uint8_t **buffer, size_t *capacity, size_t needed)
-{
-    size_t newCapacity;
-    uint8_t *newBuffer;
-
-    if (needed <= *capacity)
-    {
-        return true;
-    }
-
-    newCapacity = *capacity == 0 ? 4096u : *capacity;
-
-    while (newCapacity < needed)
-    {
-        if (newCapacity > SIZE_MAX / 2u)
-        {
-            newCapacity = needed;
-            break;
-        }
-
-        newCapacity *= 2u;
-    }
-
-    newBuffer = realloc(*buffer, newCapacity);
-
-    if (newBuffer == NULL)
-    {
-        return false;
-    }
-
-    *buffer = newBuffer;
-    *capacity = newCapacity;
-
-    return true;
-}
-
 termage_status File_Read(const char *path, uint8_t **outData, size_t *outSize)
 {
     return File_ReadWithMetadata(path, outData, outSize, NULL);
-}
-
-termage_status File_ReadWithMetadata(const char *path, uint8_t **outData,
-                                     size_t *outSize, struct stat *outFileStat)
-{
-    int descriptor;
-    struct stat fileInfo;
-    uint8_t *buffer;
-    size_t capacity;
-    size_t count;
-    const size_t maxBytes = (size_t)TERMAGE_MAX_FILE_BYTES;
-    termage_status status;
-
-    if (path == NULL || outData == NULL || outSize == NULL)
-    {
-        return TERMAGE_STATUS_INVALID_ARGUMENT;
-    }
-
-    descriptor = open(path, O_RDONLY);
-
-    if (descriptor < 0)
-    {
-        return TERMAGE_STATUS_IO;
-    }
-
-    if (fstat(descriptor, &fileInfo) < 0)
-    {
-        (void)close(descriptor);
-        return TERMAGE_STATUS_IO;
-    }
-
-    if (fileInfo.st_size < 0 || (uintmax_t)fileInfo.st_size > (uintmax_t)maxBytes)
-    {
-        (void)close(descriptor);
-        return TERMAGE_STATUS_IO;
-    }
-
-    buffer = NULL;
-    capacity = 0;
-    count = 0;
-    status = TERMAGE_STATUS_OK;
-
-    for (;;)
-    {
-        ssize_t readCount;
-
-        if (count == capacity)
-        {
-            size_t needed;
-
-            if (count == maxBytes)
-            {
-                uint8_t extraByte;
-
-                do
-                {
-                    readCount = read(descriptor, &extraByte, 1u);
-                } while (readCount < 0 && errno == EINTR);
-
-                if (readCount < 0)
-                {
-                    status = TERMAGE_STATUS_IO;
-                    break;
-                }
-
-                if (readCount > 0)
-                {
-                    status = TERMAGE_STATUS_IO;
-                    break;
-                }
-
-                break;
-            }
-
-            needed = count + 1u;
-
-            if (!File_Grow(&buffer, &capacity, needed))
-            {
-                status = TERMAGE_STATUS_OUT_OF_MEMORY;
-                break;
-            }
-        }
-
-        do
-        {
-            readCount = read(descriptor, buffer + count, capacity - count);
-        } while (readCount < 0 && errno == EINTR);
-
-        if (readCount < 0)
-        {
-            status = TERMAGE_STATUS_IO;
-            break;
-        }
-
-        if (readCount == 0)
-        {
-            break;
-        }
-
-        count += (size_t)readCount;
-
-        if (count > maxBytes)
-        {
-            status = TERMAGE_STATUS_IO;
-            break;
-        }
-    }
-
-    if (close(descriptor) < 0 && status == TERMAGE_STATUS_OK)
-    {
-        status = TERMAGE_STATUS_IO;
-    }
-
-    if (status != TERMAGE_STATUS_OK)
-    {
-        free(buffer);
-        return status;
-    }
-
-    if (count == 0)
-    {
-        free(buffer);
-        buffer = NULL;
-    }
-
-    *outData = buffer;
-    *outSize = count;
-
-    if (outFileStat != NULL)
-    {
-        *outFileStat = fileInfo;
-    }
-
-    return TERMAGE_STATUS_OK;
 }
 
 /* ---- src/codec/gif_decode.c ---- */
@@ -52631,6 +52107,7 @@ ImageFormat Codec_Sniff(const uint8_t *data, size_t size)
 
 #if defined(TERMAGE_CODEC_SVG) && TERMAGE_CODEC_SVG
 #include <dlfcn.h>
+#include <pthread.h>
 #endif
 
 /* Cairo stores FORMAT_ARGB32 as a native-endian 0xAARRGGBB word. On the
@@ -55732,13 +55209,13 @@ static bool Context_EqualsIgnoreCase(const char *left, const char *right)
 
 static void Context_ResolveKittyPolicy(Context *context)
 {
-    const char *policy = getenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
+    const char *policy = Platform_Getenv("TERMAGE_KITTY_GRAPHICS_PAYLOAD");
 
     context->kittyPayloadPolicy = KittyPayloadPolicy_Auto;
     {
-        const char *sshTty = getenv("SSH_TTY");
-        const char *sshConnection = getenv("SSH_CONNECTION");
-        const char *sshClient = getenv("SSH_CLIENT");
+        const char *sshTty = Platform_Getenv("SSH_TTY");
+        const char *sshConnection = Platform_Getenv("SSH_CONNECTION");
+        const char *sshClient = Platform_Getenv("SSH_CLIENT");
 
         context->kittySessionRemote = (sshTty != NULL && sshTty[0] != '\0')
                                       || (sshConnection != NULL && sshConnection[0] != '\0')
@@ -55765,7 +55242,7 @@ static void Context_ResolveKittyPolicy(Context *context)
         return;
     }
 
-    policy = getenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
+    policy = Platform_Getenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
     if (policy != NULL && policy[0] == '0' && policy[1] == '\0')
     {
         context->kittyPayloadPolicy = KittyPayloadPolicy_Raw;
@@ -55774,9 +55251,9 @@ static void Context_ResolveKittyPolicy(Context *context)
 
 static bool Context_ResolveSixelScroller(void)
 {
-    const char *term = getenv("TERM");
-    const char *tmux = getenv("TMUX");
-    const char *sty = getenv("STY");
+    const char *term = Platform_Getenv("TERM");
+    const char *tmux = Platform_Getenv("TMUX");
+    const char *sty = Platform_Getenv("STY");
 
     if ((tmux != NULL && tmux[0] != '\0') || (sty != NULL && sty[0] != '\0'))
     {
@@ -56657,10 +56134,10 @@ void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size, ImageFor
 }
 
 void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
-                                    const struct stat *fileStat)
+                                    const PlatformFileStamp *fileStat)
 {
     if (image == NULL || absolutePathOwned == NULL || fileStat == NULL
-        || !S_ISREG(fileStat->st_mode))
+        || !fileStat->regular)
     {
         free(absolutePathOwned);
         return;
@@ -58323,10 +57800,6 @@ termage_status Quantize_Rgba(const uint8_t *pixels, uint32_t width,
 }
 
 /* ---- src/core/scale.c ---- */
-#ifdef TERMAGE_BENCH_INSTRUMENT
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 
 #ifdef TERMAGE_BENCH_INSTRUMENT
 #endif
@@ -58824,15 +58297,13 @@ TERMAGE_SCALE_BOX_BUFFER_IMPL(const Image *src, uint32_t width, uint32_t height,
 termage_status Scale_BoxToBuffer(const Image *src, uint32_t width, uint32_t height,
                                  uint8_t *outPixels, size_t outCapacity)
 {
-    struct timespec start;
-    struct timespec end;
+    uint64_t start, end;
+    bool timed = Platform_ThreadCpuNs(&start);
     termage_status status;
 
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
     status = Scale_BoxToBufferImpl(src, width, height, outPixels, outCapacity);
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
-    BenchTiming_RecordScaleComposite(((double)(end.tv_sec - start.tv_sec) * 1000.0)
-                                     + ((double)(end.tv_nsec - start.tv_nsec) / 1000000.0));
+    if (timed && Platform_ThreadCpuNs(&end) && end >= start)
+        BenchTiming_RecordScaleComposite((double)(end - start) / 1000000.0);
     return status;
 }
 #endif
@@ -58981,14 +58452,12 @@ TERMAGE_COMPOSITE_IMPL(Image *image, uint32_t bgRgba)
 #ifdef TERMAGE_BENCH_INSTRUMENT
 void Composite_OverBg(Image *image, uint32_t bgRgba)
 {
-    struct timespec start;
-    struct timespec end;
+    uint64_t start, end;
+    bool timed = Platform_ThreadCpuNs(&start);
 
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
     Composite_OverBgImpl(image, bgRgba);
-    (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
-    BenchTiming_RecordScaleComposite(((double)(end.tv_sec - start.tv_sec) * 1000.0)
-                                     + ((double)(end.tv_nsec - start.tv_nsec) / 1000000.0));
+    if (timed && Platform_ThreadCpuNs(&end) && end >= start)
+        BenchTiming_RecordScaleComposite((double)(end - start) / 1000000.0);
 }
 #endif
 
@@ -59000,7 +58469,7 @@ void Composite_OverBg(Image *image, uint32_t bgRgba)
 
 static int AnimationRenderer_ResolveZlibLevel(bool streaming)
 {
-    const char *value = getenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL");
+    const char *value = Platform_Getenv("TERMAGE_KITTY_ANIM_ZLIB_LEVEL");
     int defaultLevel = streaming ? 1 : 6;
     char *end = NULL;
     long parsed;
@@ -60763,13 +60232,6 @@ void Animation_StreamDestroy(Animation *animation)
 }
 
 /* ---- src/core/termage.c ---- */
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE)
-#define _XOPEN_SOURCE 700
-#endif
-
 
 
 
@@ -60944,13 +60406,13 @@ static termage_status Termage_LoadImageBytes(Context *context, const uint8_t *da
 }
 
 static void Termage_AttachFileSource(Image *image, uint8_t *data, size_t size, ImageFormat format,
-                                     char *pathCopy, const char *path, const struct stat *fileStat)
+                                     char *pathCopy, const char *path, const PlatformFileStamp *fileStat)
 {
     char *absolutePath = NULL;
 
     if (path != NULL)
     {
-        absolutePath = realpath(path, NULL);
+        absolutePath = Platform_CanonicalPath(path);
     }
 
     Image_AttachSourceOwned(image, data, size, format, pathCopy);
@@ -60989,7 +60451,7 @@ termage_status termage_image_load_file(termage_context *context, const char *pat
     ImageFormat format;
     Image *decoded = NULL;
     char *pathCopy = NULL;
-    struct stat fileStat;
+    PlatformFileStamp fileStat;
     termage_status status;
 
     if (image == NULL)
@@ -61054,7 +60516,7 @@ termage_status termage_image_load_png_file(termage_context *context, const char 
     size_t size = 0;
     Image *decoded = NULL;
     char *pathCopy = NULL;
-    struct stat fileStat;
+    PlatformFileStamp fileStat;
     termage_status status;
 
     if (image == NULL)
@@ -61854,24 +61316,14 @@ termage_status termage_surface_destroy(termage_surface *s)
 }
 
 /* ---- src/core/writer.c ---- */
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
-    !defined(_DEFAULT_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 
 
 
 static uint64_t Writer_NowNs(void)
 {
-    struct timespec now;
-
-    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-    {
-        return 0U;
-    }
-
-    return (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
+    uint64_t now = 0;
+    (void)Platform_MonotonicNs(&now);
+    return now;
 }
 
 static void Writer_RecordDuration(Context *context, uint64_t started)
@@ -61909,33 +61361,10 @@ static termage_status Writer_FlushWrappedPending(Context *context)
 
     remaining = context->writerWrappedPending.count;
 
-    while (remaining > 0U)
-    {
-        ssize_t written = write(context->writeFd,
-                                context->writerWrappedPending.data + offset,
-                                remaining);
-
-        if (written < 0)
-        {
-            if (errno == EINTR)
-            {
-                continue;
-            }
-
-            status = TERMAGE_STATUS_IO;
-            break;
-        }
-
-        if (written == 0)
-        {
-            status = TERMAGE_STATUS_IO;
-            break;
-        }
-
-        offset += (size_t)written;
-        remaining -= (size_t)written;
-        context->writerBytesWritten += (uint64_t)written;
-    }
+    status = Platform_Write(context->writeFd, context->writerWrappedPending.data,
+                            remaining, &offset);
+    remaining -= offset;
+    context->writerBytesWritten += (uint64_t)offset;
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -62055,32 +61484,9 @@ termage_status Writer_Flush(Context *context)
     }
     else if (context->writeFd >= 0)
     {
-        while (remaining > 0U)
-        {
-            ssize_t written = write(context->writeFd, data + offset,
-                                    remaining);
-
-            if (written < 0)
-            {
-                if (errno == EINTR)
-                {
-                    continue;
-                }
-
-                status = TERMAGE_STATUS_IO;
-                break;
-            }
-
-            if (written == 0)
-            {
-                status = TERMAGE_STATUS_IO;
-                break;
-            }
-
-            offset += (size_t)written;
-            remaining -= (size_t)written;
-            context->writerBytesWritten += (uint64_t)written;
-        }
+        status = Platform_Write(context->writeFd, data, remaining, &offset);
+        remaining -= offset;
+        context->writerBytesWritten += (uint64_t)offset;
 
         if (status == TERMAGE_STATUS_OK && remaining == 0U)
         {
@@ -62263,8 +61669,6 @@ termage_status Writer_EndSynchronized(Context *context)
 /* ---- src/detect/detect.c ---- */
 
 
-
-extern char **environ;
 
 static bool Detect_EnvValue(char *const *envp, const char *name, const char **value)
 {
@@ -63052,7 +62456,6 @@ termage_status termage_detect(termage_context *context, int tty_fd)
 {
     Context *ctx = (Context *)context;
     EnvResult env;
-    TermiosSaved saved;
     termage_status status;
     bool canProbe;
     DetectProbeMode probeMode;
@@ -63062,7 +62465,7 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Detect_EnvScan(environ, &env);
+    status = Detect_EnvScan(Platform_Environment(), &env);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -63072,9 +62475,9 @@ termage_status termage_detect(termage_context *context, int tty_fd)
     ctx->tmuxWrap = env.tmux != 0;
     Probe_Discard(ctx);
     probeMode = Detect_ProbeMode(ctx, &env);
-    canProbe = tty_fd >= 0 && isatty(tty_fd) != 0 && probeMode != DETECT_PROBE_SKIP;
+    canProbe = Platform_IsTty(tty_fd) && probeMode != DETECT_PROBE_SKIP;
 
-    if (canProbe && Termios_SaveRaw(tty_fd, &saved))
+    if (canProbe)
     {
         int previousWriteFd = ctx->writeFd;
         bool useTtyFd = ctx->writeFn == NULL && ctx->writeFd < 0;
@@ -63091,15 +62494,14 @@ termage_status termage_detect(termage_context *context, int tty_fd)
             ctx->writeFd = tty_fd;
         }
 
-        (void)Probe_Run(ctx, tty_fd);
+        bool ran = Probe_RunRaw(ctx, tty_fd);
         ctx->writeFd = previousWriteFd;
         Detect_RestoreProbePolicy(ctx, savedTimeout, savedMask, savedSkip);
-        Termios_Restore(tty_fd, &saved);
 
         /* Kitty graphics verification miss: the environment can lie (SSH
          * SendEnv). Drop the candidate so resolution falls through (WezTerm
          * → iTerm2). */
-        if (waitedForKittyGraphics && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
+        if (ran && waitedForKittyGraphics && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
         {
             env.kittyGraphicsCandidate = 0;
         }
@@ -63109,29 +62511,29 @@ termage_status termage_detect(termage_context *context, int tty_fd)
      * when they do not answer CSI 16 t. Prefer a protocol reply when present. */
     if (tty_fd >= 0)
     {
-        struct winsize window;
+        PlatformWindow window;
 
         memset(&window, 0, sizeof window);
-        if (ioctl(tty_fd, TIOCGWINSZ, &window) == 0 && window.ws_col > 0 && window.ws_row > 0
-            && window.ws_xpixel >= window.ws_col && window.ws_ypixel >= window.ws_row)
+        if (Platform_Window(tty_fd, &window) && window.cols > 0 && window.rows > 0
+            && window.pixelWidth >= window.cols && window.pixelHeight >= window.rows)
         {
             if ((ctx->probeResolvedMask & PROBE_RESOLVED_CELL) == 0 && env.cellOverrideSet == 0)
             {
                 ctx->metrics.cell_width_px =
-                    ((uint32_t)window.ws_xpixel + window.ws_col / 2u) / window.ws_col;
+                    ((uint32_t)window.pixelWidth + window.cols / 2u) / window.cols;
                 ctx->metrics.cell_height_px =
-                    ((uint32_t)window.ws_ypixel + window.ws_row / 2u) / window.ws_row;
+                    ((uint32_t)window.pixelHeight + window.rows / 2u) / window.rows;
                 ctx->probeResolvedMask |= PROBE_RESOLVED_CELL;
             }
             if ((ctx->probeResolvedMask & (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
                 != (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
             {
-                ctx->windowPixelWidth = (uint32_t)window.ws_xpixel;
-                ctx->windowPixelHeight = (uint32_t)window.ws_ypixel;
-                ctx->windowGridCols = (uint32_t)window.ws_col;
-                ctx->windowGridRows = (uint32_t)window.ws_row;
-                ctx->metrics.grid_cols = (uint32_t)window.ws_col;
-                ctx->metrics.grid_rows = (uint32_t)window.ws_row;
+                ctx->windowPixelWidth = (uint32_t)window.pixelWidth;
+                ctx->windowPixelHeight = (uint32_t)window.pixelHeight;
+                ctx->windowGridCols = (uint32_t)window.cols;
+                ctx->windowGridRows = (uint32_t)window.rows;
+                ctx->metrics.grid_cols = (uint32_t)window.cols;
+                ctx->metrics.grid_rows = (uint32_t)window.rows;
                 ctx->probeResolvedMask |= PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW;
             }
         }
@@ -63160,7 +62562,7 @@ termage_status termage_probe_begin(termage_context *context)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Detect_EnvScan(environ, &env);
+    status = Detect_EnvScan(Platform_Environment(), &env);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -63205,7 +62607,7 @@ termage_status termage_probe_end(termage_context *context, termage_protocol *pro
         return status;
     }
 
-    status = Detect_EnvScan(environ, &env);
+    status = Detect_EnvScan(Platform_Environment(), &env);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -63243,11 +62645,6 @@ termage_status termage_probe_read_passthrough(termage_context *context, void *da
 }
 
 /* ---- src/detect/probe.c ---- */
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
-    !defined(_DEFAULT_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 
 
 static const char k_kittyGraphicsQuery[] = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
@@ -63262,11 +62659,6 @@ static const char k_gridQuery[] = "\x1b[18t";
 static const char k_windowQuery[] = "\x1b[14t";
 static const char k_xtgettcapQuery[] = "\x1bP+q544E\x1b\\";
 static const char k_cursorQuery[] = "\x1b[6n";
-
-/* After adaptive early-exit (DA1+cell with probeSkipKittyGraphicsWait), a short grace
- * window lets a late Kitty graphics/grid/window reply land and be consumed so it is not
- * left unread in the pty (which would echo as garbage after termios restore). */
-static const int k_probeDrainGraceMs = 50;
 
 static void Probe_SetDefaultMetrics(Context *ctx)
 {
@@ -63519,135 +62911,6 @@ static bool Probe_AppendQuery(Context *ctx, const char *query)
     return Context_Emit(ctx, query, strlen(query)) == TERMAGE_STATUS_OK;
 }
 
-static bool Probe_Clock(struct timespec *out)
-{
-    if (out == NULL)
-    {
-        return false;
-    }
-
-    return clock_gettime(CLOCK_MONOTONIC, out) == 0;
-}
-
-static struct timespec Probe_Deadline(const struct timespec *start, int timeoutMs)
-{
-    struct timespec deadline = *start;
-    time_t seconds = (time_t)(timeoutMs / 1000);
-    long nanoseconds = (long)(timeoutMs % 1000) * 1000000L;
-
-    deadline.tv_sec += seconds;
-    deadline.tv_nsec += nanoseconds;
-
-    if (deadline.tv_nsec >= 1000000000L)
-    {
-        deadline.tv_sec += 1;
-        deadline.tv_nsec -= 1000000000L;
-    }
-
-    return deadline;
-}
-
-static int Probe_RemainingMs(const struct timespec *now, const struct timespec *deadline)
-{
-    int64_t seconds;
-    int64_t nanoseconds;
-    int64_t milliseconds;
-
-    if (now->tv_sec > deadline->tv_sec ||
-        (now->tv_sec == deadline->tv_sec && now->tv_nsec >= deadline->tv_nsec))
-    {
-        return 0;
-    }
-
-    seconds = (int64_t)(deadline->tv_sec - now->tv_sec);
-    nanoseconds = (int64_t)(deadline->tv_nsec - now->tv_nsec);
-
-    if (nanoseconds < 0)
-    {
-        seconds -= 1;
-        nanoseconds += 1000000000LL;
-    }
-
-    milliseconds = seconds * 1000LL + nanoseconds / 1000000LL;
-
-    if (milliseconds > INT_MAX)
-    {
-        return INT_MAX;
-    }
-
-    return (int)milliseconds;
-}
-
-static bool Probe_BeforeDeadline(const struct timespec *now, const struct timespec *deadline)
-{
-    return now->tv_sec < deadline->tv_sec ||
-           (now->tv_sec == deadline->tv_sec && now->tv_nsec < deadline->tv_nsec);
-}
-
-static termage_status Probe_ReadAvailable(Context *ctx, int fd, const struct timespec *deadline,
-                                          bool *sawEnd)
-{
-    uint8_t data[4096];
-
-    *sawEnd = false;
-
-    for (;;)
-    {
-        struct timespec now;
-
-        if (!Probe_Clock(&now))
-        {
-            return TERMAGE_STATUS_IO;
-        }
-
-        if (!Probe_BeforeDeadline(&now, deadline))
-        {
-            return TERMAGE_STATUS_OK;
-        }
-
-        {
-            ssize_t count = read(fd, data, sizeof data);
-
-            if (count > 0)
-            {
-                size_t index;
-
-                for (index = 0; index < (size_t)count; ++index)
-                {
-                    RespParser_Feed(ctx->probeParser, data[index]);
-
-                    if (Probe_DrainParser(ctx) != TERMAGE_STATUS_OK)
-                    {
-                        return TERMAGE_STATUS_OUT_OF_MEMORY;
-                    }
-                }
-                /* Keep reading while the kernel still has bytes so a completing
-                 * chunk cannot leave a trailing reply unread in the same
-                 * burst. The caller decides when to stop polling for more. */
-                continue;
-            }
-
-            if (count == 0)
-            {
-                *sawEnd = true;
-                return TERMAGE_STATUS_OK;
-            }
-
-            if (errno == EINTR)
-            {
-                continue;
-            }
-
-            if (errno == EAGAIN || errno == EWOULDBLOCK)
-            {
-                return TERMAGE_STATUS_OK;
-            }
-
-            return TERMAGE_STATUS_IO;
-        }
-    }
-}
-
 termage_status Probe_Begin(Context *ctx)
 {
     RespParser *parser;
@@ -63805,6 +63068,143 @@ termage_status Probe_ReadPassthrough(Context *ctx, void *data, size_t capacity, 
     return TERMAGE_STATUS_OK;
 }
 
+#if TERMAGE_HAS_POSIX_COMPAT
+/* ---- src/detect/probe_posix.c ---- */
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+#if TERMAGE_HAS_POSIX_COMPAT
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+
+/* Drain late replies briefly without extending the original deadline. */
+static const int k_probeDrainGraceMs = 50;
+static bool Probe_Clock(struct timespec *out)
+{
+    if (out == NULL)
+    {
+        return false;
+    }
+
+    uint64_t ns;
+    if (!Platform_MonotonicNs(&ns))
+        return false;
+    out->tv_sec = (time_t)(ns / 1000000000ULL);
+    out->tv_nsec = (long)(ns % 1000000000ULL);
+    return true;
+}
+
+static struct timespec Probe_Deadline(const struct timespec *start, int timeoutMs)
+{
+    struct timespec deadline = *start;
+    time_t seconds = (time_t)(timeoutMs / 1000);
+    long nanoseconds = (long)(timeoutMs % 1000) * 1000000L;
+
+    deadline.tv_sec += seconds;
+    deadline.tv_nsec += nanoseconds;
+
+    if (deadline.tv_nsec >= 1000000000L)
+    {
+        deadline.tv_sec += 1;
+        deadline.tv_nsec -= 1000000000L;
+    }
+
+    return deadline;
+}
+
+static int Probe_RemainingMs(const struct timespec *now, const struct timespec *deadline)
+{
+    int64_t seconds;
+    int64_t nanoseconds;
+    int64_t milliseconds;
+
+    if (now->tv_sec > deadline->tv_sec ||
+        (now->tv_sec == deadline->tv_sec && now->tv_nsec >= deadline->tv_nsec))
+    {
+        return 0;
+    }
+
+    seconds = (int64_t)(deadline->tv_sec - now->tv_sec);
+    nanoseconds = (int64_t)(deadline->tv_nsec - now->tv_nsec);
+
+    if (nanoseconds < 0)
+    {
+        seconds -= 1;
+        nanoseconds += 1000000000LL;
+    }
+
+    milliseconds = seconds * 1000LL + nanoseconds / 1000000LL;
+
+    if (milliseconds > INT_MAX)
+    {
+        return INT_MAX;
+    }
+
+    return (int)milliseconds;
+}
+
+static bool Probe_BeforeDeadline(const struct timespec *now, const struct timespec *deadline)
+{
+    return now->tv_sec < deadline->tv_sec ||
+           (now->tv_sec == deadline->tv_sec && now->tv_nsec < deadline->tv_nsec);
+}
+
+static termage_status Probe_ReadAvailable(Context *ctx, int fd, const struct timespec *deadline,
+                                          bool *sawEnd)
+{
+    uint8_t data[4096];
+
+    *sawEnd = false;
+
+    for (;;)
+    {
+        struct timespec now;
+
+        if (!Probe_Clock(&now))
+        {
+            return TERMAGE_STATUS_IO;
+        }
+
+        if (!Probe_BeforeDeadline(&now, deadline))
+        {
+            return TERMAGE_STATUS_OK;
+        }
+
+        {
+            ssize_t count = read(fd, data, sizeof data);
+
+            if (count > 0)
+            {
+                if (Probe_Feed(ctx, data, (size_t)count) != TERMAGE_STATUS_OK)
+                    return TERMAGE_STATUS_OUT_OF_MEMORY;
+                /* Keep reading while the kernel still has bytes so a completing
+                 * chunk cannot leave a trailing reply unread in the same
+                 * burst. The caller decides when to stop polling for more. */
+                continue;
+            }
+
+            if (count == 0)
+            {
+                *sawEnd = true;
+                return TERMAGE_STATUS_OK;
+            }
+
+            if (errno == EINTR)
+            {
+                continue;
+            }
+
+            if (errno == EAGAIN || errno == EWOULDBLOCK)
+            {
+                return TERMAGE_STATUS_OK;
+            }
+
+            return TERMAGE_STATUS_IO;
+        }
+    }
+}
+
 termage_status Probe_Run(Context *ctx, int fd)
 {
     struct timespec start;
@@ -63946,7 +63346,7 @@ termage_status Probe_Run(Context *ctx, int fd)
          * so late replies upgrade detection and leave the pty empty. One grace
          * window from drain start (also capped by the original deadline). */
         if (status == TERMAGE_STATUS_OK && earlyComplete && ctx->probeActive != 0 &&
-            (Probe_EffectiveQueryMask(ctx) & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) != 0u)
+            ((unsigned)(ctx->probeQueryMask == 0 ? PROBE_QUERY_ALL : ctx->probeQueryMask) & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) != 0u)
         {
             struct timespec drainStart;
             struct timespec drainDeadline;
@@ -64043,6 +63443,18 @@ termage_status Probe_Run(Context *ctx, int fd)
     return status;
 }
 
+bool Probe_RunRaw(Context *ctx, int fd)
+{
+    TermiosSaved saved;
+    if (!Termios_SaveRaw(fd, &saved))
+        return false;
+    (void)Probe_Run(ctx, fd);
+    Termios_Restore(fd, &saved);
+    return true;
+}
+#endif
+
+#endif
 /* ---- src/detect/resp_parser.c ---- */
 
 
@@ -64729,7 +64141,9 @@ const char *RespParser_Da1Text(const RespParser *parser)
     return parser->da1Text;
 }
 
+#if TERMAGE_HAS_POSIX_COMPAT
 /* ---- src/detect/termios_util.c ---- */
+#if TERMAGE_HAS_POSIX_COMPAT
 
 
 bool Termios_SaveRaw(int fd, TermiosSaved *saved)
@@ -64777,6 +64191,9 @@ void Termios_Restore(int fd, const TermiosSaved *saved)
     (void)tcsetattr(fd, TCSANOW, &saved->original);
 }
 
+#endif
+
+#endif
 /* ---- src/passthrough/tmux.c ---- */
 
 
@@ -65021,6 +64438,751 @@ termage_status Tmux_Wrap(Buffer *out, const Buffer *raw)
     return TERMAGE_STATUS_OK;
 }
 
+#if TERMAGE_HAS_POSIX_COMPAT
+/* ---- src/platform/env_posix.c ---- */
+#if TERMAGE_HAS_POSIX_COMPAT
+#if TERMAGE_OS_MACOS
+#include <crt_externs.h>
+#else
+extern char **environ;
+#endif
+
+char **Platform_Environment(void)
+{
+#if TERMAGE_OS_MACOS
+    return *_NSGetEnviron();
+#else
+    return environ;
+#endif
+}
+
+const char *Platform_Getenv(const char *name)
+{
+    return getenv(name);
+}
+#endif
+
+#endif
+#if TERMAGE_HAS_POSIX_COMPAT
+/* ---- src/platform/file_posix.c ---- */
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+#if !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE)
+#define _XOPEN_SOURCE 700
+#endif
+#if TERMAGE_HAS_POSIX_COMPAT
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static bool File_Grow(uint8_t **buffer, size_t *capacity, size_t needed)
+{
+    size_t newCapacity;
+    uint8_t *newBuffer;
+
+    if (needed <= *capacity)
+    {
+        return true;
+    }
+
+    newCapacity = *capacity == 0 ? 4096u : *capacity;
+
+    while (newCapacity < needed)
+    {
+        if (newCapacity > SIZE_MAX / 2u)
+        {
+            newCapacity = needed;
+            break;
+        }
+
+        newCapacity *= 2u;
+    }
+
+    newBuffer = realloc(*buffer, newCapacity);
+
+    if (newBuffer == NULL)
+    {
+        return false;
+    }
+
+    *buffer = newBuffer;
+    *capacity = newCapacity;
+
+    return true;
+}
+
+static void File_Stamp(const struct stat *info, PlatformFileStamp *stamp)
+{
+    stamp->device = (uintmax_t)info->st_dev;
+    stamp->inode = (uintmax_t)info->st_ino;
+    stamp->size = info->st_size < 0 ? 0U : (uintmax_t)info->st_size;
+    stamp->regular = S_ISREG(info->st_mode);
+#if TERMAGE_OS_MACOS && defined(_POSIX_C_SOURCE) && !defined(_DARWIN_C_SOURCE)
+    stamp->modifiedSeconds = info->st_mtime;
+    stamp->modifiedNanoseconds = info->st_mtimensec;
+    stamp->changedSeconds = info->st_ctime;
+    stamp->changedNanoseconds = info->st_ctimensec;
+#elif TERMAGE_OS_MACOS
+    stamp->modifiedSeconds = info->st_mtimespec.tv_sec;
+    stamp->modifiedNanoseconds = info->st_mtimespec.tv_nsec;
+    stamp->changedSeconds = info->st_ctimespec.tv_sec;
+    stamp->changedNanoseconds = info->st_ctimespec.tv_nsec;
+#else
+    stamp->modifiedSeconds = info->st_mtim.tv_sec;
+    stamp->modifiedNanoseconds = info->st_mtim.tv_nsec;
+    stamp->changedSeconds = info->st_ctim.tv_sec;
+    stamp->changedNanoseconds = info->st_ctim.tv_nsec;
+#endif
+}
+
+char *Platform_CanonicalPath(const char *path)
+{
+    return path == NULL ? NULL : realpath(path, NULL);
+}
+
+static bool File_StampMatches(const PlatformFileStamp *a, const PlatformFileStamp *b)
+{
+    return a->regular && b->regular && a->device == b->device && a->inode == b->inode &&
+           a->size == b->size && a->modifiedSeconds == b->modifiedSeconds &&
+           a->modifiedNanoseconds == b->modifiedNanoseconds &&
+           a->changedSeconds == b->changedSeconds && a->changedNanoseconds == b->changedNanoseconds;
+}
+
+termage_status File_ReadWithMetadata(const char *path, uint8_t **outData,
+                                     size_t *outSize, PlatformFileStamp *outFileStat)
+{
+    int descriptor;
+    struct stat fileInfo;
+    uint8_t *buffer;
+    size_t capacity;
+    size_t count;
+    const size_t maxBytes = (size_t)TERMAGE_MAX_FILE_BYTES;
+    termage_status status;
+
+    if (path == NULL || outData == NULL || outSize == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    descriptor = open(path, O_RDONLY);
+
+    if (descriptor < 0)
+    {
+        return TERMAGE_STATUS_IO;
+    }
+
+    if (fstat(descriptor, &fileInfo) < 0)
+    {
+        (void)close(descriptor);
+        return TERMAGE_STATUS_IO;
+    }
+
+    if (fileInfo.st_size < 0 || (uintmax_t)fileInfo.st_size > (uintmax_t)maxBytes)
+    {
+        (void)close(descriptor);
+        return TERMAGE_STATUS_IO;
+    }
+
+    buffer = NULL;
+    capacity = 0;
+    count = 0;
+    status = TERMAGE_STATUS_OK;
+
+    for (;;)
+    {
+        ssize_t readCount;
+
+        if (count == capacity)
+        {
+            size_t needed;
+
+            if (count == maxBytes)
+            {
+                uint8_t extraByte;
+
+                do
+                {
+                    readCount = read(descriptor, &extraByte, 1u);
+                } while (readCount < 0 && errno == EINTR);
+
+                if (readCount < 0)
+                {
+                    status = TERMAGE_STATUS_IO;
+                    break;
+                }
+
+                if (readCount > 0)
+                {
+                    status = TERMAGE_STATUS_IO;
+                    break;
+                }
+
+                break;
+            }
+
+            needed = count + 1u;
+
+            if (!File_Grow(&buffer, &capacity, needed))
+            {
+                status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                break;
+            }
+        }
+
+        do
+        {
+            readCount = read(descriptor, buffer + count, capacity - count);
+        } while (readCount < 0 && errno == EINTR);
+
+        if (readCount < 0)
+        {
+            status = TERMAGE_STATUS_IO;
+            break;
+        }
+
+        if (readCount == 0)
+        {
+            break;
+        }
+
+        count += (size_t)readCount;
+
+        if (count > maxBytes)
+        {
+            status = TERMAGE_STATUS_IO;
+            break;
+        }
+    }
+
+    if (close(descriptor) < 0 && status == TERMAGE_STATUS_OK)
+    {
+        status = TERMAGE_STATUS_IO;
+    }
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        free(buffer);
+        return status;
+    }
+
+    if (count == 0)
+    {
+        free(buffer);
+        buffer = NULL;
+    }
+
+    *outData = buffer;
+    *outSize = count;
+
+    if (outFileStat != NULL)
+    {
+        File_Stamp(&fileInfo, outFileStat);
+    }
+
+    return TERMAGE_STATUS_OK;
+}
+
+bool Platform_ValidatePngPath(const char *path, const char *canonical,
+                              const PlatformFileStamp *stamp, char *out, size_t capacity)
+{
+    static const uint8_t signature[8] = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
+    uint8_t bytes[sizeof signature];
+    PlatformFileStamp actual;
+    struct stat info;
+    size_t offset = 0;
+    int fd;
+    bool valid = false;
+    char *resolved;
+
+    if (path == NULL || canonical == NULL || stamp == NULL || out == NULL || capacity == 0)
+        return false;
+    resolved = Platform_CanonicalPath(path);
+    if (resolved == NULL)
+        return false;
+    if (strcmp(resolved, canonical) != 0 || strlen(resolved) >= capacity)
+    {
+        free(resolved);
+        return false;
+    }
+    for (const unsigned char *p = (const unsigned char *)resolved; *p != 0; ++p)
+    {
+        if (*p < 0x20u || *p == 0x7Fu)
+        {
+            free(resolved);
+            return false;
+        }
+    }
+    fd = open(resolved, O_RDONLY);
+    if (fd < 0)
+    {
+        free(resolved);
+        return false;
+    }
+    if (fstat(fd, &info) == 0)
+    {
+        File_Stamp(&info, &actual);
+        if (File_StampMatches(&actual, stamp) && actual.size >= sizeof signature &&
+            actual.size <= TERMAGE_MAX_FILE_BYTES)
+        {
+            while (offset < sizeof bytes)
+            {
+                ssize_t n = read(fd, bytes + offset, sizeof bytes - offset);
+                if (n < 0 && errno == EINTR)
+                    continue;
+                if (n <= 0)
+                    break;
+                offset += (size_t)n;
+            }
+            valid = offset == sizeof bytes && memcmp(bytes, signature, sizeof bytes) == 0;
+        }
+    }
+    if (close(fd) != 0)
+        valid = false;
+    if (valid)
+        memcpy(out, resolved, strlen(resolved) + 1);
+    free(resolved);
+    return valid;
+}
+#endif
+
+#endif
+#if TERMAGE_HAS_POSIX_COMPAT
+/* ---- src/platform/io_posix.c ---- */
+#if TERMAGE_HAS_POSIX_COMPAT
+#include <unistd.h>
+
+termage_status Platform_Write(int fd, const uint8_t *data, size_t size, size_t *written)
+{
+    size_t offset = 0;
+    while (offset < size)
+    {
+        ssize_t count = write(fd, data + offset, size - offset);
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count <= 0)
+        {
+            *written = offset;
+            return TERMAGE_STATUS_IO;
+        }
+        offset += (size_t)count;
+    }
+    *written = offset;
+    return TERMAGE_STATUS_OK;
+}
+#endif
+
+#endif
+#if TERMAGE_HAS_POSIX_COMPAT
+/* ---- src/platform/terminal_posix.c ---- */
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+#if TERMAGE_HAS_POSIX_COMPAT
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+bool Platform_IsTty(int fd)
+{
+    return fd >= 0 && isatty(fd) != 0;
+}
+
+bool Platform_Window(int fd, PlatformWindow *window)
+{
+    struct winsize size;
+    if (window == NULL || fd < 0 || ioctl(fd, TIOCGWINSZ, &size) != 0)
+        return false;
+    window->cols = size.ws_col;
+    window->rows = size.ws_row;
+    window->pixelWidth = size.ws_xpixel;
+    window->pixelHeight = size.ws_ypixel;
+    return true;
+}
+
+static bool Terminal_Clock(struct timespec *out)
+{
+    uint64_t ns;
+    if (!Platform_MonotonicNs(&ns))
+        return false;
+    out->tv_sec = (time_t)(ns / 1000000000ULL);
+    out->tv_nsec = (long)(ns % 1000000000ULL);
+    return true;
+}
+
+static int Sixel_RemainingMs(const struct timespec *now, const struct timespec *deadline)
+{
+    int64_t seconds;
+    int64_t nanoseconds;
+    int64_t milliseconds;
+
+    if (now->tv_sec > deadline->tv_sec
+        || (now->tv_sec == deadline->tv_sec && now->tv_nsec >= deadline->tv_nsec))
+    {
+        return 0;
+    }
+
+    seconds = (int64_t)(deadline->tv_sec - now->tv_sec);
+    nanoseconds = (int64_t)(deadline->tv_nsec - now->tv_nsec);
+
+    if (nanoseconds < 0)
+    {
+        seconds -= 1;
+        nanoseconds += 1000000000LL;
+    }
+
+    milliseconds = seconds * 1000LL + nanoseconds / 1000000LL;
+    return milliseconds > 50LL ? 50 : (int)milliseconds;
+}
+
+static bool Sixel_WriteQuery(int fd)
+{
+    static const char query[] = "\x1b[6n";
+    size_t offset = 0u;
+
+    while (offset < sizeof query - 1u)
+    {
+        ssize_t written = write(fd, query + offset, (sizeof query - 1u) - offset);
+
+        if (written > 0)
+        {
+            offset += (size_t)written;
+        }
+        else if (written < 0 && errno == EINTR)
+        {
+            continue;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static int Sixel_OpenQueryFd(const Context *context)
+{
+    int flags;
+    int accessMode;
+    int queryFd;
+    char *writeTty = NULL;
+    char *queryTty = NULL;
+    long nameLimit;
+    size_t nameSize;
+
+    if (context == NULL || context->writeFn != NULL || context->writeFd < 0
+        || isatty(context->writeFd) == 0)
+    {
+        return -1;
+    }
+
+    flags = fcntl(context->writeFd, F_GETFL);
+
+    if (flags < 0)
+    {
+        return -1;
+    }
+
+    accessMode = flags & O_ACCMODE;
+
+    if (accessMode == O_RDWR)
+    {
+        /* A read/write fd is the preferred path.  This is also the only path
+         * available to embedders using a pty without a controlling terminal. */
+        return context->writeFd;
+    }
+
+    /* stdout is commonly O_WRONLY even when it names the controlling tty.
+     * Query through /dev/tty only when it resolves to the exact same tty; a
+     * different controlling terminal must never receive a cursor query. */
+    queryFd = open("/dev/tty", O_RDWR | O_NOCTTY);
+
+    if (queryFd < 0 || isatty(queryFd) == 0)
+    {
+        if (queryFd >= 0)
+        {
+            (void)close(queryFd);
+        }
+
+        return -1;
+    }
+
+    nameLimit = fpathconf(queryFd, _PC_PATH_MAX);
+    if (nameLimit <= 0 || (uintmax_t)nameLimit >= SIZE_MAX)
+        goto unavailable;
+    nameSize = (size_t)nameLimit + 1U;
+    writeTty = malloc(nameSize);
+    queryTty = malloc(nameSize);
+    if (writeTty == NULL || queryTty == NULL ||
+        ttyname_r(context->writeFd, writeTty, nameSize) != 0 ||
+        ttyname_r(queryFd, queryTty, nameSize) != 0 || strcmp(writeTty, queryTty) != 0)
+        goto unavailable;
+    free(writeTty);
+    free(queryTty);
+    return queryFd;
+
+unavailable:
+    free(writeTty);
+    free(queryTty);
+    (void)close(queryFd);
+    return -1;
+}
+
+bool Platform_QueryCursor(Context *context, uint32_t *rowOut, uint32_t *colOut)
+{
+    RespParser *parser;
+    TermiosSaved saved;
+    struct timespec start;
+    struct timespec deadline;
+    int originalFlags;
+    int queryFd = -1;
+    bool flagsChanged = false;
+    bool closeQueryFd = false;
+    bool found = false;
+
+    if (context == NULL || rowOut == NULL || colOut == NULL || context->emitBuffer.count != 0u)
+    {
+        return false;
+    }
+
+    queryFd = Sixel_OpenQueryFd(context);
+
+    if (queryFd < 0)
+    {
+        return false;
+    }
+
+    closeQueryFd = queryFd != context->writeFd;
+
+    parser = context->sixelParser;
+
+    if (parser == NULL)
+    {
+        parser = malloc(sizeof *parser);
+
+        if (parser == NULL || !RespParser_Init(parser))
+        {
+            free(parser);
+
+            if (closeQueryFd)
+            {
+                (void)close(queryFd);
+            }
+
+            return false;
+        }
+
+        context->sixelParser = parser;
+    }
+    else if (!RespParser_Init(parser))
+    {
+        if (closeQueryFd)
+        {
+            (void)close(queryFd);
+        }
+        return false;
+    }
+
+    if (!Termios_SaveRaw(queryFd, &saved))
+    {
+        if (closeQueryFd)
+        {
+            (void)close(queryFd);
+        }
+        return false;
+    }
+
+    originalFlags = fcntl(queryFd, F_GETFL);
+
+    if (originalFlags < 0
+        || ((originalFlags & O_NONBLOCK) == 0
+            && fcntl(queryFd, F_SETFL, originalFlags | O_NONBLOCK) != 0))
+    {
+        Termios_Restore(queryFd, &saved);
+        if (closeQueryFd)
+        {
+            (void)close(queryFd);
+        }
+        return false;
+    }
+
+    flagsChanged = (originalFlags & O_NONBLOCK) == 0;
+
+    if (!Sixel_WriteQuery(queryFd) || !Terminal_Clock(&start))
+    {
+        goto done;
+    }
+
+    deadline = start;
+    deadline.tv_nsec += 50000000L;
+
+    if (deadline.tv_nsec >= 1000000000L)
+    {
+        deadline.tv_sec += 1;
+        deadline.tv_nsec -= 1000000000L;
+    }
+
+    for (;;)
+    {
+        struct timespec now;
+        struct pollfd pollFd;
+        int timeout;
+
+        if (!Terminal_Clock(&now))
+        {
+            break;
+        }
+
+        timeout = Sixel_RemainingMs(&now, &deadline);
+
+        if (timeout == 0)
+        {
+            break;
+        }
+
+        pollFd.fd = queryFd;
+        pollFd.events = POLLIN;
+        pollFd.revents = 0;
+
+        if (poll(&pollFd, 1u, timeout) < 0)
+        {
+            if (errno == EINTR)
+            {
+                continue;
+            }
+            break;
+        }
+
+        if ((pollFd.revents & (POLLIN | POLLHUP | POLLERR)) == 0)
+        {
+            continue;
+        }
+
+        for (;;)
+        {
+            uint8_t bytes[256];
+            ssize_t count = read(queryFd, bytes, sizeof bytes);
+            ssize_t index;
+
+            if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            {
+                break;
+            }
+
+            if (count <= 0)
+            {
+                break;
+            }
+
+            for (index = 0; index < count; ++index)
+            {
+                RespEvent event;
+
+                RespParser_Feed(parser, bytes[index]);
+
+                while (RespParser_Poll(parser, &event))
+                {
+                    if (event.kind == RespEvent_CursorReport)
+                    {
+                        *rowOut = event.a;
+                        *colOut = event.b;
+                        found = true;
+                    }
+                    else if (event.kind == RespEvent_Passthrough
+                             && !Buffer_AppendByte(&context->probePassthrough, event.byte))
+                    {
+                        found = false;
+                    }
+                }
+            }
+
+            if (found)
+            {
+                goto done;
+            }
+        }
+
+        if (found)
+        {
+            break;
+        }
+    }
+
+done:
+    RespParser_Finish(parser);
+
+    {
+        RespEvent event;
+
+        while (RespParser_Poll(parser, &event))
+        {
+            if (event.kind == RespEvent_CursorReport)
+            {
+                *rowOut = event.a;
+                *colOut = event.b;
+                found = true;
+            }
+            else if (event.kind == RespEvent_Passthrough)
+            {
+                (void)Buffer_AppendByte(&context->probePassthrough, event.byte);
+            }
+        }
+    }
+
+    if (flagsChanged)
+    {
+        (void)fcntl(queryFd, F_SETFL, originalFlags);
+    }
+
+    Termios_Restore(queryFd, &saved);
+    if (closeQueryFd)
+    {
+        (void)close(queryFd);
+    }
+    return found;
+}
+
+
+#endif
+
+#endif
+#if TERMAGE_HAS_POSIX_COMPAT
+/* ---- src/platform/time_posix.c ---- */
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+#if TERMAGE_HAS_POSIX_COMPAT
+
+static bool Platform_ClockNs(clockid_t clock, uint64_t *value)
+{
+    struct timespec now;
+    if (value == NULL || clock_gettime(clock, &now) != 0 || now.tv_sec < 0 ||
+        (uint64_t)now.tv_sec > (UINT64_MAX - (uint64_t)now.tv_nsec) / 1000000000ULL)
+        return false;
+    *value = (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
+    return true;
+}
+
+bool Platform_MonotonicNs(uint64_t *value)
+{
+    return Platform_ClockNs(CLOCK_MONOTONIC, value);
+}
+
+bool Platform_ThreadCpuNs(uint64_t *value)
+{
+#if defined(CLOCK_THREAD_CPUTIME_ID) && (!defined(TERMAGE_HAS_THREAD_CPU_CLOCK) || TERMAGE_HAS_THREAD_CPU_CLOCK)
+    return Platform_ClockNs(CLOCK_THREAD_CPUTIME_ID, value);
+#else
+    (void)value;
+    return false;
+#endif
+}
+#endif
+
+#endif
 #ifdef TERMAGE_AMALGAMATION
 #include <stdio.h>
 
