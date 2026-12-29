@@ -9,6 +9,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+static char *Test_DuplicateString(const char *value)
+{
+    size_t size = strlen(value) + 1;
+    char *copy = malloc(size);
+    if (copy != NULL)
+        memcpy(copy, value, size);
+    return copy;
+}
+
 #define TEST_CHECK(condition)                                                     \
     do                                                                            \
     {                                                                             \
@@ -256,7 +265,7 @@ static int Test_EnvKnob(void)
 
     if (previous != NULL)
     {
-        saved = strdup(previous);
+        saved = Test_DuplicateString(previous);
 
         if (saved == NULL)
         {
@@ -344,7 +353,7 @@ static int Test_DecodeOrientation(void)
 
     if (previous != NULL)
     {
-        saved = strdup(previous);
+        saved = Test_DuplicateString(previous);
 
         if (saved == NULL)
         {

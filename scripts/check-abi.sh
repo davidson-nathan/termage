@@ -35,7 +35,8 @@ trap 'rm -rf "$tmp"' EXIT
 # escapes. `[^[:alnum:]_]` is the word-boundary equivalent here: the grep
 # above guarantees the function name is preceded by a return type or `*`,
 # never by another word character.
-grep -E '^[[:space:]]*(const char[[:space:]]*\*|void|termage_status)[[:space:]]*termage_' "$HEADER" \
+sed -E 's/^([[:space:]]*)TERMAGE_API[[:space:]]+/\1/' "$HEADER" \
+  | grep -E '^[[:space:]]*(const char[[:space:]]*\*|void|termage_status)[[:space:]]*termage_' \
   | sed -E 's/.*[^[:alnum:]_](termage_[a-z0-9_]+)[[:space:]]*\(.*/\1/' \
   | sort -u >"$tmp/header_fns.txt"
 

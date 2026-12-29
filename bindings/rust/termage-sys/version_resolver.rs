@@ -20,8 +20,8 @@ pub fn valid(s: &str) -> bool {
     let parts: Vec<_> = core.split('.').collect();
     parts.len() == 3
         && parts.iter().all(|p| numeric(p))
-        && pre.map_or(true, |p| ids(p, true))
-        && build.map_or(true, |p| ids(p, false))
+        && pre.is_none_or(|p| ids(p, true))
+        && build.is_none_or(|p| ids(p, false))
 }
 
 pub fn resolve(root: &Path) -> String {
@@ -60,7 +60,7 @@ pub fn resolve(root: &Path) -> String {
                 continue;
             }
             if let Ok(n) = git(&["rev-list", "--count", &format!("{tag}..HEAD")]).parse::<u64>() {
-                if best.as_ref().map_or(true, |(d, _)| n <= *d) {
+                if best.as_ref().is_none_or(|(d, _)| n <= *d) {
                     best = Some((n, v.to_owned()));
                 }
             }
