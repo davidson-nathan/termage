@@ -184,3 +184,9 @@ builds may report a development version based on Git metadata.
 
 See the [language quickstarts](https://github.com/davidson-nathan/termage/blob/main/docs/bindings.md#javascript-and-typescript)
 for detection and module examples.
+
+## Protocol selection
+
+Use `setProtocolAuto()` and `setProtocolPreferred(protocol)` to change selection between operations. Detect again before drawing. A preference falls back to automatic selection when the available evidence rules it out. A named `TERMAGE_PROTOCOL` takes priority.
+
+After detection, use `context.getProtocol()` to read the selected protocol.

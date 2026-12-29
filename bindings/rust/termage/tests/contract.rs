@@ -36,9 +36,7 @@ fn exercise_abi() -> Result<(), String> {
         return Err("image size mismatch".into());
     }
 
-    let mut animation = context
-        .create_animation()
-        .map_err(|e| e.to_string())?;
+    let mut animation = context.create_animation().map_err(|e| e.to_string())?;
     animation
         .feed_frame(&FRAME0, 2, 2, 8, 40)
         .map_err(|e| e.to_string())?;
@@ -57,7 +55,15 @@ fn exercise_abi() -> Result<(), String> {
     if stride != 8 || pixels != FRAME1.as_slice() {
         return Err("animation pixels mismatch".into());
     }
-    animation.stop().map_err(|e| e.to_string())
+    animation.stop().map_err(|e| e.to_string())?;
+    context
+        .set_protocol_preferred(Protocol::Sixel)
+        .map_err(|e| e.to_string())?;
+    context.set_protocol_auto().map_err(|e| e.to_string())?;
+    if context.protocol().map_err(|e| e.to_string())? != Protocol::None {
+        return Err("protocol was not reset".into());
+    }
+    Ok(())
 }
 
 #[test]

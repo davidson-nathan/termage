@@ -197,6 +197,87 @@ static int TestPty(void)
     return 0;
 }
 
+static int TestPreferredPty(void)
+{
+    static const char *names[] = {
+        "ALACRITTY_WINDOW_ID", "COLORTERM", "GHOSTTY_RESOURCES_PATH", "ITERM_SESSION_ID",
+        "KITTY_WINDOW_ID", "KONSOLE_VERSION", "STY", "TERM", "TERMAGE_BLOCKFIT_GLYPHS",
+        "TERMAGE_BLOCKFIT_GRID", "TERMAGE_CELL", "TERMAGE_DEPTH", "TERMAGE_DITHER",
+        "TERMAGE_PROTOCOL", "TERMAGE_RES", "TERM_PROGRAM", "TMUX", "WEZTERM_EXECUTABLE", "WT_SESSION"
+    };
+    static const char *responses[] = {
+        "\x1b[?62c\x1b[6;28;14t\x1b[8;45;140t\x1b[4;1260;1960t",
+        "\x1b_Gi=31;OK\x1b\\\x1b[?62c\x1b[6;28;14t\x1b[8;45;140t\x1b[4;1260;1960t",
+        "\x1b[?62;4c\x1b[6;28;14t"
+    };
+    const termage_protocol expected[] = {
+        TERMAGE_PROTOCOL_BLOCKFIT, TERMAGE_PROTOCOL_KITTY_GRAPHICS, TERMAGE_PROTOCOL_SIXEL
+    };
+    int scenario;
+    for (scenario = 0; scenario < 3; ++scenario)
+    {
+        int master = posix_openpt(O_RDWR | O_NOCTTY);
+        int slave, status, attempt;
+        char *name;
+        pid_t child;
+        if (master < 0 || grantpt(master) != 0 || unlockpt(master) != 0)
+        {
+            if (master >= 0) close(master);
+            puts("SKIP: no usable pty");
+            return 0;
+        }
+        name = ptsname(master);
+        CHECK(name != NULL);
+        slave = open(name, O_RDWR | O_NOCTTY);
+        CHECK(slave >= 0);
+        child = fork();
+        CHECK(child >= 0);
+        if (child == 0)
+        {
+            termage_config config = {0};
+            termage_context *ctx = NULL;
+            termage_protocol protocol;
+            struct timespec start, end;
+            size_t j;
+            close(master);
+            for (j = 0; j < sizeof names / sizeof names[0]; ++j) unsetenv(names[j]);
+            config.write_fd = -1;
+            config.probe_timeout_ms = 200;
+            if (termage_context_create(&ctx, &config) != TERMAGE_STATUS_OK ||
+                termage_set_protocol_preferred(ctx, scenario == 2 ? TERMAGE_PROTOCOL_SIXEL : TERMAGE_PROTOCOL_KITTY_GRAPHICS) != TERMAGE_STATUS_OK)
+                _exit(20);
+            clock_gettime(CLOCK_MONOTONIC, &start);
+            if (termage_detect(ctx, slave) != TERMAGE_STATUS_OK ||
+                termage_context_get_protocol(ctx, &protocol) != TERMAGE_STATUS_OK ||
+                protocol != expected[scenario])
+                _exit(21);
+            clock_gettime(CLOCK_MONOTONIC, &end);
+            if ((end.tv_sec - start.tv_sec) * 1000L + (end.tv_nsec - start.tv_nsec) / 1000000L >= 500L)
+                _exit(22);
+            termage_context_destroy(ctx);
+            _exit(0);
+        }
+        close(slave);
+        SleepMilliseconds(30);
+        CHECK(write(master, responses[scenario], strlen(responses[scenario])) == (ssize_t)strlen(responses[scenario]));
+        for (attempt = 0; attempt < 100; ++attempt)
+        {
+            if (waitpid(child, &status, WNOHANG) == child) break;
+            SleepMilliseconds(10);
+        }
+        if (attempt == 100)
+        {
+            kill(child, SIGTERM);
+            waitpid(child, NULL, 0);
+            close(master);
+            return 1;
+        }
+        close(master);
+        CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    }
+    return 0;
+}
+
 static int TestPassthroughRetrieval(void)
 {
     static const uint8_t input[] = {'a', '\n', 'x'};
@@ -287,6 +368,7 @@ int main(void)
 {
     CHECK(TestNonTty() == 0);
     CHECK(TestPty() == 0);
+    CHECK(TestPreferredPty() == 0);
     CHECK(TestPassthroughRetrieval() == 0);
     CHECK(TestPassthroughFinishesPartialEscape() == 0);
     CHECK(TestFractionalWindowGeometry() == 0);

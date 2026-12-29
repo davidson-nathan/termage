@@ -289,3 +289,17 @@ fn unsupported_graphics_protocols_are_reported() {
         assert!(Context::new(config).is_err());
     }
 }
+
+#[test]
+fn protocol_setters() {
+    let ctx = Context::new(Config::new().protocol_override(Protocol::Halfblock)).unwrap();
+    assert_eq!(
+        ctx.set_protocol_preferred(Protocol::None)
+            .unwrap_err()
+            .status(),
+        Status::InvalidArgument
+    );
+    ctx.set_protocol_preferred(Protocol::Sixel).unwrap();
+    ctx.set_protocol_auto().unwrap();
+    assert_eq!(ctx.protocol().unwrap(), Protocol::None);
+}

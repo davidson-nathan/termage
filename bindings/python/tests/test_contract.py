@@ -28,6 +28,9 @@ def test_binding_contract():
         pixels, stride, width, height = animation.frame_pixels(1)
         assert (pixels, stride, width, height) == (frame1, 8, 2, 2)
         animation.stop()
+        context.set_protocol_preferred(termage.Protocol.SIXEL)
+        context.set_protocol_auto()
+        assert context.protocol() == termage.Protocol.NONE
     finally:
         if animation:
             animation.close()

@@ -138,6 +138,22 @@ func (ctx *Context) live() error {
 	return nil
 }
 
+// SetProtocolAuto clears the override and preference. Detect again before drawing.
+func (ctx *Context) SetProtocolAuto() error {
+	if err := ctx.live(); err != nil {
+		return err
+	}
+	return statusError(C.termage_set_protocol_auto(ctx.ptr))
+}
+
+// SetProtocolPreferred selects a preferred protocol with automatic fallback.
+func (ctx *Context) SetProtocolPreferred(protocol Protocol) error {
+	if err := ctx.live(); err != nil {
+		return err
+	}
+	return statusError(C.termage_set_protocol_preferred(ctx.ptr, C.termage_protocol(protocol)))
+}
+
 // Detect probes ttyFd and caches the negotiated protocol on the context.
 func (ctx *Context) Detect(ttyFd int) (Protocol, error) {
 	if err := ctx.live(); err != nil {

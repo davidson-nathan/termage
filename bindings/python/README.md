@@ -60,3 +60,7 @@ See the [language quickstarts](https://github.com/davidson-nathan/termage/blob/m
 [embedding guide](https://github.com/davidson-nathan/termage/blob/main/docs/embedding.md) for playback and surface examples.
 
 On Windows, install the Visual Studio C build tools. Paths passed to file loaders use UTF-8. See the [Windows terminal limitations](../../docs/terminals.md#windows-terminal-and-classic-console-host).
+
+## Protocol selection
+
+Use `set_protocol_auto()` and `set_protocol_preferred(protocol)` to change selection between operations. Detect again before drawing. A preference falls back to automatic selection when the available evidence rules it out. A named `TERMAGE_PROTOCOL` takes priority.

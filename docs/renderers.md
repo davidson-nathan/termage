@@ -34,6 +34,30 @@ graphics probing through passthrough. Environment scanning still runs when
 active probing is unavailable. See [Terminal matrix](terminals.md) for
 terminal-specific detection behavior.
 
+Selection precedence during detection is
+
+1. A named `TERMAGE_PROTOCOL` forces its renderer.
+2. `termage_config.protocol_override` forces its renderer until either setter clears it.
+3. GNU Screen selects Halfblock.
+4. An allowed application preference selects its renderer.
+5. The automatic ranking above selects the first matching protocol.
+
+Use `termage_set_protocol_preferred` to set a preference and
+`termage_set_protocol_auto` to clear both the preference and config override.
+Both invalidate the current resolution. Selection occurs at detection time and
+does not retry after a drawing error.
+
+| Preference | Evidence required |
+| --- | --- |
+| Kitty graphics | Successful Kitty graphics probe. Errors, timeouts and absent probes reject the preference. |
+| SIXEL | A positive DA1 reply, or no DA1 reply and no contradictory environment candidate set. A DA1 reply without attribute 4 rejects the preference. |
+| iTerm2 | No candidate set, or an environment candidate set containing iTerm2. There is no iTerm2 capability query, so an unidentified terminal may display the OSC payload as text. |
+| Halfblock, BlockFit, Dot-cell | Always allowed after the higher-priority rules. |
+
+A contradictory candidate set contains at least one known candidate and excludes
+the preferred protocol. These sets reflect the existing detection rules and may
+omit support available in some terminal builds. See [terminal detection](terminals.md).
+
 ## Display images with a graphics protocol
 
 From the repository root, build the viewer and try automatic detection:

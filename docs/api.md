@@ -386,6 +386,50 @@ resolved backend. Returns 0 before the protocol is resolved.
 
 ______________________________________________________________________
 
+## `termage_set_protocol_auto`
+
+```c
+termage_status termage_set_protocol_auto(termage_context *context);
+```
+
+Clear the config override and any preference. The next detection uses automatic
+selection. Both setters invalidate the resolved protocol and backend capabilities
+while preserving cell metrics. Detect again before drawing. Neither setter
+performs terminal I/O. A named `TERMAGE_PROTOCOL` remains authoritative during
+detection.
+
+| Status | Meaning |
+| --- | --- |
+| `TERMAGE_STATUS_OK` | Selection reset. |
+| `TERMAGE_STATUS_INVALID_ARGUMENT` | Null context or an operation is still active. |
+
+Both setters reject an active renderer session, active probe, pending output
+(including wrapped output), or live Kitty image IDs. On failure the context is
+unchanged. Stop sessions, finish probing, flush output, and release live images
+before changing selection.
+
+______________________________________________________________________
+
+## `termage_set_protocol_preferred`
+
+```c
+termage_status termage_set_protocol_preferred(termage_context *context,
+                                              termage_protocol protocol);
+```
+
+Clear the config override and prefer the supplied protocol at the next detection.
+If the collected evidence rules it out, selection uses the normal automatic
+ranking. The preference persists across detections until either setter changes
+it. Read `termage_context_get_protocol` after detection to see the result.
+See [selection rules](renderers.md#automatic-selection-and-overrides).
+
+| Status | Meaning |
+| --- | --- |
+| `TERMAGE_STATUS_OK` | Preference stored and previous resolution invalidated. |
+| `TERMAGE_STATUS_INVALID_ARGUMENT` | Null context, protocol outside the range Halfblock through Dot-cell, or any guard listed for `termage_set_protocol_auto`. |
+
+______________________________________________________________________
+
 ## `termage_detect`
 
 ```c

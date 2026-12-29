@@ -307,6 +307,59 @@ static int TestKittyGraphicsStampLifecycle(void)
     return 0;
 }
 
+static int TestProtocolSetters(void)
+{
+    termage_config config = {0};
+    termage_context *publicCtx = NULL;
+    termage_protocol protocol;
+    termage_image *image = NULL;
+    Context *ctx;
+    const uint8_t pixel[] = {1, 2, 3, 255};
+    Image registered = {0};
+
+    CHECK(termage_set_protocol_auto(NULL) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    CHECK(termage_set_protocol_preferred(NULL, TERMAGE_PROTOCOL_SIXEL) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.protocol_override = TERMAGE_PROTOCOL_HALFBLOCK;
+    CHECK(termage_context_create(&publicCtx, &config) == TERMAGE_STATUS_OK);
+    ctx = (Context *)publicCtx;
+    CHECK(termage_set_protocol_preferred(publicCtx, TERMAGE_PROTOCOL_NONE) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    CHECK(termage_set_protocol_preferred(publicCtx, (termage_protocol)-1) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    CHECK(termage_set_protocol_preferred(publicCtx, (termage_protocol)(TERMAGE_PROTOCOL_DOT_CELL + 1)) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    CHECK(ctx->protocolOverride == TERMAGE_PROTOCOL_HALFBLOCK);
+    CHECK(termage_set_protocol_auto(publicCtx) == TERMAGE_STATUS_OK);
+    CHECK(termage_context_get_protocol(publicCtx, &protocol) == TERMAGE_STATUS_OK && protocol == TERMAGE_PROTOCOL_NONE);
+    CHECK(termage_image_create_rgba(publicCtx, pixel, 1, 1, 4, &image) == TERMAGE_STATUS_OK);
+    CHECK(termage_draw(publicCtx, image, NULL) == TERMAGE_STATUS_UNSUPPORTED);
+    termage_image_destroy(image);
+    CHECK(termage_probe_begin(publicCtx) == TERMAGE_STATUS_OK);
+    CHECK(termage_set_protocol_auto(publicCtx) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    CHECK(termage_set_protocol_preferred(publicCtx, TERMAGE_PROTOCOL_SIXEL) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    CHECK(termage_probe_end(publicCtx, NULL) == TERMAGE_STATUS_OK);
+    CHECK(Context_Emit(ctx, "x", 1) == TERMAGE_STATUS_OK);
+    CHECK(termage_set_protocol_auto(publicCtx) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    CHECK(termage_set_protocol_preferred(publicCtx, TERMAGE_PROTOCOL_SIXEL) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    CHECK(Context_Flush(ctx) == TERMAGE_STATUS_OK);
+    CHECK(Buffer_Append(&ctx->writerWrappedPending, "x", 1));
+    CHECK(termage_set_protocol_auto(publicCtx) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    ctx->writerWrappedPending.count = 0;
+    ctx->rendererSessionActive = true;
+    CHECK(termage_set_protocol_auto(publicCtx) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    CHECK(termage_set_protocol_preferred(publicCtx, TERMAGE_PROTOCOL_SIXEL) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    ctx->rendererSessionActive = false;
+    CHECK(Context_KittyGraphics_RegisterId(ctx, 1, &registered) == TERMAGE_STATUS_OK);
+    CHECK(termage_set_protocol_auto(publicCtx) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    CHECK(termage_set_protocol_preferred(publicCtx, TERMAGE_PROTOCOL_SIXEL) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    Context_KittyGraphics_UnregisterId(ctx, 1);
+    CHECK(termage_set_protocol_preferred(publicCtx, TERMAGE_PROTOCOL_SIXEL) == TERMAGE_STATUS_OK);
+    CHECK(ctx->protocolPreferredSet && ctx->protocolPreferred == TERMAGE_PROTOCOL_SIXEL);
+    CHECK(termage_set_protocol_auto(publicCtx) == TERMAGE_STATUS_OK);
+    CHECK(!ctx->protocolPreferredSet && !ctx->protocolResolved);
+    termage_context_destroy(publicCtx);
+    return 0;
+}
+
 int main(void)
 {
     termage_context *context = NULL;
@@ -341,6 +394,7 @@ int main(void)
     termage_context_destroy(context);
     context = NULL;
 
+    CHECK(TestProtocolSetters() == 0);
     CHECK(TestFlushRetainsOnlyUnwrittenBytes() == 0);
     CHECK(TestSixelScrollerContextPolicy() == 0);
     CHECK(TestKittyContextPolicy() == 0);

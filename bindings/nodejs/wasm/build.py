@@ -2,7 +2,6 @@
 """Build the browser module with Emscripten. Run from any directory."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-import json
 from pathlib import Path
 import re
 import shutil
@@ -112,7 +111,7 @@ def main():
         elif environment == 'web,worker' and filename == 'termage.mjs':
             raise RuntimeError(f'Cannot locate the streaming instantiator in {generated}')
         generated.write_text(glue)
-    (HERE / 'version.mjs').write_text(f'export const buildVersion = {json.dumps(version)};\n')
+    (HERE / 'version.mjs').write_text(f'export const buildVersion = {version!r};\n')
 
 
 if __name__ == '__main__':

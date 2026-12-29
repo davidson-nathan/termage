@@ -50,3 +50,7 @@ Animations and surfaces borrow their creating context and are dropped before it.
 See the [Rust binding guide](https://github.com/davidson-nathan/termage/blob/main/bindings/rust/README.md) for build options and the
 [embedding guide](https://github.com/davidson-nathan/termage/blob/main/docs/embedding.md) for surface usage. The repository
 viewer is in [samples/rust/showpng.rs](https://github.com/davidson-nathan/termage/blob/main/samples/rust/showpng.rs).
+
+## Protocol selection
+
+Use `set_protocol_auto()` and `set_protocol_preferred(Protocol)` to change selection between operations. Detect again before drawing. A preference falls back to automatic selection when the available evidence rules it out. A named `TERMAGE_PROTOCOL` takes priority.

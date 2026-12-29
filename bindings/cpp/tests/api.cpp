@@ -537,12 +537,28 @@ void TestSurfacePresentation()
 
 } // namespace
 
+void TestProtocolSetters()
+{
+    termage::Config config;
+    config.WriteFd(-1).ProtocolOverride(termage::Protocol::Halfblock);
+    auto result = termage::Context::Create(config);
+    CHECK(result);
+    if (!result) return;
+    auto context = std::move(result).Value();
+    CHECK(context.SetProtocolPreferred(termage::Protocol::None) == termage::Status::InvalidArgument);
+    CHECK(context.SetProtocolPreferred(termage::Protocol::Sixel) == termage::Status::Ok);
+    CHECK(context.SetProtocolAuto() == termage::Status::Ok);
+    auto protocol = context.GetProtocol();
+    CHECK(protocol && protocol.Value() == termage::Protocol::None);
+}
+
 int main()
 {
     TestVersionAndStatus();
     TestContextCreateDefault();
     TestInvalidConfigRejected();
     TestLoadPngFixture();
+    TestProtocolSetters();
     TestLoadJpegAndWebp();
     TestLoadCorruptIsDecode();
     TestCreateRgbaDrawHalfblock();

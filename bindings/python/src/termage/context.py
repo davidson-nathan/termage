@@ -112,6 +112,10 @@ class Context:
         self._live(); buf = ffi.new("char[]", capacity); n = ffi.new("size_t *")
         self._check(lib.termage_probe_read_passthrough(self._ptr, buf, capacity, n))
         return bytes(ffi.buffer(buf, n[0]))
+    def set_protocol_auto(self):
+        self._live(); self._check(lib.termage_set_protocol_auto(self._ptr))
+    def set_protocol_preferred(self, protocol):
+        self._live(); self._check(lib.termage_set_protocol_preferred(self._ptr, int(protocol)))
     def set_origin(self, col, row, preserve_cursor=False, synchronized_output=False):
         self._live(); o = ffi.new("termage_origin *", (col,row,int(preserve_cursor),int(synchronized_output)))
         self._check(lib.termage_set_origin(self._ptr,o))

@@ -428,6 +428,11 @@ extern "C" {
         rows: u32,
     ) -> termage_status;
     pub fn termage_flush(context: *mut termage_context) -> termage_status;
+    pub fn termage_set_protocol_auto(context: *mut termage_context) -> termage_status;
+    pub fn termage_set_protocol_preferred(
+        context: *mut termage_context,
+        protocol: termage_protocol,
+    ) -> termage_status;
     pub fn termage_set_origin(
         context: *mut termage_context,
         origin: *const termage_origin,

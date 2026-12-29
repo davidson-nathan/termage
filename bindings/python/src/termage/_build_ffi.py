@@ -118,6 +118,8 @@ termage_status termage_image_load_gif(termage_context *,const void *,size_t,term
 termage_status termage_image_create_rgba(termage_context *,const uint8_t *,uint32_t,uint32_t,uint32_t,termage_image **);
 termage_status termage_image_get_size(const termage_image *,uint32_t *,uint32_t *);
 void termage_image_destroy(termage_image *);
+termage_status termage_set_protocol_auto(termage_context *);
+termage_status termage_set_protocol_preferred(termage_context *, termage_protocol);
 termage_status termage_set_origin(termage_context *,const termage_origin *);
 termage_status termage_surface_create(termage_context *,const termage_origin *,const termage_placement *,termage_surface **);
 termage_status termage_surface_present(termage_surface *,const termage_frame_view *);

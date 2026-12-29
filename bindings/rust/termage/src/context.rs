@@ -182,6 +182,16 @@ impl Context {
         Ok(LayerCapabilities::from_bits(caps))
     }
 
+    /// Clear the config override and preference. Detect again before drawing.
+    pub fn set_protocol_auto(&self) -> Result<()> {
+        check(unsafe { sys::termage_set_protocol_auto(self.raw) })
+    }
+
+    /// Prefer a protocol on the next detection, with automatic fallback.
+    pub fn set_protocol_preferred(&self, protocol: Protocol) -> Result<()> {
+        check(unsafe { sys::termage_set_protocol_preferred(self.raw, protocol.to_raw()) })
+    }
+
     /// Anchor standalone draws and animations at a zero-based cell position.
     /// Pass `None` to restore cursor-relative output. Flush pending output and
     /// stop animations before changing the origin.

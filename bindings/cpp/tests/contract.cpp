@@ -65,7 +65,12 @@ bool ExerciseAbi()
         std::memcmp(frame.Value().rgba, kFrame1, 16) != 0)
         return false;
 
-    return animation.Stop() == termage::Status::Ok;
+    if (animation.Stop() != termage::Status::Ok ||
+        context.SetProtocolPreferred(termage::Protocol::Sixel) != termage::Status::Ok ||
+        context.SetProtocolAuto() != termage::Status::Ok)
+        return false;
+    auto protocol = context.GetProtocol();
+    return protocol && protocol.Value() == termage::Protocol::None;
 }
 
 } // namespace

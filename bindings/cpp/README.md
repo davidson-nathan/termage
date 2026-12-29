@@ -94,3 +94,7 @@ for placement, compositor and cleanup guidance.
 For a complete viewer, see [samples/cpp/showpng.cpp](https://github.com/davidson-nathan/termage/blob/main/samples/cpp/showpng.cpp).
 
 For DLL consumers define `TERMAGE_USE_DLL` and put the DLL on PATH. For static linking use `termage_static.lib`.
+
+## Protocol selection
+
+Use `SetProtocolAuto()` and `SetProtocolPreferred(Protocol)` to change selection between operations. Detect again before drawing. A preference falls back to automatic selection when the available evidence rules it out. A named `TERMAGE_PROTOCOL` takes priority.

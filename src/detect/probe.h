@@ -22,6 +22,7 @@ extern "C"
 /* Second-step Kitty animation probe (a=f after still-image a=q OK). */
 #define PROBE_RESOLVED_KITTY_ANIMATION 0x100
 #define PROBE_RESOLVED_KITTY_ANIMATION_ERROR 0x200
+#define PROBE_RESOLVED_DA1 0x400
 
 /* Which queries Probe_Begin emits. 0 on Context.probeQueryMask means ALL. */
 #define PROBE_QUERY_KITTY_GRAPHICS 0x01

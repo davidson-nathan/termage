@@ -24,7 +24,10 @@ for (const [kind, file] of [
   ['webp', 'webp/animated.webp'],
 ]) {
   test(`loads and copies ${kind} animation frames`, () => {
-    const context = new Context({ protocolOverride: streamingProtocol, write: () => {} });
+    const context = new Context({
+      protocolOverride: streamingProtocol,
+      write: () => {},
+    });
     const animation = Animation.load(
       context,
       readFileSync(resolve(root, 'tests/fixtures', file)),
@@ -48,7 +51,10 @@ for (const [kind, file] of [
 }
 
 test('validates uint64 timestamps and keeps copied streaming pixels', () => {
-  const context = new Context({ protocolOverride: streamingProtocol, write: () => {} });
+  const context = new Context({
+    protocolOverride: streamingProtocol,
+    write: () => {},
+  });
   const animation = Animation.create(context);
   const source = Buffer.alloc(16, 0x7f);
   animation.setOptions({ queueDepth: 2, dropPolicy: 0 });
@@ -65,7 +71,10 @@ test('validates uint64 timestamps and keeps copied streaming pixels', () => {
 });
 
 test('setOptions accepts omitted optional fields and rejects invalid maxLatenessNs', () => {
-  const context = new Context({ protocolOverride: streamingProtocol, write: () => {} });
+  const context = new Context({
+    protocolOverride: streamingProtocol,
+    write: () => {},
+  });
   const animation = Animation.create(context);
   animation.setOptions({ queueDepth: 2 });
   animation.setOptions({ maxLatenessNs: 5n });
@@ -110,7 +119,10 @@ test('animation entry points reject operations while context detection is active
 });
 
 test('retains borrowed buffers and closes frame sources', () => {
-  const context = new Context({ protocolOverride: streamingProtocol, write: () => {} });
+  const context = new Context({
+    protocolOverride: streamingProtocol,
+    write: () => {},
+  });
   const animation = Animation.create(context);
   const source = Buffer.alloc(16, 0x35);
   animation.pushFrameRef(source, 2, 2, 8, 1n, 2n);
@@ -146,7 +158,10 @@ test('retains borrowed buffers and closes frame sources', () => {
 });
 
 test('explicit animation close invokes a frame source close callback once', () => {
-  const context = new Context({ protocolOverride: streamingProtocol, write: () => {} });
+  const context = new Context({
+    protocolOverride: streamingProtocol,
+    write: () => {},
+  });
   const animation = Animation.create(context);
   let closes = 0;
   animation.setSource({
@@ -162,7 +177,10 @@ test('explicit animation close invokes a frame source close callback once', () =
 });
 
 test('frame sources accept omitted PTS on consecutive frames', () => {
-  const context = new Context({ protocolOverride: streamingProtocol, write: () => {} });
+  const context = new Context({
+    protocolOverride: streamingProtocol,
+    write: () => {},
+  });
   const animation = Animation.create(context);
   let reads = 0;
   animation.setSource({

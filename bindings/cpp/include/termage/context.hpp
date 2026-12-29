@@ -453,6 +453,19 @@ class Context
         return Result<Surface>(std::move(surface));
     }
 
+    [[nodiscard]] Status SetProtocolAuto() noexcept
+    {
+        return m_context == nullptr ? Status::InvalidArgument
+                                    : FromCStatus(termage_set_protocol_auto(m_context));
+    }
+
+    [[nodiscard]] Status SetProtocolPreferred(Protocol protocol) noexcept
+    {
+        return m_context == nullptr ? Status::InvalidArgument
+                                    : FromCStatus(termage_set_protocol_preferred(
+                                          m_context, static_cast<termage_protocol>(protocol)));
+    }
+
     [[nodiscard]] Status SetOrigin(const Origin &origin) noexcept
     {
         if (m_context == nullptr)

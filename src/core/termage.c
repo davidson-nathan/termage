@@ -389,6 +389,35 @@ void termage_image_destroy(termage_image *image)
     Image_Destroy((Image *)image);
 }
 
+static termage_status Termage_SetProtocolSelection(Context *ctx, termage_protocol protocol)
+{
+    if (ctx == NULL || ctx->rendererSessionActive || ctx->probeActive
+        || ctx->emitBuffer.count != 0U || ctx->writerWrappedPending.count != 0U
+        || ctx->kittyGraphicsLiveCount != 0U)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+
+    ctx->protocolOverride = 0;
+    ctx->protocolPreferredSet = protocol != TERMAGE_PROTOCOL_NONE;
+    ctx->protocolPreferred = protocol;
+    ctx->protocol = TERMAGE_PROTOCOL_NONE;
+    ctx->protocolResolved = false;
+    ctx->backend = Backend_Get(TERMAGE_PROTOCOL_NONE);
+    ctx->capabilities = ctx->backend->capabilities;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_set_protocol_auto(termage_context *context)
+{
+    return Termage_SetProtocolSelection((Context *)context, TERMAGE_PROTOCOL_NONE);
+}
+
+termage_status termage_set_protocol_preferred(termage_context *context, termage_protocol protocol)
+{
+    if (protocol <= TERMAGE_PROTOCOL_NONE || protocol > TERMAGE_PROTOCOL_DOT_CELL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    return Termage_SetProtocolSelection((Context *)context, protocol);
+}
+
 termage_status termage_set_origin(termage_context *context, const termage_origin *origin)
 {
     Context *ctx = (Context *)context;

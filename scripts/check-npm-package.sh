@@ -82,8 +82,9 @@ const [file, version] = process.argv.slice(2);
 const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
 manifest.version = version;
 fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+const versionLiteral = JSON.stringify(version).slice(1, -1).replace(/'/g, "\\'");
 fs.writeFileSync(require('path').join(require('path').dirname(file), 'wasm/version.mjs'),
-  `export const buildVersion = ${JSON.stringify(version)};\n`);
+  `export const buildVersion = '${versionLiteral}';\n`);
 NODE
 	source_dir=$stage_package
 fi

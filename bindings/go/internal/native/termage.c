@@ -375,6 +375,15 @@ extern "C"
      * bitmask. Returns 0 before the protocol is resolved. */
     TERMAGE_API termage_status termage_context_get_layer_caps(const termage_context *context, uint32_t *caps);
 
+    /* Change selection between operations with output flushed and no live Kitty
+     * images. Both setters clear the config override and invalidate detection.
+     * A preferred protocol is verified at the next detection, with automatic
+     * fallback when the available evidence rules it out. Environment overrides
+     * retain priority. Neither setter performs terminal I/O. */
+    TERMAGE_API termage_status termage_set_protocol_auto(termage_context *context);
+    TERMAGE_API termage_status termage_set_protocol_preferred(termage_context *context,
+                                                              termage_protocol protocol);
+
     /* Detection. termage_detect probes the given tty fd directly (saves/restores
      * terminal state). Alternatively a host event loop that owns the tty can use
      * probe_begin / probe_feed / probe_end: begin emits the queries, feed
@@ -864,6 +873,8 @@ extern "C"
         void *writeUserData;
         int probeTimeoutMs;
         int protocolOverride; /* termage_protocol or 0 */
+        bool protocolPreferredSet;
+        termage_protocol protocolPreferred;
         int colorDepthHint;   /* 0 auto, 24, 256, 16 */
         bool colorDepthExplicit;
         uint32_t backgroundRgba;
@@ -1847,6 +1858,7 @@ extern "C"
 /* Second-step Kitty animation probe (a=f after still-image a=q OK). */
 #define PROBE_RESOLVED_KITTY_ANIMATION 0x100
 #define PROBE_RESOLVED_KITTY_ANIMATION_ERROR 0x200
+#define PROBE_RESOLVED_DA1 0x400
 
 /* Which queries Probe_Begin emits. 0 on Context.probeQueryMask means ALL. */
 #define PROBE_QUERY_KITTY_GRAPHICS 0x01
@@ -60706,6 +60718,35 @@ void termage_image_destroy(termage_image *image)
     Image_Destroy((Image *)image);
 }
 
+static termage_status Termage_SetProtocolSelection(Context *ctx, termage_protocol protocol)
+{
+    if (ctx == NULL || ctx->rendererSessionActive || ctx->probeActive
+        || ctx->emitBuffer.count != 0U || ctx->writerWrappedPending.count != 0U
+        || ctx->kittyGraphicsLiveCount != 0U)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+
+    ctx->protocolOverride = 0;
+    ctx->protocolPreferredSet = protocol != TERMAGE_PROTOCOL_NONE;
+    ctx->protocolPreferred = protocol;
+    ctx->protocol = TERMAGE_PROTOCOL_NONE;
+    ctx->protocolResolved = false;
+    ctx->backend = Backend_Get(TERMAGE_PROTOCOL_NONE);
+    ctx->capabilities = ctx->backend->capabilities;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_set_protocol_auto(termage_context *context)
+{
+    return Termage_SetProtocolSelection((Context *)context, TERMAGE_PROTOCOL_NONE);
+}
+
+termage_status termage_set_protocol_preferred(termage_context *context, termage_protocol protocol)
+{
+    if (protocol <= TERMAGE_PROTOCOL_NONE || protocol > TERMAGE_PROTOCOL_DOT_CELL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    return Termage_SetProtocolSelection((Context *)context, protocol);
+}
+
 termage_status termage_set_origin(termage_context *context, const termage_origin *origin)
 {
     Context *ctx = (Context *)context;
@@ -62225,6 +62266,42 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
     return TERMAGE_STATUS_OK;
 }
 
+static bool Detect_PreferredAllowed(const Context *ctx, const EnvResult *env)
+{
+    bool candidates = env != NULL && (env->kittyGraphicsCandidate || env->iterm2Candidate
+                                       || env->sixelCandidate || env->halfblockCandidate);
+    if (ctx == NULL || !ctx->protocolPreferredSet)
+        return false;
+
+    switch (ctx->protocolPreferred)
+    {
+    case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
+#if TERMAGE_OS_WINDOWS
+        return false;
+#else
+        return (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
+#endif
+    case TERMAGE_PROTOCOL_SIXEL:
+        if (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL)
+            return true;
+        if (ctx->probeResolvedMask & PROBE_RESOLVED_DA1)
+            return false;
+        return !candidates || env->sixelCandidate;
+    case TERMAGE_PROTOCOL_ITERM2:
+#if TERMAGE_OS_WINDOWS
+        return false;
+#else
+        return !candidates || env->iterm2Candidate;
+#endif
+    case TERMAGE_PROTOCOL_HALFBLOCK:
+    case TERMAGE_PROTOCOL_BLOCKFIT:
+    case TERMAGE_PROTOCOL_DOT_CELL:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static termage_protocol Detect_SelectProtocol(const Context *ctx, const EnvResult *env,
                                               int kittyGraphicsProbed, int sixelProbed)
 {
@@ -62242,6 +62319,9 @@ static termage_protocol Detect_SelectProtocol(const Context *ctx, const EnvResul
     {
         return TERMAGE_PROTOCOL_HALFBLOCK;
     }
+
+    if (Detect_PreferredAllowed(ctx, env))
+        return ctx->protocolPreferred;
 
 #if !TERMAGE_OS_WINDOWS
     if (kittyGraphicsProbed != 0)
@@ -62503,6 +62583,13 @@ DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env)
         return DETECT_PROBE_CELL;
     }
 
+    if (ctx != NULL && ctx->protocolPreferredSet
+        && (ctx->protocolPreferred == TERMAGE_PROTOCOL_KITTY_GRAPHICS
+            || ctx->protocolPreferred == TERMAGE_PROTOCOL_SIXEL))
+    {
+        return env->kittyGraphicsCandidate ? DETECT_PROBE_KITTY_GRAPHICS : DETECT_PROBE_FULL;
+    }
+
     if (Detect_IsSingleProtocolTierA(env))
     {
         return DETECT_PROBE_CELL;
@@ -62546,7 +62633,10 @@ static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env, DetectPr
          * graphics (including
          * WezTerm, which sets kittyGraphicsCandidate). */
         ctx->probeQueryMask = 0;
-        ctx->probeSkipKittyGraphicsWait = (env != NULL && env->kittyGraphicsCandidate == 0) ? 1 : 0;
+        ctx->probeSkipKittyGraphicsWait =
+            (env != NULL && env->kittyGraphicsCandidate == 0
+             && !(ctx->protocolPreferredSet
+                  && ctx->protocolPreferred == TERMAGE_PROTOCOL_KITTY_GRAPHICS)) ? 1 : 0;
     }
 }
 
@@ -62880,6 +62970,7 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
     }
     else if (event->kind == RespEvent_Da1)
     {
+        ctx->probeResolvedMask |= PROBE_RESOLVED_DA1;
         /* No TERM pattern is treated as sixel evidence: terminals built
          * without sixel simply omit DA1 attribute 4. */
         if (event->sixel != 0)

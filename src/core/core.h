@@ -269,6 +269,8 @@ extern "C"
         void *writeUserData;
         int probeTimeoutMs;
         int protocolOverride; /* termage_protocol or 0 */
+        bool protocolPreferredSet;
+        termage_protocol protocolPreferred;
         int colorDepthHint;   /* 0 auto, 24, 256, 16 */
         bool colorDepthExplicit;
         uint32_t backgroundRgba;

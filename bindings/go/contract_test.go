@@ -135,6 +135,18 @@ func exerciseABI() error {
 	}
 	_ = animation.Close()
 	_ = image.Close()
+	if err := ctx.SetProtocolPreferred(termage.ProtocolSixel); err != nil {
+		_ = ctx.Close()
+		return err
+	}
+	if err := ctx.SetProtocolAuto(); err != nil {
+		_ = ctx.Close()
+		return err
+	}
+	if protocol, err := ctx.Protocol(); err != nil || protocol != termage.ProtocolNone {
+		_ = ctx.Close()
+		return fmt.Errorf("protocol reset: %v, %v", protocol, err)
+	}
 	return ctx.Close()
 }
 

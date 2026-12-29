@@ -314,6 +314,34 @@ The [API reference](api.md) documents ownership, drawing, and flushing.
   [renderers.md](renderers.md) for cell-renderer configuration and font
   considerations.
 
+To prefer a renderer while retaining automatic fallback, call
+`termage_set_protocol_preferred` before detection. Call
+`termage_set_protocol_auto` to clear the preference and config override, then
+detect again. Change selection only between operations with output flushed and
+no live Kitty images.
+
+<!-- snippet: embedding-preferred-protocol -->
+```c
+#include "termage.h"
+
+termage_status detect_preferred_sixel(int tty_fd, termage_protocol *selected)
+{
+    termage_context *ctx = NULL;
+    termage_status status;
+    if (selected == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    status = termage_context_create(&ctx, NULL);
+    if (status == TERMAGE_STATUS_OK)
+        status = termage_set_protocol_preferred(ctx, TERMAGE_PROTOCOL_SIXEL);
+    if (status == TERMAGE_STATUS_OK)
+        status = termage_detect(ctx, tty_fd);
+    if (status == TERMAGE_STATUS_OK)
+        status = termage_context_get_protocol(ctx, selected);
+    termage_context_destroy(ctx);
+    return status;
+}
+```
+
 ## Quick path (blocking detect)
 
 <!-- snippet: embedding-blocking-detect -->

@@ -133,6 +133,73 @@ static int TestEnv(void)
     return 0;
 }
 
+static int TestPreferredProtocol(void)
+{
+    char *empty[] = {NULL};
+    char *kitty[] = {(char *)"TERM=xterm-kitty", NULL};
+    char *foot[] = {(char *)"TERM=foot", NULL};
+    char *alacritty[] = {(char *)"TERM=alacritty", NULL};
+    char *wezterm[] = {(char *)"TERM_PROGRAM=WezTerm", NULL};
+    char *screen[] = {(char *)"STY=screen", NULL};
+    char *forced[] = {(char *)"TERMAGE_PROTOCOL=dot-cell", NULL};
+    char *kittyId[] = {(char *)"KITTY_WINDOW_ID=1", NULL};
+    char *iterm[] = {(char *)"ITERM_SESSION_ID=abc", NULL};
+    struct Case
+    {
+        termage_protocol preferred;
+        char **env;
+        int mask;
+        termage_protocol expected;
+    } cases[] = {
+        {TERMAGE_PROTOCOL_SIXEL, kitty, PROBE_RESOLVED_SIXEL, TERMAGE_PROTOCOL_SIXEL},
+        {TERMAGE_PROTOCOL_SIXEL, kitty, PROBE_RESOLVED_DA1, TERMAGE_PROTOCOL_KITTY_GRAPHICS},
+        {TERMAGE_PROTOCOL_SIXEL, empty, PROBE_RESOLVED_DA1, TERMAGE_PROTOCOL_BLOCKFIT},
+        {TERMAGE_PROTOCOL_SIXEL, empty, 0, TERMAGE_PROTOCOL_SIXEL},
+        {TERMAGE_PROTOCOL_SIXEL, alacritty, 0, TERMAGE_PROTOCOL_HALFBLOCK},
+        {TERMAGE_PROTOCOL_KITTY_GRAPHICS, foot, PROBE_RESOLVED_KITTY_GRAPHICS, TERMAGE_PROTOCOL_KITTY_GRAPHICS},
+        {TERMAGE_PROTOCOL_KITTY_GRAPHICS, foot, 0, TERMAGE_PROTOCOL_SIXEL},
+        {TERMAGE_PROTOCOL_KITTY_GRAPHICS, wezterm, PROBE_RESOLVED_KITTY_GRAPHICS_ERROR, TERMAGE_PROTOCOL_ITERM2},
+        {TERMAGE_PROTOCOL_ITERM2, wezterm, 0, TERMAGE_PROTOCOL_ITERM2},
+        {TERMAGE_PROTOCOL_ITERM2, empty, 0, TERMAGE_PROTOCOL_ITERM2},
+        {TERMAGE_PROTOCOL_ITERM2, kitty, 0, TERMAGE_PROTOCOL_KITTY_GRAPHICS},
+        {TERMAGE_PROTOCOL_ITERM2, foot, 0, TERMAGE_PROTOCOL_SIXEL},
+        {TERMAGE_PROTOCOL_BLOCKFIT, forced, 0, TERMAGE_PROTOCOL_DOT_CELL},
+        {TERMAGE_PROTOCOL_BLOCKFIT, kitty, PROBE_RESOLVED_KITTY_GRAPHICS, TERMAGE_PROTOCOL_BLOCKFIT},
+        {TERMAGE_PROTOCOL_HALFBLOCK, kitty, PROBE_RESOLVED_KITTY_GRAPHICS, TERMAGE_PROTOCOL_HALFBLOCK},
+        {TERMAGE_PROTOCOL_DOT_CELL, kitty, PROBE_RESOLVED_KITTY_GRAPHICS, TERMAGE_PROTOCOL_DOT_CELL},
+        {TERMAGE_PROTOCOL_DOT_CELL, screen, 0, TERMAGE_PROTOCOL_HALFBLOCK}
+    };
+    Context ctx;
+    EnvResult env;
+    size_t i;
+
+    CHECK(Context_Init(&ctx, NULL) == TERMAGE_STATUS_OK);
+    for (i = 0; i < sizeof cases / sizeof cases[0]; ++i)
+    {
+        CHECK(termage_set_protocol_preferred((termage_context *)&ctx, cases[i].preferred) == TERMAGE_STATUS_OK);
+        CHECK(Detect_EnvScan(cases[i].env, &env) == TERMAGE_STATUS_OK);
+        ctx.probeResolvedMask = cases[i].mask;
+        if (cases[i].mask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)
+            env.kittyGraphicsCandidate = 0;
+        CHECK(Detect_Resolve(&ctx, &env, (cases[i].mask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0,
+                             (cases[i].mask & PROBE_RESOLVED_SIXEL) != 0) == cases[i].expected);
+    }
+    CHECK(termage_set_protocol_preferred((termage_context *)&ctx, TERMAGE_PROTOCOL_KITTY_GRAPHICS) == TERMAGE_STATUS_OK);
+    CHECK(Detect_EnvScan(empty, &env) == TERMAGE_STATUS_OK && Detect_ProbeMode(&ctx, &env) == DETECT_PROBE_FULL);
+    CHECK(Detect_EnvScan(foot, &env) == TERMAGE_STATUS_OK && Detect_ProbeMode(&ctx, &env) == DETECT_PROBE_FULL);
+    CHECK(Detect_EnvScan(kittyId, &env) == TERMAGE_STATUS_OK && Detect_ProbeMode(&ctx, &env) == DETECT_PROBE_KITTY_GRAPHICS);
+    CHECK(termage_set_protocol_preferred((termage_context *)&ctx, TERMAGE_PROTOCOL_SIXEL) == TERMAGE_STATUS_OK);
+    CHECK(Detect_EnvScan(foot, &env) == TERMAGE_STATUS_OK && Detect_ProbeMode(&ctx, &env) == DETECT_PROBE_FULL);
+    CHECK(Detect_EnvScan(wezterm, &env) == TERMAGE_STATUS_OK && Detect_ProbeMode(&ctx, &env) == DETECT_PROBE_KITTY_GRAPHICS);
+    CHECK(termage_set_protocol_preferred((termage_context *)&ctx, TERMAGE_PROTOCOL_ITERM2) == TERMAGE_STATUS_OK);
+    CHECK(Detect_EnvScan(iterm, &env) == TERMAGE_STATUS_OK && Detect_ProbeMode(&ctx, &env) == DETECT_PROBE_CELL);
+    ctx.protocolOverride = TERMAGE_PROTOCOL_HALFBLOCK;
+    CHECK(Detect_ProbeMode(&ctx, &env) == DETECT_PROBE_CELL);
+    CHECK(Detect_Resolve(&ctx, &env, 0, 0) == TERMAGE_PROTOCOL_HALFBLOCK);
+    Context_Deinit(&ctx);
+    return 0;
+}
+
 static int TestProbeMode(void)
 {
     char *emptyEnv[] = {NULL};
@@ -668,14 +735,34 @@ static int TestRedetectAfterEnvironmentChanges(void)
     return 0;
 }
 
+static int TestPreferredNonTty(void)
+{
+    termage_context *ctx = NULL;
+    termage_protocol protocol;
+    CHECK(unsetenv("STY") == 0);
+    CHECK(setenv("TERM", "xterm-kitty", 1) == 0);
+    CHECK(setenv("TERMAGE_PROTOCOL", "auto", 1) == 0);
+    CHECK(termage_context_create(&ctx, NULL) == TERMAGE_STATUS_OK);
+    CHECK(termage_set_protocol_preferred(ctx, TERMAGE_PROTOCOL_BLOCKFIT) == TERMAGE_STATUS_OK);
+    CHECK(termage_detect(ctx, -1) == TERMAGE_STATUS_OK);
+    CHECK(termage_context_get_protocol(ctx, &protocol) == TERMAGE_STATUS_OK && protocol == TERMAGE_PROTOCOL_BLOCKFIT);
+    CHECK(setenv("TERMAGE_PROTOCOL", "dot-cell", 1) == 0);
+    CHECK(termage_detect(ctx, -1) == TERMAGE_STATUS_OK);
+    CHECK(termage_context_get_protocol(ctx, &protocol) == TERMAGE_STATUS_OK && protocol == TERMAGE_PROTOCOL_DOT_CELL);
+    termage_context_destroy(ctx);
+    return 0;
+}
+
 int main(void)
 {
     CHECK(TestEnv() == 0);
+    CHECK(TestPreferredProtocol() == 0);
     CHECK(TestProbeMode() == 0);
     CHECK(TestProbeIsComplete() == 0);
     CHECK(TestKittyAnimationCapabilities() == 0);
     CHECK(TestResolve() == 0);
     CHECK(TestCellSettingPrecedence() == 0);
     CHECK(TestRedetectAfterEnvironmentChanges() == 0);
+    CHECK(TestPreferredNonTty() == 0);
     return 0;
 }

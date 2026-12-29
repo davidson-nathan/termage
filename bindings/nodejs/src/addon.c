@@ -9,6 +9,9 @@ DECLARE(image_load);
 DECLARE(image_destroy);
 DECLARE(context_draw);
 DECLARE(context_set_origin);
+DECLARE(context_get_protocol);
+DECLARE(context_set_protocol_auto);
+DECLARE(context_set_protocol_preferred);
 DECLARE(detect_async);
 DECLARE(probe_begin);
 DECLARE(probe_feed);
@@ -82,6 +85,9 @@ static napi_value init(napi_env env, napi_value exports)
         {"loadImage", NULL, image_load, NULL, NULL, NULL, napi_default, NULL},
         {"destroyImage", NULL, image_destroy, NULL, NULL, NULL, napi_default, NULL},
         {"draw", NULL, context_draw, NULL, NULL, NULL, napi_default, NULL},
+        {"getProtocol", NULL, context_get_protocol, NULL, NULL, NULL, napi_default, NULL},
+        {"setProtocolAuto", NULL, context_set_protocol_auto, NULL, NULL, NULL, napi_default, NULL},
+        {"setProtocolPreferred", NULL, context_set_protocol_preferred, NULL, NULL, NULL, napi_default, NULL},
         {"setOrigin", NULL, context_set_origin, NULL, NULL, NULL, napi_default, NULL},
         {"detect", NULL, detect_async, NULL, NULL, NULL, napi_default, NULL},
         {"probeBegin", NULL, probe_begin, NULL, NULL, NULL, napi_default, NULL},

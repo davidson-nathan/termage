@@ -330,6 +330,15 @@ extern "C"
      * bitmask. Returns 0 before the protocol is resolved. */
     TERMAGE_API termage_status termage_context_get_layer_caps(const termage_context *context, uint32_t *caps);
 
+    /* Change selection between operations with output flushed and no live Kitty
+     * images. Both setters clear the config override and invalidate detection.
+     * A preferred protocol is verified at the next detection, with automatic
+     * fallback when the available evidence rules it out. Environment overrides
+     * retain priority. Neither setter performs terminal I/O. */
+    TERMAGE_API termage_status termage_set_protocol_auto(termage_context *context);
+    TERMAGE_API termage_status termage_set_protocol_preferred(termage_context *context,
+                                                              termage_protocol protocol);
+
     /* Detection. termage_detect probes the given tty fd directly (saves/restores
      * terminal state). Alternatively a host event loop that owns the tty can use
      * probe_begin / probe_feed / probe_end: begin emits the queries, feed

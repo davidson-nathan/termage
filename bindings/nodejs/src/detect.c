@@ -86,6 +86,67 @@ napi_value context_draw(napi_env env, napi_callback_info info)
     return context_status(env, termage_draw(ctx, image, n > 2 ? &p : NULL)) ? context_undefined(env)
                                                                             : NULL;
 }
+napi_value context_get_protocol(napi_env env, napi_callback_info info)
+{
+    napi_value a[1], value;
+    size_t n = 1;
+    termage_protocol protocol;
+    node_context *c;
+    termage_context *ctx;
+    if (napi_get_cb_info(env, info, &n, a, NULL, NULL) != napi_ok || !n)
+        return context_error(env, "getProtocol requires Context");
+    c = context_unwrap(env, a[0]);
+    ctx = context_native(c);
+    if (!ctx)
+        return context_error(env, "Context is closed");
+    if (c->busy)
+        return context_error(env, "Context is busy");
+    if (!context_status(env, termage_context_get_protocol(ctx, &protocol)))
+        return NULL;
+    if (napi_create_int32(env, protocol, &value) != napi_ok)
+        return NULL;
+    return value;
+}
+
+static napi_value set_protocol(napi_env env, napi_callback_info info, int preferred)
+{
+    napi_value a[2];
+    size_t n = 2;
+    int32_t protocol;
+    node_context *c;
+    termage_context *ctx;
+    termage_status status;
+    if (napi_get_cb_info(env, info, &n, a, NULL, NULL) != napi_ok || n < (preferred ? 2U : 1U))
+        return context_error(env, "protocol setter requires Context and protocol when preferred");
+    c = context_unwrap(env, a[0]);
+    ctx = context_native(c);
+    if (!ctx)
+        return context_error(env, "Context is closed");
+    if (c->busy)
+        return context_error(env, "Context is busy");
+    if (preferred)
+    {
+        double number;
+        if (napi_get_value_double(env, a[1], &number) != napi_ok
+            || napi_get_value_int32(env, a[1], &protocol) != napi_ok || number != (double)protocol)
+            return context_error(env, "invalid argument");
+        status = termage_set_protocol_preferred(ctx, (termage_protocol)protocol);
+    }
+    else
+        status = termage_set_protocol_auto(ctx);
+    return context_status(env, status) ? context_undefined(env) : NULL;
+}
+
+napi_value context_set_protocol_auto(napi_env env, napi_callback_info info)
+{
+    return set_protocol(env, info, 0);
+}
+
+napi_value context_set_protocol_preferred(napi_env env, napi_callback_info info)
+{
+    return set_protocol(env, info, 1);
+}
+
 napi_value context_set_origin(napi_env env, napi_callback_info info)
 {
     napi_value a[2], q;

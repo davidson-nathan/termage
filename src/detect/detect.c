@@ -476,6 +476,42 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
     return TERMAGE_STATUS_OK;
 }
 
+static bool Detect_PreferredAllowed(const Context *ctx, const EnvResult *env)
+{
+    bool candidates = env != NULL && (env->kittyGraphicsCandidate || env->iterm2Candidate
+                                       || env->sixelCandidate || env->halfblockCandidate);
+    if (ctx == NULL || !ctx->protocolPreferredSet)
+        return false;
+
+    switch (ctx->protocolPreferred)
+    {
+    case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
+#if TERMAGE_OS_WINDOWS
+        return false;
+#else
+        return (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
+#endif
+    case TERMAGE_PROTOCOL_SIXEL:
+        if (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL)
+            return true;
+        if (ctx->probeResolvedMask & PROBE_RESOLVED_DA1)
+            return false;
+        return !candidates || env->sixelCandidate;
+    case TERMAGE_PROTOCOL_ITERM2:
+#if TERMAGE_OS_WINDOWS
+        return false;
+#else
+        return !candidates || env->iterm2Candidate;
+#endif
+    case TERMAGE_PROTOCOL_HALFBLOCK:
+    case TERMAGE_PROTOCOL_BLOCKFIT:
+    case TERMAGE_PROTOCOL_DOT_CELL:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static termage_protocol Detect_SelectProtocol(const Context *ctx, const EnvResult *env,
                                               int kittyGraphicsProbed, int sixelProbed)
 {
@@ -493,6 +529,9 @@ static termage_protocol Detect_SelectProtocol(const Context *ctx, const EnvResul
     {
         return TERMAGE_PROTOCOL_HALFBLOCK;
     }
+
+    if (Detect_PreferredAllowed(ctx, env))
+        return ctx->protocolPreferred;
 
 #if !TERMAGE_OS_WINDOWS
     if (kittyGraphicsProbed != 0)
@@ -754,6 +793,13 @@ DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env)
         return DETECT_PROBE_CELL;
     }
 
+    if (ctx != NULL && ctx->protocolPreferredSet
+        && (ctx->protocolPreferred == TERMAGE_PROTOCOL_KITTY_GRAPHICS
+            || ctx->protocolPreferred == TERMAGE_PROTOCOL_SIXEL))
+    {
+        return env->kittyGraphicsCandidate ? DETECT_PROBE_KITTY_GRAPHICS : DETECT_PROBE_FULL;
+    }
+
     if (Detect_IsSingleProtocolTierA(env))
     {
         return DETECT_PROBE_CELL;
@@ -797,7 +843,10 @@ static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env, DetectPr
          * graphics (including
          * WezTerm, which sets kittyGraphicsCandidate). */
         ctx->probeQueryMask = 0;
-        ctx->probeSkipKittyGraphicsWait = (env != NULL && env->kittyGraphicsCandidate == 0) ? 1 : 0;
+        ctx->probeSkipKittyGraphicsWait =
+            (env != NULL && env->kittyGraphicsCandidate == 0
+             && !(ctx->protocolPreferredSet
+                  && ctx->protocolPreferred == TERMAGE_PROTOCOL_KITTY_GRAPHICS)) ? 1 : 0;
     }
 }
 

@@ -34,5 +34,7 @@ termage_probe_begin
 termage_probe_end
 termage_probe_feed
 termage_probe_read_passthrough
+termage_set_protocol_auto
+termage_set_protocol_preferred
 termage_status_string
 termage_version

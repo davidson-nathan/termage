@@ -112,6 +112,18 @@ class Context {
         : native.draw(this._handle, image._handle, placement),
     );
   }
+  getProtocol() {
+    this._open();
+    return checkedCall(native.getProtocol, this._handle);
+  }
+  setProtocolAuto() {
+    this._open();
+    checkedCall(native.setProtocolAuto, this._handle);
+  }
+  setProtocolPreferred(protocol) {
+    this._open();
+    checkedCall(native.setProtocolPreferred, this._handle, protocol);
+  }
   setOrigin(origin) {
     this._open();
     checked(native.setOrigin(this._handle, origin));

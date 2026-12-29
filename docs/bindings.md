@@ -4,6 +4,21 @@ Use these examples to integrate Termage into your application. For installation
 commands and prerequisites, see the [installation guide](installation.md). For
 source builds and system libraries, see the [build guide](build-install-package.md).
 
+## Protocol selection
+
+Each binding exposes setters for automatic selection and a preferred protocol.
+Call them between operations, then detect again before drawing. A named
+`TERMAGE_PROTOCOL` takes priority. In Node.js, use `getProtocol()` after
+detection to read the selected protocol. See [selection rules](renderers.md#automatic-selection-and-overrides).
+
+| Binding | Automatic | Preferred |
+| --- | --- | --- |
+| C++ | `SetProtocolAuto()` | `SetProtocolPreferred(Protocol)` |
+| Rust | `set_protocol_auto()` | `set_protocol_preferred(Protocol)` |
+| Go | `SetProtocolAuto()` | `SetProtocolPreferred(Protocol)` |
+| Python | `set_protocol_auto()` | `set_protocol_preferred(protocol)` |
+| Node.js | `setProtocolAuto()` | `setProtocolPreferred(protocol)` |
+
 ## Prepare the release bundle
 
 The C, C++, and Rust bundle examples assume the bundle is located at

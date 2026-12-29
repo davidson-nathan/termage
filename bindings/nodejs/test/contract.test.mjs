@@ -28,6 +28,9 @@ test('binding contract', () => {
     assert.equal(animation.frameDelay(1), 100);
     assert.deepEqual(animation.framePixels(1).pixels, frame1);
     animation.stop();
+    context.setProtocolPreferred(2);
+    context.setProtocolAuto();
+    assert.equal(context.getProtocol(), 0);
   } finally {
     animation?.close();
     context.close();

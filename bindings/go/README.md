@@ -167,3 +167,7 @@ make go-amalgamation-sync
 ```
 
 On Windows, use a cgo-compatible MinGW compiler and set `CGO_ENABLED=1`. `WriteFD` expects a CRT descriptor. Go file handles can be passed through a write callback.
+
+## Protocol selection
+
+Use `SetProtocolAuto()` and `SetProtocolPreferred(Protocol)` to change selection between operations. Detect again before drawing. A preference falls back to automatic selection when the available evidence rules it out. A named `TERMAGE_PROTOCOL` takes priority.

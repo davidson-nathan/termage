@@ -767,3 +767,23 @@ func findGoldenPNG(t *testing.T) string {
 	t.Skip("golden PNG not found (run tests from the termage repo checkout)")
 	return ""
 }
+
+func TestProtocolSetters(t *testing.T) {
+	ctx, err := termage.NewContext(&termage.Config{WriteFD: -1, ProtocolOverride: termage.ProtocolHalfblock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeChecked(t, ctx)
+	if err := ctx.SetProtocolPreferred(termage.ProtocolNone); !errors.Is(err, termage.ErrInvalidArgument) {
+		t.Fatalf("invalid preference: %v", err)
+	}
+	if err := ctx.SetProtocolPreferred(termage.ProtocolSixel); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctx.SetProtocolAuto(); err != nil {
+		t.Fatal(err)
+	}
+	if protocol, err := ctx.Protocol(); err != nil || protocol != termage.ProtocolNone {
+		t.Fatalf("protocol: %v, %v", protocol, err)
+	}
+}

@@ -9,7 +9,11 @@ and SIXEL. If probes are unavailable or inconclusive, it checks the terminal
 environment. An unresolved terminal uses BlockFit. Select Dot-cell explicitly
 with `TERMAGE_PROTOCOL=dot-cell`. Use `TERMAGE_PROTOCOL=auto` for detection or a
 named [renderer selector](renderers.md#available-renderers) to force one.
-Applications can also set `termage_config.protocol_override`.
+Applications can also set `termage_config.protocol_override`. To try a renderer
+and fall back automatically when evidence rules it out, use
+`termage_set_protocol_preferred` before detection. With host-driven probing,
+wait for the relevant replies before calling `termage_probe_end`. Ending early
+can reject a Kitty preference. See [selection rules](renderers.md#automatic-selection-and-overrides).
 
 ## Feature matrix
 

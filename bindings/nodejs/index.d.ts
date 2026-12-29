@@ -93,6 +93,9 @@ export class Context {
   loadImage(input: string | Buffer | Uint8Array): Image;
   detect(fd?: number): Promise<number>;
   draw(image: Image, placement?: Placement | PlacementOptions): void;
+  getProtocol(): number;
+  setProtocolAuto(): void;
+  setProtocolPreferred(protocol: number): void;
   setOrigin(origin?: Origin): void;
   probeBegin(): void;
   probeFeed(data: Buffer | Uint8Array): void;

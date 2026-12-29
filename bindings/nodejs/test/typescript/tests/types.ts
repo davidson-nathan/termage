@@ -83,6 +83,12 @@ void [config, surfaceOptions, rect, layer, stats, frame, source, options];
 
 const context = new termage.Context(config);
 const namespaceContext = new namespace.Context(config);
+const selectedProtocol: number = context.getProtocol();
+void selectedProtocol;
+context.setProtocolAuto();
+context.setProtocolPreferred(2);
+// @ts-expect-error Protocol values are numeric.
+context.setProtocolPreferred('sixel');
 const placement = new termage.Placement(placementOptions);
 declare const image: namespace.Image;
 declare const surface: termage.Surface;

@@ -103,6 +103,7 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
     }
     else if (event->kind == RespEvent_Da1)
     {
+        ctx->probeResolvedMask |= PROBE_RESOLVED_DA1;
         /* No TERM pattern is treated as sixel evidence: terminals built
          * without sixel simply omit DA1 attribute 4. */
         if (event->sixel != 0)

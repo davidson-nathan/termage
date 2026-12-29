@@ -32,3 +32,11 @@ def test_config_field_contract():
         "write_fd","write_fn","write_user_data","probe_timeout_ms","protocol_override",
         "color_depth_hint","background_rgba","sixel_dither","cell_resolution","cell_dither",
         "blockfit_grid","blockfit_glyphs")
+
+def test_protocol_setters():
+    with termage.Context(termage.Config(protocol_override=1)) as ctx:
+        with pytest.raises(termage.TermageInvalidArgumentError):
+            ctx.set_protocol_preferred(termage.Protocol.NONE)
+        ctx.set_protocol_preferred(termage.Protocol.SIXEL)
+        ctx.set_protocol_auto()
+        assert ctx.protocol() == termage.Protocol.NONE

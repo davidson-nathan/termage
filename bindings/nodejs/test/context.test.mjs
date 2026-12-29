@@ -4,7 +4,11 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Context, version } from '../lib/index.mjs';
+import {
+  Context,
+  TermageInvalidArgumentError,
+  version,
+} from '../lib/index.mjs';
 const require = createRequire(import.meta.url);
 const cjs = require('../lib/index.js');
 const fixtureRoot = resolve(
@@ -159,3 +163,39 @@ test('finalizes unreachable contexts after forced garbage collection', async () 
   globalThis.gc();
   await new Promise((resolve) => setImmediate(resolve));
 });
+
+test(
+  'changes protocol selection',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const saved = {
+      KITTY_WINDOW_ID: process.env.KITTY_WINDOW_ID,
+      TERMAGE_PROTOCOL: process.env.TERMAGE_PROTOCOL,
+      STY: process.env.STY,
+    };
+    process.env.KITTY_WINDOW_ID = '1';
+    process.env.TERMAGE_PROTOCOL = 'auto';
+    delete process.env.STY;
+    const context = new Context({ writeFd: -1, protocolOverride: 1 });
+    try {
+      await context.detect(-1);
+      assert.equal(context.getProtocol(), 1);
+      assert.throws(
+        () => context.setProtocolPreferred(0),
+        TermageInvalidArgumentError,
+      );
+      context.setProtocolAuto();
+      await context.detect(-1);
+      assert.equal(context.getProtocol(), 4);
+      context.setProtocolPreferred(2);
+      await context.detect(-1);
+      assert.equal(context.getProtocol(), 4);
+    } finally {
+      context.close();
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  },
+);
