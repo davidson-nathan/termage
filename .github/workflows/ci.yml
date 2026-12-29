@@ -111,6 +111,9 @@ jobs:
         run: rustup component add clippy rustfmt
       - name: Native, Rust and Go checks
         run: bash scripts/ci-check.sh native
+      - name: Generic Unix source portability
+        if: runner.os == 'Linux'
+        run: sh scripts/check-posix-portability.sh
       - name: Python tests
         run: bash scripts/ci-check.sh python
       - name: Node.js tests

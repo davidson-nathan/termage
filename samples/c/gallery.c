@@ -14,7 +14,9 @@
 #define STDIN_FILENO 0
 #define isatty _isatty
 #else
+#if !defined(TERMAGE_UNIX_WINSIZE) || TERMAGE_UNIX_WINSIZE
 #include <sys/ioctl.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -149,7 +151,7 @@ static void terminal_grid_size(const termage_context *context, uint32_t *cols, u
     termage_cell_metrics metrics;
 #ifdef _WIN32
     CONSOLE_SCREEN_BUFFER_INFO window;
-#else
+#elif !defined(TERMAGE_UNIX_WINSIZE) || TERMAGE_UNIX_WINSIZE
     struct winsize window;
 #endif
 
@@ -169,7 +171,7 @@ static void terminal_grid_size(const termage_context *context, uint32_t *cols, u
         *cols = (uint32_t)(window.srWindow.Right - window.srWindow.Left + 1);
         *rows = (uint32_t)(window.srWindow.Bottom - window.srWindow.Top + 1);
     }
-#else
+#elif !defined(TERMAGE_UNIX_WINSIZE) || TERMAGE_UNIX_WINSIZE
     if (isatty(STDOUT_FILENO) != 0 && ioctl(STDOUT_FILENO, TIOCGWINSZ, &window) == 0
         && window.ws_col > 0 && window.ws_row > 0)
     {

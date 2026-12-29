@@ -111,10 +111,21 @@ fn main() {
         .flag_if_supported("-Wno-unused-parameter");
 
     let target_os = env::var("CARGO_CFG_TARGET_OS").expect("missing target OS");
+    let generic_unix = env::var("CARGO_CFG_TARGET_FAMILY")
+        .unwrap_or_default()
+        .split(',')
+        .any(|family| family == "unix")
+        && !matches!(
+            target_os.as_str(),
+            "linux" | "macos" | "android" | "ios" | "tvos" | "watchos" | "visionos" | "emscripten"
+        );
     assert!(
-        matches!(target_os.as_str(), "linux" | "macos" | "windows"),
+        matches!(target_os.as_str(), "linux" | "macos" | "windows") || generic_unix,
         "unsupported Termage target: {target_os}"
     );
+    if generic_unix {
+        core.define("_POSIX_C_SOURCE", "200809L").define("_XOPEN_SOURCE", "700");
+    }
     let manifest = root.join("src/platform/sources.txt");
     println!("cargo:rerun-if-changed={}", manifest.display());
     let entries = std::fs::read_to_string(&manifest).expect("cannot read source manifest");
@@ -124,12 +135,13 @@ fn main() {
     {
         let (provider, relative) = line.split_once(' ').expect("invalid source entry");
         assert!(
-            matches!(provider, "common" | "posix" | "linux" | "macos" | "windows"),
+            matches!(provider, "common" | "posix" | "linux" | "macos" | "windows" | "unix_generic"),
             "unknown provider"
         );
         if provider == "common"
             || (provider == "posix" && target_os != "windows")
             || provider == target_os
+            || (provider == "unix_generic" && generic_unix)
         {
             let path = root.join(relative);
             println!("cargo:rerun-if-changed={}", path.display());

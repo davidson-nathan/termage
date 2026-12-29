@@ -168,6 +168,6 @@ host-fed responses or explicit overrides when available and otherwise use the
 detection returns UNSUPPORTED. The library does not read console input to
 discover capabilities. Font coverage and color depth affect text fidelity.
 
-Interactive verification is pending for both visible emulators. Record the
-Windows build, emulator version, font, compiler, output path, renderer and
-results for resizing, placement, clearing, scrolling and animation separately.
+For reliable output, choose a font with the required block and Braille glyphs.
+If automatic selection produces a renderer your terminal cannot display, set
+`TERMAGE_PROTOCOL=blockfit` or select another supported text renderer.

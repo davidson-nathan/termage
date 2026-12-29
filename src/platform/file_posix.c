@@ -67,11 +67,16 @@ static void File_Stamp(const struct stat *info, PlatformFileStamp *stamp)
     stamp->modifiedNanoseconds = info->st_mtimespec.tv_nsec;
     stamp->changedSeconds = info->st_ctimespec.tv_sec;
     stamp->changedNanoseconds = info->st_ctimespec.tv_nsec;
-#else
+#elif TERMAGE_OS_LINUX || (TERMAGE_OS_UNIX_GENERIC && TERMAGE_UNIX_STAT_TIM)
     stamp->modifiedSeconds = info->st_mtim.tv_sec;
     stamp->modifiedNanoseconds = info->st_mtim.tv_nsec;
     stamp->changedSeconds = info->st_ctim.tv_sec;
     stamp->changedNanoseconds = info->st_ctim.tv_nsec;
+#else
+    /* Without precise timestamps file transport cannot establish identity. */
+    stamp->regular = false;
+    stamp->modifiedSeconds = stamp->changedSeconds = 0;
+    stamp->modifiedNanoseconds = stamp->changedNanoseconds = 0;
 #endif
 }
 

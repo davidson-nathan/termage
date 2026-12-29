@@ -1,6 +1,6 @@
 # Language integration quickstarts
 
-Use these examples to integrate Termage into a Unix application. For installation
+Use these examples to integrate Termage into your application. For installation
 commands and prerequisites, see the [installation guide](installation.md). For
 source builds and system libraries, see the [build guide](build-install-package.md).
 

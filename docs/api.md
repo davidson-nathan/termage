@@ -32,23 +32,10 @@ applications with their own event loop.
 
 ## ABI compatibility and release versions
 
-The authoritative resolver is `scripts/version.sh`. Release tags use the
-`vMAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]` SemVer pattern, and the public version
-omits the tag's leading `v`. At an exact valid tag the reported version is the
-release version. Commits after the nearest valid tag report
-`MAJOR.MINOR.PATCH-dev.DISTANCE+gCOMMIT`; when no valid version tag exists, the
-resolver reports `0.0.0-dev.COMMIT_COUNT+gCOMMIT`. Untracked files do not affect
-the version, and local changes do not add a dirty suffix. Without Git metadata,
-a valid `.termage-version` source-archive stamp is used; otherwise the fallback
-is `0.0.0-dev`.
-
-CMake and the language bindings consume the resolver. CMake generates the
-ignored `include/termage_version_generated.h` beside the committed
-`include/termage_version.h` fallback, then compiles and installs that header.
-The generated release bundle embeds the same resolved value in its public header
-and Rust adapter. `termage_version()` reports the version compiled into the C
-library. CMake watches the current Git ref and tag paths and reconfigures when
-they change. The `make lib` wrapper also reconfigures before each build.
+`termage_version()` reports the version compiled into the C library. Release
+versions follow Semantic Versioning without the leading `v` from the release
+tag. Development builds may include a commit count and identifier. The version
+macros in the installed header describe the build used to produce that header.
 
 The shared-library ABI series uses CMake's `SOVERSION`, independently of release
 tags. The cell-renderer configuration fields changed the layout of
@@ -511,8 +498,7 @@ termage_status termage_image_load_file(termage_context *context,
                                        termage_image **image);
 ```
 
-Reads up to the 512 MiB codec input limit, then sniffs. The limit is an internal
-codec constant, not part of the public header.
+Reads up to 512 MiB and detects the image format from its contents.
 
 The decoded image owns a copy of the encoded file bytes and a copy of `path`.
 The path is used only as a best-effort local Kitty transport optimization and is

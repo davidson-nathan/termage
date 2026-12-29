@@ -41,6 +41,11 @@ int main(void)
     for (int protocol = TERMAGE_PROTOCOL_HALFBLOCK; protocol <= TERMAGE_PROTOCOL_DOT_CELL;
          protocol++)
     {
+#if defined(_WIN32)
+        /* These transports are unavailable on Windows. */
+        if (protocol == TERMAGE_PROTOCOL_ITERM2 || protocol == TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+            continue;
+#endif
         Capture c = {0};
         termage_config cfg = {.write_fd = -1,
                               .write_fn = capture,

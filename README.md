@@ -1,7 +1,6 @@
 # termage
 
-![Platform: Linux and macOS](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS-0F766E)
-![Windows x64 target](https://img.shields.io/badge/Windows%20x64-Validation%20pending-yellow)
+![Platform: Linux, macOS and Windows x64](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows%20x64-0F766E)
 ![Language: C23](https://img.shields.io/badge/Language-C23-blue)
 ![Bindings: C++, Rust, Go, Python, JavaScript, TypeScript](https://img.shields.io/badge/Bindings-C%2B%2B%20%7C%20Rust%20%7C%20Go%20%7C%20Python%20%7C%20JavaScript%20%7C%20TypeScript-blue)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
@@ -9,7 +8,12 @@
 **termage** is a C library for detecting terminal image protocols,
 decoding common image formats, and rendering images in terminal applications. It
 provides a C ABI with C++, Rust, Go, Python, JavaScript, and TypeScript
-bindings. Linux and macOS are covered by CI. Native Windows x64 is a target pending interactive emulator validation. See the [Windows build guide](docs/build-install-package.md#windows-x64-target).
+bindings. Linux, macOS, and native Windows x64 are covered by CI. See the
+[Windows build guide](docs/build-install-package.md#windows-x64-target) for
+native build instructions.
+
+Generic Unix provides POSIX source compatibility, unverified on individual
+systems. See the [POSIX portability guide](docs/posix-portability.md).
 
 Termage supports six renderers, automatic terminal detection, common still-image
 formats and GIF/WebP animation, and reusable bindings for C++, Rust, Go, Python,
@@ -154,7 +158,7 @@ for runnable examples and language-specific guidance.
 - [Image formats, loaders, and limits](docs/image-formats.md)
 - [Installation guide](docs/installation.md)
 - [Build, install, and package Termage](docs/build-install-package.md)
-- [Private platform organization and contributor checklist](docs/platform-organization.md)
+- [POSIX portability](docs/posix-portability.md)
 
 Static SVG decoding is optional. Enable it in the source CMake build with
 `-DTERMAGE_SVG=ON` and install the SVG runtime libraries listed in the

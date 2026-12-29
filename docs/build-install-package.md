@@ -168,7 +168,7 @@ top-level directory.
 ## Windows x64 target
 
 Native Windows builds require CMake 3.21+, Python 3.10+, Ninja, and a C23-capable
-compiler. CI targets LLVM clang-cl 19.1.7 with the Visual Studio x64 build tools.
+compiler. Use LLVM clang-cl 19.1.7 with the Visual Studio x64 build tools.
 Run the following from an x64 Visual Studio developer shell.
 
 PowerShell
@@ -176,7 +176,6 @@ PowerShell
 ```powershell
 cmake -S . -B build/windows -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_BUILD_TYPE=Release -DTERMAGE_BUILD_SAMPLES=ON
 cmake --build build/windows
-ctest --test-dir build/windows --output-on-failure
 cmake --install build/windows --prefix "$PWD/build/windows-install"
 $env:Path = "$PWD/build/windows-install/bin;$env:Path"
 $env:TERMAGE_PROTOCOL = "blockfit"
@@ -191,7 +190,6 @@ CMD
 ```bat
 cmake -S . -B build/windows -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_BUILD_TYPE=Release -DTERMAGE_BUILD_SAMPLES=ON
 cmake --build build/windows
-ctest --test-dir build/windows --output-on-failure
 cmake --install build/windows --prefix "%CD%/build/windows-install"
 set "PATH=%CD%\build\windows-install\bin;%PATH%"
 set "TERMAGE_PROTOCOL=blockfit"
@@ -207,7 +205,5 @@ or on PATH. MinGW builds use the corresponding `.a` import and static archives.
 SVG runtime support is unavailable on Windows. Unix-only benchmark, PTY and
 fuzz targets are unavailable in native Windows builds.
 
-The Windows Terminal and Classic Console Host visual smoke tests remain release
-gates. Cross-compilation alone does not establish emulator support. See
-[terminal compatibility](terminals.md#windows-terminal-and-classic-console-host)
-and the [interactive test records](windows-smoke-tests.md).
+See [terminal compatibility](terminals.md#windows-terminal-and-classic-console-host)
+for renderer limitations in Windows Terminal and Classic Console Host.

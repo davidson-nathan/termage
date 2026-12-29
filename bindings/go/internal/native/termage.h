@@ -30,6 +30,9 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#if defined(TERMAGE_VERSION_FROM_GENERATED)
+#include "termage_version_generated.h"
+#endif
 #ifndef TERMAGE_VERSION_MAJOR
 #define TERMAGE_VERSION_MAJOR 0
 #endif

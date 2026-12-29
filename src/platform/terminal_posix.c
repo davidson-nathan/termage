@@ -14,7 +14,9 @@
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
+#if !TERMAGE_OS_UNIX_GENERIC || TERMAGE_UNIX_WINSIZE
 #include <sys/ioctl.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -31,16 +33,27 @@ bool Platform_IsTty(int fd)
 
 bool Platform_Window(int fd, PlatformWindow *window)
 {
+#if !TERMAGE_OS_UNIX_GENERIC || TERMAGE_UNIX_WINSIZE
     struct winsize size;
     if (window == NULL || fd < 0 || ioctl(fd, TIOCGWINSZ, &size) != 0)
         return false;
     window->cols = size.ws_col;
     window->rows = size.ws_row;
+    window->pixelWidth = 0;
+    window->pixelHeight = 0;
+#if !TERMAGE_OS_UNIX_GENERIC || TERMAGE_UNIX_WINSIZE_PIXELS
     window->pixelWidth = size.ws_xpixel;
     window->pixelHeight = size.ws_ypixel;
+#endif
     return true;
+#else
+    (void)fd;
+    (void)window;
+    return false;
+#endif
 }
 
+#if !TERMAGE_OS_UNIX_GENERIC || TERMAGE_UNIX_CURSOR_QUERY
 static bool Terminal_Clock(struct timespec *out)
 {
     uint64_t ns;
@@ -383,6 +396,13 @@ done:
     }
     return found;
 }
-
-
+#else
+bool Platform_QueryCursor(Context *context, uint32_t *rowOut, uint32_t *colOut)
+{
+    (void)context;
+    (void)rowOut;
+    (void)colOut;
+    return false;
+}
+#endif
 #endif

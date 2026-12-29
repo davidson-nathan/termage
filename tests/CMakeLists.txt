@@ -24,6 +24,11 @@ if(TERMAGE_BUILD_TESTS)
         if(NOT WIN32 AND test_name STREQUAL "test_windows")
             continue()
         endif()
+        if(TERMAGE_TARGET STREQUAL "unix_generic" AND NOT TERMAGE_HAS_PTY
+           AND test_name STREQUAL "test_probe")
+            # This test includes a live PTY scenario requiring optional APIs.
+            continue()
+        endif()
         add_executable(${test_name} "${test_src}")
         target_link_libraries(${test_name} PRIVATE termage_static ${TERMAGE_MATH_LIBRARY})
         if(TERMAGE_SYSTEM_CODEC_LIBRARIES)

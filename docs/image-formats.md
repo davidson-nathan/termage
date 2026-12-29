@@ -59,9 +59,7 @@ The loader accepts a WebP candidate only when the declared RIFF size is at least
 the size of the four-byte form type and does not extend beyond the supplied buffer. Trailing
 bytes are tolerated for callers that frame a larger stream. A RIFF container
 with another form type, an impossible size, an empty buffer, and unknown bytes
-all produce `TERMAGE_STATUS_DECODE` from the public sniffing loader. The
-internal `Codec_Sniff` result remains `ImageFormat_Unknown` so the dispatch
-table can distinguish a miss from a recognized family.
+all produce `TERMAGE_STATUS_DECODE` from the public automatic loader.
 
 Use an explicit loader when the caller has already selected a format. Explicit
 loaders do not trust a filename extension and return `DECODE` for malformed or
@@ -77,8 +75,7 @@ PNG files; all other cases use direct bytes or the normal RGBA fallback.
 
 - The default `TERMAGE_JPEG=vendor` build uses the pinned pure-C stb_image JPEG
   implementation from stb_image.
-- `TERMAGE_JPEG=system` selects libjpeg/libjpeg-turbo through the same internal
-  RGBA backend seam. It is a CMake-only choice; the public ABI and limits do not
+- `TERMAGE_JPEG=system` selects libjpeg/libjpeg-turbo instead of the default decoder. It is a CMake-only choice; the public ABI and limits do not
   change.
 - Baseline and progressive JPEG are supported. Grayscale and YCbCr are expanded
   to RGBA8. CMYK/YCCK is converted to RGB with the decoder's simple
@@ -110,8 +107,7 @@ PNG files; all other cases use direct bytes or the normal RGBA fallback.
 Static SVG is an optional runtime front end. Configure it with
 `-DTERMAGE_SVG=ON`; `-DTERMAGE_SVG=OFF` is the default and still recognizes SVG
 candidates but returns `TERMAGE_STATUS_UNSUPPORTED` without attempting a runtime
-load. The enabled build uses `dlopen`/`dlsym` from `src/codec/svg.c` to find
-system `librsvg`, cairo, and gobject at first SVG decode. There are no link-time
+load. The enabled build looks for system `librsvg`, cairo, and gobject at the first SVG decode. There are no link-time
 librsvg/cairo dependencies and no vendored rasterizer.
 
 The decoder asks librsvg for intrinsic pixel dimensions, falls back to the root

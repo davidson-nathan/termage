@@ -15,11 +15,13 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(TERMAGE_TARGET macos)
+elseif(UNIX AND NOT CMAKE_SYSTEM_NAME MATCHES "^(Android|CYGWIN|MSYS|Emscripten|iOS|tvOS|watchOS|visionOS)$")
+    set(TERMAGE_TARGET unix_generic)
 else()
     message(FATAL_ERROR "Unsupported Termage target: ${CMAKE_SYSTEM_NAME}")
 endif()
 
-if(TERMAGE_TARGET STREQUAL "windows")
+if(TERMAGE_TARGET STREQUAL "windows" OR TERMAGE_TARGET STREQUAL "unix_generic")
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(TERMAGE_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
     execute_process(
@@ -137,9 +139,8 @@ endif()
     set(TERMAGE_VERSION_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/termage_version_generated.h")
 endif()
 
-if(TERMAGE_TARGET STREQUAL "windows" AND MSVC)
-    # CMake exposes clang-cl's MSVC frontend through /std:c17. The shared
-    # sources also support C17 for the native bindings.
+if(TERMAGE_TARGET STREQUAL "unix_generic" OR (TERMAGE_TARGET STREQUAL "windows" AND MSVC))
+    # Generic Unix and the MSVC frontend use the C17-compatible sources.
     set(TERMAGE_C_STANDARD 17)
 else()
     set(TERMAGE_C_STANDARD 23)
@@ -201,6 +202,24 @@ set(TERMAGE_SVG_THREAD_LIBRARIES)
 set(TERMAGE_MATH_LIBRARY)
 if(NOT TERMAGE_TARGET STREQUAL "windows")
     set(TERMAGE_MATH_LIBRARY m)
+endif()
+if(TERMAGE_TARGET STREQUAL "unix_generic")
+    include(CheckCSourceCompiles)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
+    set(math_test "#include <math.h>\nint main(void) { volatile double x = 2; return pow(x, x) < 0; }")
+    check_c_source_compiles("${math_test}" TERMAGE_MATH_IN_LIBC)
+    if(TERMAGE_MATH_IN_LIBC)
+        set(TERMAGE_MATH_LIBRARY "")
+        set(TERMAGE_PKGCONFIG_LIBS_PRIVATE "")
+    else()
+        set(CMAKE_REQUIRED_LIBRARIES m)
+        check_c_source_compiles("${math_test}" TERMAGE_MATH_IN_LIBM)
+        if(NOT TERMAGE_MATH_IN_LIBM)
+            message(FATAL_ERROR "Generic Unix requires linkable C math functions")
+        endif()
+    endif()
+    cmake_pop_check_state()
 endif()
 
 if(TERMAGE_JPEG_BACKEND STREQUAL "system")
@@ -282,6 +301,17 @@ if(TERMAGE_SVG)
     list(APPEND TERMAGE_CODEC_DEFINITIONS TERMAGE_CODEC_SVG=1)
 
     find_package(Threads REQUIRED)
+    if(TERMAGE_TARGET STREQUAL "unix_generic")
+        include(CheckSymbolExists)
+        include(CMakePushCheckState)
+        cmake_push_check_state(RESET)
+        set(CMAKE_REQUIRED_LIBRARIES ${CMAKE_DL_LIBS})
+        check_symbol_exists(dlopen "dlfcn.h" TERMAGE_HAS_DLOPEN)
+        cmake_pop_check_state()
+        if(NOT TERMAGE_HAS_DLOPEN)
+            message(FATAL_ERROR "TERMAGE_SVG requires dlopen and dlfcn.h on Generic Unix")
+        endif()
+    endif()
     list(APPEND TERMAGE_SVG_THREAD_LIBRARIES Threads::Threads)
     if(CMAKE_THREAD_LIBS_INIT)
         list(APPEND TERMAGE_PKGCONFIG_LIBS_PRIVATE
@@ -322,7 +352,7 @@ foreach(entry IN LISTS TERMAGE_SOURCE_ENTRIES)
     if(entry MATCHES "^#" OR entry STREQUAL "")
         continue()
     endif()
-    if(NOT entry MATCHES "^(common|posix|linux|macos|windows) (src/.+\\.c)$")
+    if(NOT entry MATCHES "^(common|posix|linux|macos|windows|unix_generic) (src/.+\\.c)$")
         message(FATAL_ERROR "Invalid Termage source entry: ${entry}")
     endif()
     set(provider "${CMAKE_MATCH_1}")
@@ -338,9 +368,81 @@ include(CheckSymbolExists)
 include(CMakePushCheckState)
 cmake_push_check_state(RESET)
 set(CMAKE_REQUIRED_DEFINITIONS -D_POSIX_C_SOURCE=200809L)
+if(TERMAGE_TARGET STREQUAL "unix_generic")
+    include(CheckCSourceCompiles)
+    include(CheckLibraryExists)
+    list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_XOPEN_SOURCE=700)
+    check_c_source_compiles("
+        #include <unistd.h>
+        #include <fcntl.h>
+        #include <termios.h>
+        #include <poll.h>
+        #include <stdlib.h>
+        #include <sys/stat.h>
+        #if !defined(_POSIX_VERSION) || _POSIX_VERSION < 200809L
+        #error POSIX.1-2008 required
+        #endif
+        int main(void) {
+            struct termios t; struct stat s; struct pollfd p;
+            char *r = realpath(\".\", 0);
+            (void)r; (void)tcgetattr(0, &t); (void)tcsetattr(0, TCSANOW, &t);
+            (void)poll(&p, 0, 0); (void)fcntl(0, F_GETFL);
+            (void)fstat(0, &s); (void)isatty(0); return 0;
+        }" TERMAGE_HAS_REQUIRED_POSIX)
+    if(NOT TERMAGE_HAS_REQUIRED_POSIX)
+        message(FATAL_ERROR "Generic Unix requires POSIX.1-2008 realpath, termios, poll, fcntl and file descriptor APIs")
+    endif()
+    check_c_source_compiles("
+        #include <sys/ioctl.h>
+        int main(void) { struct winsize w; w.ws_col = 0; w.ws_row = 0; return ioctl(0, TIOCGWINSZ, &w); }
+        " TERMAGE_UNIX_WINSIZE)
+    if(TERMAGE_UNIX_WINSIZE)
+        check_c_source_compiles("
+            #include <sys/ioctl.h>
+            int main(void) { struct winsize w = {0}; return w.ws_xpixel + w.ws_ypixel; }
+            " TERMAGE_UNIX_WINSIZE_PIXELS)
+    endif()
+    check_symbol_exists(ttyname_r "unistd.h" TERMAGE_UNIX_CURSOR_QUERY)
+    set(TERMAGE_HAS_PTY TRUE)
+    foreach(symbol IN ITEMS posix_openpt grantpt unlockpt ptsname)
+        check_symbol_exists(${symbol} "stdlib.h;fcntl.h" TERMAGE_HAS_${symbol})
+        if(NOT TERMAGE_HAS_${symbol})
+            set(TERMAGE_HAS_PTY FALSE)
+        endif()
+    endforeach()
+    check_c_source_compiles("
+        #include <sys/stat.h>
+        int main(void) { struct stat s = {0}; return s.st_mtim.tv_nsec + s.st_ctim.tv_nsec; }
+        " TERMAGE_UNIX_STAT_TIM)
+    foreach(feature IN ITEMS WINSIZE WINSIZE_PIXELS CURSOR_QUERY STAT_TIM)
+        if(TERMAGE_UNIX_${feature})
+            set(value 1)
+        else()
+            set(value 0)
+        endif()
+        add_compile_definitions(TERMAGE_UNIX_${feature}=${value})
+    endforeach()
+    add_compile_definitions(_POSIX_C_SOURCE=200809L _XOPEN_SOURCE=700)
+    check_symbol_exists(CLOCK_MONOTONIC "time.h" TERMAGE_HAS_CLOCK_MONOTONIC)
+    if(NOT TERMAGE_HAS_CLOCK_MONOTONIC)
+        message(FATAL_ERROR "Generic Unix requires CLOCK_MONOTONIC")
+    endif()
+endif()
 check_symbol_exists(clock_gettime "time.h" TERMAGE_HAS_POSIX_CLOCK_GETTIME)
 if(NOT TERMAGE_HAS_POSIX_CLOCK_GETTIME)
-    message(FATAL_ERROR "Termage requires clock_gettime for monotonic deadlines")
+    if(TERMAGE_TARGET STREQUAL "unix_generic")
+        check_library_exists(rt clock_gettime "" TERMAGE_CLOCK_IN_RT)
+        if(TERMAGE_CLOCK_IN_RT)
+            set(TERMAGE_CLOCK_LIBRARY rt)
+            string(APPEND TERMAGE_PKGCONFIG_LIBS_PRIVATE_TEXT " -lrt")
+            set(CMAKE_REQUIRED_LIBRARIES rt)
+            unset(TERMAGE_HAS_POSIX_CLOCK_GETTIME CACHE)
+            check_symbol_exists(clock_gettime "time.h" TERMAGE_HAS_POSIX_CLOCK_GETTIME)
+        endif()
+    endif()
+    if(NOT TERMAGE_HAS_POSIX_CLOCK_GETTIME)
+        message(FATAL_ERROR "Termage requires clock_gettime with CLOCK_MONOTONIC for monotonic deadlines")
+    endif()
 endif()
 check_symbol_exists(CLOCK_THREAD_CPUTIME_ID "time.h" TERMAGE_HAS_THREAD_CPU_CLOCK)
 cmake_pop_check_state()
@@ -474,7 +576,15 @@ function(termage_configure_lib target_name)
     # the library targets themselves so shared consumers do not need to add a
     # dependency that is intentionally private in termage.pc.
     if(NOT TERMAGE_TARGET STREQUAL "windows")
-        target_link_libraries(${target_name} PRIVATE m)
+        if(TERMAGE_MATH_LIBRARY)
+            target_link_libraries(${target_name} PRIVATE ${TERMAGE_MATH_LIBRARY})
+        endif()
+        if(TERMAGE_CLOCK_LIBRARY)
+            target_link_libraries(${target_name} PRIVATE ${TERMAGE_CLOCK_LIBRARY})
+        endif()
+        if(TERMAGE_TARGET STREQUAL "unix_generic")
+            target_compile_definitions(${target_name} PRIVATE TERMAGE_VERSION_FROM_GENERATED)
+        endif()
     else()
         target_compile_definitions(${target_name} PRIVATE TERMAGE_VERSION_FROM_GENERATED)
     endif()
@@ -651,8 +761,9 @@ if(TERMAGE_BUILD_SAMPLES)
 endif()
 
 if(NOT TERMAGE_TARGET STREQUAL "windows")
+if(NOT TERMAGE_TARGET STREQUAL "unix_generic" OR TERMAGE_HAS_PTY)
 add_executable(bench_detect "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/bench-detect.c")
-target_link_libraries(bench_detect PRIVATE termage_static m)
+target_link_libraries(bench_detect PRIVATE termage_static ${TERMAGE_MATH_LIBRARY})
 if(TERMAGE_SYSTEM_CODEC_LIBRARIES)
     target_link_libraries(bench_detect PRIVATE ${TERMAGE_SYSTEM_CODEC_LIBRARIES})
 endif()
@@ -664,9 +775,10 @@ set_target_properties(bench_detect PROPERTIES
     C_STANDARD_REQUIRED ON
     C_EXTENSIONS OFF
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/benchmarks")
+endif()
 
 add_executable(bench_render "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/bench-render.c")
-target_link_libraries(bench_render PRIVATE termage_bench_static m)
+target_link_libraries(bench_render PRIVATE termage_bench_static ${TERMAGE_MATH_LIBRARY})
 if(TERMAGE_SYSTEM_CODEC_LIBRARIES)
     target_link_libraries(bench_render PRIVATE ${TERMAGE_SYSTEM_CODEC_LIBRARIES})
 endif()
