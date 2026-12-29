@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { Context, version } from '../lib/index.mjs';
 const require = createRequire(import.meta.url);
 const cjs = require('../lib/index.js');
-const fixtureRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../tests/fixtures/png');
+const fixtureRoot = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../tests/fixtures/png',
+);
 
 test('loads the package through CommonJS and ESM', () => {
   assert.equal(typeof Context, 'function');
@@ -48,7 +51,9 @@ test('accepts every termage_config option and captures emitted bytes', () => {
     blockfitGrid: 4,
     blockfitGlyphs: 2,
   });
-  const image = context.loadImage(readFileSync(resolve(fixtureRoot, 'rgba_gradient.png')));
+  const image = context.loadImage(
+    readFileSync(resolve(fixtureRoot, 'rgba_gradient.png')),
+  );
   context.draw(image);
   context.flush();
   assert.ok(chunks.length > 0);
@@ -65,7 +70,9 @@ test('treats omitted, undefined, and null draw placement as absent', () => {
     writeFd: -1,
     protocolOverride: 1,
   });
-  const image = context.loadImage(readFileSync(resolve(fixtureRoot, 'rgba_gradient.png')));
+  const image = context.loadImage(
+    readFileSync(resolve(fixtureRoot, 'rgba_gradient.png')),
+  );
   context.draw(image);
   context.draw(image, undefined);
   context.draw(image, null);
@@ -78,17 +85,26 @@ test('treats omitted, undefined, and null draw placement as absent', () => {
 
 test('rejects blockfit glyph values outside the native enum range', () => {
   for (const blockfitGlyphs of [-1, 4])
-    assert.throws(() => new Context({ blockfitGlyphs }), /blockfitGlyphs is out of range/);
+    assert.throws(
+      () => new Context({ blockfitGlyphs }),
+      /blockfitGlyphs is out of range/,
+    );
 });
 
 test('rejects cell resolution values outside the native enum range', () => {
   for (const cellResolution of [-1, 5])
-    assert.throws(() => new Context({ cellResolution }), /cellResolution is out of range/);
+    assert.throws(
+      () => new Context({ cellResolution }),
+      /cellResolution is out of range/,
+    );
 });
 
 test('rejects cell dither values outside the native enum range', () => {
   for (const cellDither of [-1, 3])
-    assert.throws(() => new Context({ cellDither }), /cellDither is out of range/);
+    assert.throws(
+      () => new Context({ cellDither }),
+      /cellDither is out of range/,
+    );
 });
 
 test('rejects non-finite, fractional, and out-of-range numeric context enum options', () => {
@@ -102,7 +118,10 @@ test('rejects non-finite, fractional, and out-of-range numeric context enum opti
   ];
   for (const name of ['cellResolution', 'cellDither', 'blockfitGlyphs'])
     for (const value of invalidValues)
-      assert.throws(() => new Context({ [name]: value }), /configuration fields must be integers/);
+      assert.throws(
+        () => new Context({ [name]: value }),
+        /configuration fields must be integers/,
+      );
 });
 
 test('accepts the enum boundary values for context options', () => {
@@ -118,19 +137,25 @@ test('accepts the enum boundary values for context options', () => {
 test('contains exceptions thrown by the write callback', () => {
   const context = new Context({
     protocolOverride: 1,
-    write: () => { throw new Error('callback failure'); },
+    write: () => {
+      throw new Error('callback failure');
+    },
   });
-  const image = context.loadImage(readFileSync(resolve(fixtureRoot, 'rgba_gradient.png')));
+  const image = context.loadImage(
+    readFileSync(resolve(fixtureRoot, 'rgba_gradient.png')),
+  );
   context.draw(image);
-  assert.throws(() => context.flush(), { code: 'ERR_TERMAGE', message: /io error/i });
+  assert.throws(() => context.flush(), {
+    code: 'ERR_TERMAGE',
+    message: /io error/i,
+  });
   image.close();
   context.close();
 });
 
 test('finalizes unreachable contexts after forced garbage collection', async () => {
   const createUnreachableContext = () => new Context();
-  for (let i = 0; i < 32; i++)
-    createUnreachableContext();
+  for (let i = 0; i < 32; i++) createUnreachableContext();
   globalThis.gc();
   await new Promise((resolve) => setImmediate(resolve));
 });

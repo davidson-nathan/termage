@@ -8,16 +8,27 @@ import { dirname, resolve } from 'node:path';
 test('placement preserves natural-size defaults', () => {
   const placement = new Placement();
   assert.deepEqual(
-    { cols: placement.cols, rows: placement.rows, preserveAspect: placement.preserveAspect },
+    {
+      cols: placement.cols,
+      rows: placement.rows,
+      preserveAspect: placement.preserveAspect,
+    },
     { cols: 0, rows: 0, preserveAspect: true },
   );
 });
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-for (const [kind, file] of [['gif', 'gif/animated.gif'], ['webp', 'webp/animated.webp']]) {
+for (const [kind, file] of [
+  ['gif', 'gif/animated.gif'],
+  ['webp', 'webp/animated.webp'],
+]) {
   test(`loads and copies ${kind} animation frames`, () => {
     const context = new Context({ protocolOverride: 4, write: () => {} });
-    const animation = Animation.load(context, readFileSync(resolve(root, 'tests/fixtures', file)), kind);
+    const animation = Animation.load(
+      context,
+      readFileSync(resolve(root, 'tests/fixtures', file)),
+      kind,
+    );
     assert.ok(animation.frameCount > 1);
     assert.ok(animation.width > 0 && animation.height > 0);
     assert.ok(animation.frameDelay(0) >= 0);
@@ -42,7 +53,10 @@ test('validates uint64 timestamps and keeps copied streaming pixels', () => {
   animation.setOptions({ queueDepth: 2, dropPolicy: 0 });
   animation.pushFrameCopy(source, 2, 2, 8, 9007199254740992n, 10n);
   source.fill(0);
-  assert.throws(() => animation.tick(Number.MAX_SAFE_INTEGER + 1), TermageError);
+  assert.throws(
+    () => animation.tick(Number.MAX_SAFE_INTEGER + 1),
+    TermageError,
+  );
   assert.throws(() => animation.tick(-1), TermageError);
   animation.endStream();
   animation.close();
@@ -55,7 +69,10 @@ test('setOptions accepts omitted optional fields and rejects invalid maxLateness
   animation.setOptions({ queueDepth: 2 });
   animation.setOptions({ maxLatenessNs: 5n });
   for (const maxLatenessNs of [-1, 1.5, 'late'])
-    assert.throws(() => animation.setOptions({ maxLatenessNs }), /maxLatenessNs must be uint64/);
+    assert.throws(
+      () => animation.setOptions({ maxLatenessNs }),
+      /maxLatenessNs must be uint64/,
+    );
   animation.close();
   context.close();
 });
@@ -71,10 +88,19 @@ test('animation entry points reject operations while context detection is active
   assert.throws(() => animation.tick(0), /busy/i);
   assert.throws(() => animation.stop(), /busy/i);
   assert.throws(() => animation.setLoop(1), /busy/i);
-  assert.throws(() => animation.feedFrame(Buffer.alloc(16), 2, 2, 8, 1), /busy/i);
-  assert.throws(() => animation.pushFrameRef(Buffer.alloc(16), 2, 2, 8), /busy/i);
+  assert.throws(
+    () => animation.feedFrame(Buffer.alloc(16), 2, 2, 8, 1),
+    /busy/i,
+  );
+  assert.throws(
+    () => animation.pushFrameRef(Buffer.alloc(16), 2, 2, 8),
+    /busy/i,
+  );
   assert.throws(() => animation.setOptions({ queueDepth: 2 }), /busy/i);
-  assert.throws(() => animation.pushFrameCopy(Buffer.alloc(16), 2, 2, 8), /busy/i);
+  assert.throws(
+    () => animation.pushFrameCopy(Buffer.alloc(16), 2, 2, 8),
+    /busy/i,
+  );
   assert.throws(() => animation.setSource({ nextFrame: () => null }), /busy/i);
   assert.throws(() => animation.endStream(), /busy/i);
   await pending;
@@ -95,12 +121,20 @@ test('retains borrowed buffers and closes frame sources', () => {
   generated.setSource({
     nextFrame: () => {
       reads++;
-      return reads === 1 ? {
-        pixels: Buffer.alloc(16, 0x55), width: 2, height: 2, stride: 8,
-        ptsNs: undefined, durationNs: undefined,
-      } : null;
+      return reads === 1
+        ? {
+            pixels: Buffer.alloc(16, 0x55),
+            width: 2,
+            height: 2,
+            stride: 8,
+            ptsNs: undefined,
+            durationNs: undefined,
+          }
+        : null;
     },
-    close: () => { closed = true; },
+    close: () => {
+      closed = true;
+    },
   });
   generated.play(0);
   assert.ok(reads >= 1);
@@ -114,7 +148,12 @@ test('explicit animation close invokes a frame source close callback once', () =
   const context = new Context({ protocolOverride: 4, write: () => {} });
   const animation = Animation.create(context);
   let closes = 0;
-  animation.setSource({ nextFrame: () => null, close: () => { closes++; } });
+  animation.setSource({
+    nextFrame: () => null,
+    close: () => {
+      closes++;
+    },
+  });
   animation.close();
   animation.close();
   assert.equal(closes, 1);
@@ -126,9 +165,10 @@ test('frame sources accept omitted PTS on consecutive frames', () => {
   const animation = Animation.create(context);
   let reads = 0;
   animation.setSource({
-    nextFrame: () => reads++ < 2
-      ? { pixels: Buffer.alloc(16), width: 2, height: 2, stride: 8 }
-      : null,
+    nextFrame: () =>
+      reads++ < 2
+        ? { pixels: Buffer.alloc(16), width: 2, height: 2, stride: 8 }
+        : null,
   });
   animation.play(0);
   assert.ok(reads >= 2);

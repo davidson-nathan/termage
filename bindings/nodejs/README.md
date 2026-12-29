@@ -15,7 +15,8 @@ for instructions on running it from the repository.
 
 ## Install
 
-Termage requires Node.js 18 or newer on Unix. Windows is not supported.
+The native backend requires Node.js 18 or newer on Unix. The Wasm backend
+also supports Windows and browsers.
 
 Install a C compiler, `make`, and Python 3, then run the following command.
 
@@ -23,9 +24,72 @@ Install a C compiler, `make`, and Python 3, then run the following command.
 npm install @nathansan/termage
 ```
 
-The package builds its native addon from source during installation.
+The package attempts to build its native addon from source during installation.
 `node-gyp` downloads the Node.js headers automatically. To use local headers,
 set `npm_config_nodedir` to the root of your Node.js source or headers directory.
+If the build fails, or on Windows, the WebAssembly backend remains available.
+Set `TERMAGE_SKIP_NATIVE=1` to skip the native build on Unix.
+
+## Browsers and WebAssembly
+
+Import `@nathansan/termage` in both Node.js and browser applications. Node.js
+selects the native addon. Browser bundlers select and initialize the portable
+backend automatically. Browser builds need ESM and top-level `await` support.
+
+```ts
+import { Context } from '@nathansan/termage';
+
+const context = new Context({
+  write: bytes => terminal.write(bytes), // for example, an xterm.js terminal
+  protocolOverride: 1,                 // half-block output
+});
+try {
+  const response = await fetch('/picture.png');
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const image = context.loadImage(new Uint8Array(await response.arrayBuffer()));
+  try {
+    context.draw(image);
+    context.flush();
+  } finally {
+    image.close();
+  }
+} finally {
+  context.close();
+}
+```
+
+Termage produces terminal escape sequences. Supply a compatible terminal emulator
+or another byte sink. The default protocol is half-block. Select another protocol
+only if the destination supports it. Browser contexts do not probe a TTY or
+accept filesystem paths. The portable API includes image decoding, RGBA input,
+drawing, and GIF/WebP and streamed animation playback. Native-only surfaces,
+probe APIs, and borrowed frame/source callbacks remain available in the Node addon.
+Closing a portable context also closes its images and animations.
+
+Browser bundlers must support the `browser` package export condition. The root
+browser entry embeds its WebAssembly, so there is no separate asset to configure.
+The browser backend uses WebAssembly internally. Node.js
+applications can explicitly select it with `@nathansan/termage/wasm` when needed.
+The root also exports `initTermage()` for code that prefers an asynchronous API.
+
+The Wasm files are included in the package. If your deployment serves them from
+another location, pass `locateFile` to `initTermage`. You can instead provide
+already-loaded WebAssembly bytes with `wasmBinary`.
+Serve `.wasm` files with the `application/wasm` content type.
+
+### Build and test the Wasm backend
+
+From the repository root, with Python 3 and Emscripten 7.0.5 activated, run
+
+```sh
+python3 bindings/nodejs/wasm/build.py
+node --test bindings/nodejs/wasm/test/*.test.mjs
+```
+
+The build produces browser/worker and Node ES modules under
+`bindings/nodejs/wasm/generated/`. Commit the generated files when changing the
+C implementation or bridge. To run the browser smoke test, serve the repository
+root over HTTP and open `bindings/nodejs/wasm/test/browser.html`.
 
 ## Display an image
 

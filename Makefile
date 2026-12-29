@@ -33,6 +33,8 @@ lib: build
 
 # Run the same single-platform checks as push CI. Release packaging is separate.
 ci:
+	pnpm --dir bindings/nodejs install --ignore-scripts
+	pnpm --dir bindings/nodejs run format:check
 	bash scripts/ci-check.sh native
 	bash scripts/ci-check.sh python
 	bash scripts/ci-check.sh node

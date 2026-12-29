@@ -27,7 +27,12 @@ const config: Config = {
   blockfitGrid: 0,
   blockfitGlyphs: 0,
 };
-const origin: Origin = { col: 1, row: 2, preserveCursor: true, synchronizedOutput: true };
+const origin: Origin = {
+  col: 1,
+  row: 2,
+  preserveCursor: true,
+  synchronizedOutput: true,
+};
 const placementOptions: PlacementOptions = {
   cols: 40,
   rows: 20,
@@ -40,9 +45,19 @@ const placementOptions: PlacementOptions = {
 const surfaceOptions: SurfaceOptions = { ...origin, ...placementOptions };
 const rect: Rect = { col: 0, row: 0, cols: 1, rows: 1 };
 const layer: Layer = { plane: 1, order: 2 };
-const stats: SurfaceStats = { frames: 1, bytesWritten: 2, packets: 3, writeNs: 4 };
+const stats: SurfaceStats = {
+  frames: 1,
+  bytesWritten: 2,
+  packets: 3,
+  writeNs: 4,
+};
 const timestamp: Timestamp = 1n;
-const frame: AnimationFrame = { pixels: Buffer.alloc(4), width: 1, height: 1, stride: 4 };
+const frame: AnimationFrame = {
+  pixels: Buffer.alloc(4),
+  width: 1,
+  height: 1,
+  stride: 4,
+};
 const sourceFrame: AnimationSourceFrame = {
   pixels: new Uint8Array(4),
   width: 1,
@@ -80,14 +95,31 @@ const invalidArgument: namespace.TermageInvalidArgumentError =
 const outOfMemory: namespace.TermageOutOfMemoryError =
   new namespace.TermageOutOfMemoryError('memory');
 const io: namespace.TermageIoError = new namespace.TermageIoError('io');
-const timeout: namespace.TermageTimeoutError = new namespace.TermageTimeoutError('timeout');
+const timeout: namespace.TermageTimeoutError =
+  new namespace.TermageTimeoutError('timeout');
 const unsupported: namespace.TermageUnsupportedError =
   new namespace.TermageUnsupportedError('unsupported');
-const decode: namespace.TermageDecodeError = new namespace.TermageDecodeError('decode');
-const encode: namespace.TermageEncodeError = new namespace.TermageEncodeError('encode');
-const protocol: namespace.TermageProtocolError = new namespace.TermageProtocolError('protocol');
+const decode: namespace.TermageDecodeError = new namespace.TermageDecodeError(
+  'decode',
+);
+const encode: namespace.TermageEncodeError = new namespace.TermageEncodeError(
+  'encode',
+);
+const protocol: namespace.TermageProtocolError =
+  new namespace.TermageProtocolError('protocol');
 const version: string = termage.version();
-void [baseError, invalidArgument, outOfMemory, io, timeout, unsupported, decode, encode, protocol, version];
+void [
+  baseError,
+  invalidArgument,
+  outOfMemory,
+  io,
+  timeout,
+  unsupported,
+  decode,
+  encode,
+  protocol,
+  version,
+];
 
 // @ts-expect-error Protocol configuration uses numeric values.
 const invalidProtocol: Config = { protocolOverride: 'halfblock' };

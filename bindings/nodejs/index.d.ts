@@ -45,7 +45,9 @@ export type SurfaceStats = {
   packets: number;
   writeNs: number;
 };
-export class TermageError extends Error { code: string; }
+export class TermageError extends Error {
+  code: string;
+}
 export class TermageInvalidArgumentError extends TermageError {}
 export class TermageOutOfMemoryError extends TermageError {}
 export class TermageIoError extends TermageError {}
@@ -54,7 +56,12 @@ export class TermageUnsupportedError extends TermageError {}
 export class TermageDecodeError extends TermageError {}
 export class TermageEncodeError extends TermageError {}
 export class TermageProtocolError extends TermageError {}
-export class Placement { constructor(options?: Partial<Placement>); cols: number; rows: number; preserveAspect: boolean; }
+export class Placement {
+  constructor(options?: Partial<Placement>);
+  cols: number;
+  rows: number;
+  preserveAspect: boolean;
+}
 export class Image {
   width: number;
   height: number;
@@ -64,7 +71,13 @@ export class Image {
 }
 export class Surface {
   closed: boolean;
-  present(pixels: Buffer | Uint8Array, width: number, height: number, stride: number, format?: number): void;
+  present(
+    pixels: Buffer | Uint8Array,
+    width: number,
+    height: number,
+    stride: number,
+    format?: number,
+  ): void;
   draw(image: Image): void;
   configure(options: SurfaceOptions): void;
   setOcclusions(rects?: Rect[]): void;
@@ -92,7 +105,12 @@ export class Context {
   [Symbol.dispose](): void;
 }
 export type Timestamp = number | bigint;
-export type AnimationFrame = { pixels: Buffer; width: number; height: number; stride: number };
+export type AnimationFrame = {
+  pixels: Buffer;
+  width: number;
+  height: number;
+  stride: number;
+};
 export type AnimationOptions = {
   queueDepth?: number;
   workingSetBytes?: number;
@@ -120,16 +138,40 @@ export class Animation {
   readonly frameCount: number;
   closed: boolean;
   static create(context: Context): Animation;
-  static load(context: Context, input: string | Buffer | Uint8Array, kind?: 'gif' | 'webp'): Animation;
+  static load(
+    context: Context,
+    input: string | Buffer | Uint8Array,
+    kind?: 'gif' | 'webp',
+  ): Animation;
   frameDelay(index: number): number;
   framePixels(index: number): AnimationFrame;
   play(nowMs: Timestamp, placement?: Placement): Timestamp;
   tick(nowMs: Timestamp): Timestamp;
   stop(): void;
   setLoop(count: number): void;
-  feedFrame(pixels: Buffer | Uint8Array, width: number, height: number, stride: number, delayMs: number): void;
-  pushFrameCopy(pixels: Buffer | Uint8Array, width: number, height: number, stride?: number, ptsNs?: Timestamp, durationNs?: Timestamp): void;
-  pushFrameRef(pixels: Buffer | Uint8Array, width: number, height: number, stride?: number, ptsNs?: Timestamp, durationNs?: Timestamp): void;
+  feedFrame(
+    pixels: Buffer | Uint8Array,
+    width: number,
+    height: number,
+    stride: number,
+    delayMs: number,
+  ): void;
+  pushFrameCopy(
+    pixels: Buffer | Uint8Array,
+    width: number,
+    height: number,
+    stride?: number,
+    ptsNs?: Timestamp,
+    durationNs?: Timestamp,
+  ): void;
+  pushFrameRef(
+    pixels: Buffer | Uint8Array,
+    width: number,
+    height: number,
+    stride?: number,
+    ptsNs?: Timestamp,
+    durationNs?: Timestamp,
+  ): void;
   setSource(source: AnimationSource): void;
   setOptions(options?: AnimationOptions): void;
   endStream(): void;
@@ -137,6 +179,7 @@ export class Animation {
   [Symbol.dispose](): void;
 }
 export function version(): string;
+export function initTermage(): Promise<typeof termage>;
 
 declare const termage: {
   Context: typeof Context;
@@ -154,5 +197,6 @@ declare const termage: {
   Surface: typeof Surface;
   Animation: typeof Animation;
   version: typeof version;
+  initTermage: typeof initTermage;
 };
 export default termage;

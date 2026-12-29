@@ -5,11 +5,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Context } from '../lib/index.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
+const root = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../../',
+);
 const fixtures = path.join(root, 'tests/fixtures/png');
 const sizes = {
-  rgba_gradient: [4, 4], rgb_gradient: [8, 6], gray: [3, 2],
-  palette1: [4, 4], palette4_trns: [4, 2], gray16: [2, 2], adam7_rgba: [5, 5],
+  rgba_gradient: [4, 4],
+  rgb_gradient: [8, 6],
+  gray: [3, 2],
+  palette1: [4, 4],
+  palette4_trns: [4, 2],
+  gray16: [2, 2],
+  adam7_rgba: [5, 5],
 };
 
 test('loads image fixtures from Uint8Array, Buffer, and path', () => {
@@ -17,8 +25,11 @@ test('loads image fixtures from Uint8Array, Buffer, and path', () => {
   for (const [name, dimensions] of Object.entries(sizes)) {
     const file = path.join(fixtures, `${name}.png`);
     const data = fs.readFileSync(file);
-    for (const image of [context.loadImage(data), context.loadImage(new Uint8Array(data)),
-      context.loadImage(file)]) {
+    for (const image of [
+      context.loadImage(data),
+      context.loadImage(new Uint8Array(data)),
+      context.loadImage(file),
+    ]) {
       assert.deepEqual([image.width, image.height], dimensions);
       image.close();
     }
@@ -54,7 +65,9 @@ test('async detection rejects JavaScript writers before dispatching worker work'
 test('probe methods, origin, draw, and surface operations are available', () => {
   const probe = new Context({ write: () => {} });
   probe.probeBegin();
-  const kittyReply = fs.readFileSync(path.join(root, 'tests/fuzz/corpora/resp/kitty_ok_st.bin'));
+  const kittyReply = fs.readFileSync(
+    path.join(root, 'tests/fuzz/corpora/resp/kitty_ok_st.bin'),
+  );
   probe.probeFeed(kittyReply);
   assert.equal(probe.probeEnd(), 4);
   const passthrough = Buffer.alloc(256);
@@ -65,11 +78,21 @@ test('probe methods, origin, draw, and surface operations are available', () => 
   const image = context.loadImage(path.join(fixtures, 'rgba_gradient.png'));
   context.draw(image, { cols: 4, rows: 2, preserveAspect: true });
   const surface = context.createSurface({
-    col: 0, row: 0, cols: 8, rows: 4, preserveAspect: true,
+    col: 0,
+    row: 0,
+    cols: 8,
+    rows: 4,
+    preserveAspect: true,
   });
   assert.throws(() => surface.present(Buffer.alloc(1), 4, 4, 16, 2), /shorter/);
-  assert.throws(() => surface.present(Buffer.alloc(64), 4, 4, 15, 2), /shorter/);
-  assert.throws(() => surface.present(Buffer.alloc(64), 4, 4, 16, 4), /format/i);
+  assert.throws(
+    () => surface.present(Buffer.alloc(64), 4, 4, 15, 2),
+    /shorter/,
+  );
+  assert.throws(
+    () => surface.present(Buffer.alloc(64), 4, 4, 16, 4),
+    /format/i,
+  );
   surface.present(Buffer.alloc(4 * 4 * 4, 255), 4, 4, 16, 2);
   surface.draw(image);
   surface.configure({ col: 1, row: 1, cols: 6, rows: 3 });
@@ -88,8 +111,14 @@ test('surface defaults its origin and rejects mismatched native handle types', (
   const surface = context.createSurface({ cols: 2, rows: 2 });
   const image = context.loadImage(path.join(fixtures, 'rgba_gradient.png'));
   assert.throws(() => context.draw(surface), /invalid Image/);
-  assert.throws(() => surface.draw(context._handle), /invalid Surface or Image/);
-  assert.throws(() => surface.configure({ col: 'invalid' }), /invalid placement/);
+  assert.throws(
+    () => surface.draw(context._handle),
+    /invalid Surface or Image/,
+  );
+  assert.throws(
+    () => surface.configure({ col: 'invalid' }),
+    /invalid placement/,
+  );
   surface.draw(image);
   surface.close();
   image.close();

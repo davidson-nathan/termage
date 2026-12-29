@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Termage browser smoke test</title>
+<pre id="result">Running</pre>
+<script type="module">
+import termage, { Context, initTermage } from '../../lib/browser.mjs';
+const result = document.querySelector('#result');
+try {
+  const t = await initTermage();
+  if (t !== termage || t.Context !== Context) throw new Error('Unexpected root exports');
+  const data = new Uint8Array(await (await fetch('/tests/fixtures/png/rgba_gradient.png')).arrayBuffer());
+  const output = [];
+  const ctx = new Context({ write: bytes => output.push(bytes) });
+  const image = ctx.loadImage(data);
+  ctx.draw(image, { cols: 2, rows: 2 });
+  ctx.flush();
+  if (!image.width || !output.length) throw new Error('No rendered output');
+  ctx.close();
+  if (!image.closed) throw new Error('Image was not released');
+  result.textContent = 'PASS';
+} catch (error) { result.textContent = `FAIL ${error.stack || error}`; }
+</script>

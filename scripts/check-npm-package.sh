@@ -68,8 +68,12 @@ source_dir=$PACKAGE
 if [[ -n "$release_version" ]]; then
 	stage_package="$out_dir/stage/package"
 	mkdir -p "$stage_package"
-	for path in binding.gyp csrc src lib index.d.ts THIRD_PARTY_LICENSES.txt package.json README.md LICENSE; do
+	for path in binding.gyp csrc src lib index.d.ts install-native.cjs THIRD_PARTY_LICENSES.txt package.json README.md LICENSE; do
 		cp -R "$PACKAGE/$path" "$stage_package/"
+	done
+	mkdir -p "$stage_package/wasm"
+	for path in core.mjs index.mjs node.mjs index.d.mts version.mjs generated; do
+		cp -R "$PACKAGE/wasm/$path" "$stage_package/wasm/"
 	done
 	python3 "$ROOT/tools/amalgamate.py" --out-dir "$stage_package/csrc" --version "$release_version"
 	node - "$stage_package/package.json" "$release_version" <<'NODE'
@@ -78,6 +82,8 @@ const [file, version] = process.argv.slice(2);
 const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
 manifest.version = version;
 fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+fs.writeFileSync(require('path').join(require('path').dirname(file), 'wasm/version.mjs'),
+  `export const buildVersion = ${JSON.stringify(version)};\n`);
 NODE
 	source_dir=$stage_package
 fi
@@ -95,9 +101,13 @@ if (packed.length !== 1 || packed[0].filename !== require('path').basename(tarba
 const expected = [
   'LICENSE', 'README.md', 'THIRD_PARTY_LICENSES.txt', 'binding.gyp',
   'csrc/termage.c', 'csrc/termage.h', 'index.d.ts', 'lib/index.js',
-  'lib/index.mjs', 'package.json', 'src/addon.c', 'src/anim.c',
+  'lib/index.mjs', 'lib/browser.mjs', 'lib/browser.d.mts', 'package.json', 'src/addon.c', 'src/anim.c',
   'src/context.c', 'src/context.h', 'src/detect.c', 'src/handle.h',
   'src/image.c', 'src/surface.c', 'src/write.c',
+  'install-native.cjs', 'wasm/core.mjs', 'wasm/index.mjs', 'wasm/node.mjs',
+  'wasm/index.d.mts', 'wasm/version.mjs', 'wasm/generated/termage.mjs',
+  'wasm/generated/termage.wasm', 'wasm/generated/embedded.mjs', 'wasm/generated/node/termage.mjs',
+  'wasm/generated/node/termage.wasm',
 ].sort();
 const actual = packed[0].files.map((file) => file.path).sort();
 if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -116,11 +126,13 @@ process.stdout.write(match[1]);
 NODE
 )
 expected_version=${release_version:-$header_version}
+portable_version=$(node -e 'import(process.argv[1]).then(m => process.stdout.write(m.buildVersion))' "$source_dir/wasm/version.mjs")
 (
 	cd "$consumer"
 	npm install --prefix "$consumer" --no-save --no-package-lock "$tarball"
 	node -e 'if (require("@nathansan/termage").version() !== process.argv[1]) process.exit(1)' "$expected_version"
 	node --input-type=module -e 'import termage from "@nathansan/termage"; if (termage.version() !== process.argv[1]) process.exit(1)' "$expected_version"
+	node --input-type=module -e 'import { initTermage } from "@nathansan/termage/wasm"; const t = await initTermage(); if (t.version() !== process.argv[1]) process.exit(1)' "$portable_version"
 )
 
 if [[ -n "$release_version" ]]; then
@@ -144,9 +156,11 @@ if [[ "$typescript" == true ]]; then
 	mkdir -p "$ROOT/build/nodejs"
 	FIXTURE=$(mktemp -d "$ROOT/build/nodejs/typescript.XXXXXX")
 	cp "$FIXTURE_SOURCE"/{package.json,package-lock.json,tsconfig.json,main.ts,types.ts} "$FIXTURE/"
+	cp "$PACKAGE/wasm/test"/{root-types.mts,types.mts,tsconfig.browser.json} "$FIXTURE/"
 	npm ci --prefix "$FIXTURE"
 	npm install --prefix "$FIXTURE" --no-save --no-package-lock "$tarball"
 	npx --prefix "$FIXTURE" --no-install tsc -p "$FIXTURE/tsconfig.json"
+	npx --prefix "$FIXTURE" --no-install tsc -p "$FIXTURE/tsconfig.browser.json"
 	if [[ -n "$typescript_stdout" ]]; then
 		(cd "$FIXTURE" && node dist/main.js) >"$typescript_stdout"
 	else

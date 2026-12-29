@@ -1,7 +1,7 @@
 {
   "name": "@nathansan/termage",
   "version": "0.3.1",
-  "description": "Terminal image rendering for Node.js",
+  "description": "Terminal image rendering for JavaScript and TypeScript",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -9,15 +9,31 @@
     "directory": "bindings/nodejs"
   },
   "homepage": "https://github.com/davidson-nathan/termage/tree/main/bindings/nodejs",
-  "bugs": { "url": "https://github.com/davidson-nathan/termage/issues" },
+  "bugs": {
+    "url": "https://github.com/davidson-nathan/termage/issues"
+  },
   "main": "lib/index.js",
   "module": "lib/index.mjs",
   "types": "index.d.ts",
   "exports": {
     ".": {
-      "types": "./index.d.ts",
-      "import": "./lib/index.mjs",
-      "require": "./lib/index.js"
+      "browser": {
+        "types": "./lib/browser.d.mts",
+        "default": "./lib/browser.mjs"
+      },
+      "node": {
+        "types": "./index.d.ts",
+        "import": "./lib/index.mjs",
+        "require": "./lib/index.js"
+      },
+      "types": "./lib/browser.d.mts",
+      "default": "./lib/browser.mjs"
+    },
+    "./wasm": {
+      "types": "./wasm/index.d.mts",
+      "browser": "./wasm/index.mjs",
+      "node": "./wasm/node.mjs",
+      "default": "./wasm/index.mjs"
     }
   },
   "files": [
@@ -26,14 +42,35 @@
     "src/",
     "lib/",
     "index.d.ts",
-    "THIRD_PARTY_LICENSES.txt"
+    "THIRD_PARTY_LICENSES.txt",
+    "install-native.cjs",
+    "wasm/index.mjs",
+    "wasm/node.mjs",
+    "wasm/core.mjs",
+    "wasm/index.d.mts",
+    "wasm/generated/termage.mjs",
+    "wasm/generated/embedded.mjs",
+    "wasm/generated/termage.wasm",
+    "wasm/generated/node/termage.mjs",
+    "wasm/generated/node/termage.wasm",
+    "wasm/version.mjs"
   ],
-  "os": ["!win32"],
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "gypfile": true,
-  "engines": { "node": ">=18" },
-  "scripts": { "install": "node-gyp rebuild", "test": "node --expose-gc --test test/*.test.mjs" }
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "install": "node install-native.cjs",
+    "test": "node --expose-gc --test test/*.test.mjs",
+    "test:wasm": "node --test wasm/test/*.test.mjs",
+    "format": "prettier --write \"**/*.{js,cjs,mjs,ts,mts}\"",
+    "format:check": "prettier --check \"**/*.{js,cjs,mjs,ts,mts}\""
+  },
+  "devDependencies": {
+    "prettier": "^3.5.3"
+  }
 }
