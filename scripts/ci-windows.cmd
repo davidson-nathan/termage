@@ -11,8 +11,8 @@ ctest --test-dir build/windows --output-on-failure || exit /b 1
 cmake --install build/windows || exit /b 1
 dumpbin /exports build\windows\termage.dll > build\windows\exports.txt || exit /b 1
 powershell -NoProfile -Command "$exports = Get-Content build/windows/exports.txt -Raw; $missing = Get-Content scripts/abi-baseline.txt | Where-Object { $exports -notmatch ('\b' + [regex]::Escape($_) + '\b') }; if ($missing) { $missing; exit 1 }" || exit /b 1
-rem Use the Visual Studio C++ compiler with its matching standard library headers.
-cmake -S tests/install-consumer -B build/windows-consumer -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_PREFIX_PATH="%CD%\build\windows-install" || exit /b 1
+rem Use the Visual Studio compiler for both consumer languages.
+cmake -S tests/install-consumer -B build/windows-consumer -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_PREFIX_PATH="%CD%\build\windows-install" || exit /b 1
 cmake --build build/windows-consumer || exit /b 1
 set "PATH=%CD%\build\windows-install\bin;%PATH%"
 ctest --test-dir build/windows-consumer --output-on-failure || exit /b 1

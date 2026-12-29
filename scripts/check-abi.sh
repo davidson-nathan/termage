@@ -5,6 +5,7 @@
 #    declaration in include/termage.h.
 # 2. Optionally, if a built shared library is passed, nm -D exports are a
 #    superset of the header function list (additive-only).
+# 3. The macOS linker export list matches the public header on every platform.
 #
 # Usage:
 #   scripts/check-abi.sh
@@ -66,6 +67,24 @@ if [[ "$missing" -ne 0 ]]; then
 fi
 
 echo "ok: all baseline symbols present in include/termage.h"
+
+# Mach-O uses a separate explicit export list. Check it even on non-macOS
+# hosts so newly added public functions cannot silently disappear on macOS.
+MAC_EXPORTS="$ROOT/cmake/termage.exports"
+if [[ ! -f "$MAC_EXPORTS" ]]; then
+  echo "error: missing $MAC_EXPORTS" >&2
+  exit 1
+fi
+sed -E 's/^_//; /^$/d' "$MAC_EXPORTS" | sort -u >"$tmp/mac_exports.txt"
+if ! cmp -s "$tmp/header_fns.txt" "$tmp/mac_exports.txt"; then
+  echo "error: macOS export list differs from public header" >&2
+  echo "Missing from macOS export list:" >&2
+  comm -23 "$tmp/header_fns.txt" "$tmp/mac_exports.txt" >&2
+  echo "Extra in macOS export list:" >&2
+  comm -13 "$tmp/header_fns.txt" "$tmp/mac_exports.txt" >&2
+  exit 1
+fi
+echo "ok: macOS export list matches include/termage.h"
 
 # GNU nm/readelf append symbol-version information (for example,
 # termage_version@@TERMAGE_0.1). Compare the unversioned symbol names so the

@@ -41,6 +41,8 @@ _termage_probe_end
 _termage_probe_feed
 _termage_probe_read_passthrough
 _termage_set_origin
+_termage_set_protocol_auto
+_termage_set_protocol_preferred
 _termage_status_string
 _termage_surface_clear
 _termage_surface_configure
