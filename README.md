@@ -5,21 +5,14 @@
 ![Bindings: C++, Rust, Go, Python, JavaScript, TypeScript](https://img.shields.io/badge/Bindings-C%2B%2B%20%7C%20Rust%20%7C%20Go%20%7C%20Python%20%7C%20JavaScript%20%7C%20TypeScript-blue)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-**termage** is a C library for detecting terminal image protocols,
-decoding common image formats, and rendering images in terminal applications. It
-provides a C ABI with C++, Rust, Go, Python, JavaScript, and TypeScript
-bindings. Linux, macOS, and native Windows x64 are covered by CI. See the
-[Windows build guide](docs/build-install-package.md#windows-x64-target) for
-native build instructions.
+**Termage** is a C library for displaying images in terminal applications. It
+decodes common still-image formats and GIF/WebP animations, and automatically
+detects terminal graphics capabilities. Its C ABI is also available through
+bindings for C++, Rust, Go, Python, JavaScript, and TypeScript.
 
-Generic Unix provides POSIX source compatibility, unverified on individual
-systems. See the [POSIX portability guide](docs/posix-portability.md).
-
-Termage supports six renderers, automatic terminal detection, common still-image
-formats and GIF/WebP animation, and reusable bindings for C++, Rust, Go, Python,
-JavaScript, and TypeScript.
-Choose Kitty graphics, iTerm2, or SIXEL for pixel output, or use Halfblock,
-Dot-cell, and BlockFit when terminal graphics are unavailable.
+Choose from six renderers. Kitty graphics, iTerm2, and SIXEL provide pixel
+output on compatible terminals, while Halfblock, Dot-cell, and BlockFit render
+images using text cells.
 
 ## Gallery
 
@@ -36,6 +29,16 @@ To run the gallery, open an interactive terminal at the repository root:
 
 The gallery uses the terminal's cell size when the terminal reports it. Run
 `./scripts/gallery.sh --help` for layout options and renderer names.
+
+## Platform support
+
+Linux, macOS, and native Windows x64 are covered by CI. See the
+[Windows build guide](docs/build-install-package.md#windows-x64-target) for
+native Windows instructions.
+
+Other Unix systems have POSIX source compatibility, though individual systems
+have not been verified. See the [POSIX portability guide](docs/posix-portability.md)
+for requirements and limitations.
 
 ## Get started
 
