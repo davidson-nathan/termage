@@ -2,9 +2,9 @@
 """Native version resolver for hosts without a POSIX shell."""
 import argparse
 import os
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?")
 

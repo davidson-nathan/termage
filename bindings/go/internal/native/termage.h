@@ -212,6 +212,7 @@ extern "C"
      * their semantics. */
     typedef enum termage_pixel_format
     {
+        TERMAGE_PIXFMT_UNSPECIFIED = 0,
         TERMAGE_PIXFMT_RGB24 = 1,
         TERMAGE_PIXFMT_RGBA32 = 2,
         TERMAGE_PIXFMT_BGRA32 = 3,
@@ -309,7 +310,7 @@ extern "C"
      0U,                                                                                           \
      0U,                                                                                           \
      0U,                                                                                           \
-     (termage_pixel_format)0,                                                                      \
+     TERMAGE_PIXFMT_UNSPECIFIED,                                                                  \
      0U,                                                                                           \
      0U,                                                                                           \
      {0U, 0U, 0U, 0U, 0U, 0U}}

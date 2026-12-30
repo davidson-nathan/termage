@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import version
@@ -33,9 +33,8 @@ class VersionTests(unittest.TestCase):
                 self.assertEqual(version.resolve(root), "1.2.3-dev.4+g0123456789ab")
             with patch.dict(os.environ, {"TERMAGE_RELEASE_VERSION": "2.3.4"}):
                 self.assertEqual(version.resolve(root), "2.3.4")
-            with patch.dict(os.environ, {"TERMAGE_RELEASE_VERSION": "invalid"}):
-                with self.assertRaises(ValueError):
-                    version.resolve(root)
+            with patch.dict(os.environ, {"TERMAGE_RELEASE_VERSION": "invalid"}), self.assertRaises(ValueError):
+                version.resolve(root)
             (root / ".termage-version").write_text("3.4.5", encoding="utf-8")
             with patch.dict(os.environ, {"TERMAGE_RELEASE_VERSION": ""}), \
                  patch.object(subprocess, "check_output", side_effect=FileNotFoundError):

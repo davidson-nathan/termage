@@ -1,12 +1,12 @@
 """Exercise SDK installation without network access."""
 import hashlib
 import os
-from pathlib import Path
 import platform
 import subprocess
 import tarfile
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -52,13 +52,13 @@ else:
             prefix = root / "install"
             command = ["sh", str(ROOT / "scripts/install.sh"), "--version", "1.2.3",
                        "--prefix", str(prefix)]
-            result = subprocess.run(command, env=env, capture_output=True, timeout=20)
+            result = subprocess.run(command, env=env, capture_output=True, timeout=20, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(os.access(prefix / "bin/termage", os.X_OK))
             self.assertTrue((prefix / "include/termage/termage.hpp").is_file())
             checksum.write_text("0" * 64 + "  sdk.tar.gz\n")
             env["CHECKSUM"] = str(checksum)
-            result = subprocess.run(command[:-1] + [str(root / "rejected")], env=env,
+            result = subprocess.run(command[:-1] + [str(root / "rejected")], env=env, check=False,
                                     capture_output=True, timeout=20)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b"checksum mismatch", result.stderr)

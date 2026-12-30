@@ -1,0 +1,2 @@
+# Match the minimum Python version supported by the project.
+target-version = "py310"

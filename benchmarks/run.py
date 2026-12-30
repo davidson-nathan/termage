@@ -34,7 +34,7 @@ def git(*args):
 
 def metadata(binaries, suite, options):
     return {
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),  # noqa: UP017  # Python 3.10 compatibility
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),  # Python 3.10 compatibility
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": platform.python_version(),
@@ -127,7 +127,7 @@ def main():
         if not path.is_file() or not os.access(path, os.X_OK):
             parser.error(f"not an executable: {path}")
     options = SUITES[args.suite]
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")  # noqa: UP017  # Python 3.10 compatibility
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")  # Python 3.10 compatibility
     out = args.output or Path(__file__).parent / "results" / (stamp + "-render.csv")
     meta = metadata(binaries, args.suite, options)
     runs = []

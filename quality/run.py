@@ -5,13 +5,13 @@ import csv
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
-import sys
 from datetime import datetime, timezone
 from html import escape
-from PIL import Image, ImageDraw, ImageFont, ImageChops, ImageStat
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageStat
 from protocols import DECODERS
 
 ROOT = Path(__file__).resolve().parents[1]

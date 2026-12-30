@@ -528,6 +528,11 @@ static int Fake_ReadSixel(int fd, const FakeProfile *profile)
     int replied = 0;
     int waitCount;
 
+    if (profile == NULL || profile->name == NULL)
+    {
+        return -1;
+    }
+
     for (waitCount = 0; waitCount < 100; ++waitCount)
     {
         struct pollfd pollFd;

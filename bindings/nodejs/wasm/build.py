@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Build the browser module with Emscripten. Run from any directory."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -32,7 +32,7 @@ def main():
     output.mkdir(exist_ok=True)
     # Keep the WebP decode source list aligned with the native CMake build.
     cmake = (ROOT / 'CMakeLists.txt').read_text()
-    webp_list = re.search(r'set\(TERMAGE_WEBP_SOURCES\s+(.*?)\)', cmake, re.S)
+    webp_list = re.search(r'set\(TERMAGE_WEBP_SOURCES\s+(.*?)\)', cmake, re.DOTALL)
     if not webp_list:
         raise RuntimeError('Cannot locate TERMAGE_WEBP_SOURCES')
     webp = [ROOT / p for p in re.findall(r'\$\{CMAKE_CURRENT_SOURCE_DIR\}/([^"\s]+)', webp_list[1])]

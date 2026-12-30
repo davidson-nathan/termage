@@ -2,11 +2,11 @@
 """Explicit retention and promotion of quality runs."""
 import argparse
 import csv
-from datetime import datetime, timezone
 import hashlib
 import json
-from pathlib import Path
 import re
+from datetime import datetime, timezone
+from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RESULTS = HERE / "results"

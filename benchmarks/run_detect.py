@@ -33,7 +33,7 @@ def main():
     binaries = {"current": args.current.resolve()}
     if args.baseline:
         binaries["baseline"] = args.baseline.resolve()
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")  # noqa: UP017  # Python 3.10 compatibility
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")  # Python 3.10 compatibility
     out = args.output or Path(__file__).parent / "results" / (stamp + "-detect.csv")
     raw = []
     for rep in range(args.runs):

@@ -1,11 +1,11 @@
 """Black-box tests for the installed or build-tree CLI."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 EXE = sys.argv.pop(1)
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,7 +16,7 @@ def run_cli(*args, data=None, env=None):
     clean = {k: v for k, v in os.environ.items() if not k.startswith("TERMAGE_")}
     if env:
         clean.update(env)
-    return subprocess.run([EXE, *map(str, args)], input=data, capture_output=True,
+    return subprocess.run([EXE, *map(str, args)], input=data, capture_output=True, check=False,
                           env=clean, timeout=20)
 
 
@@ -108,7 +108,7 @@ class CliTests(unittest.TestCase):
         try:
             before = termios.tcgetattr(slave)
             result = subprocess.run([EXE, "image", str(IMAGE), "--renderer", "halfblock",
-                                     "--cols", "2", "--no-probe"], stdout=slave,
+                                     "--cols", "2", "--no-probe"], stdout=slave, check=False,
                                     stderr=subprocess.PIPE, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(termios.tcgetattr(slave), before)

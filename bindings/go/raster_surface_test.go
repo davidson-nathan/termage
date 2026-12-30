@@ -85,7 +85,7 @@ func TestManagedRasterTransitions(t *testing.T) {
 				present()
 			}
 			if p == tg.ProtocolITerm2 {
-				tiles := regexp.MustCompile("\\x1b\\[([0-9]+);([0-9]+)H\\x1b\\]1337;File=size=[0-9]+;inline=1;width=([0-9]+)px;height=([0-9]+)px;preserveAspectRatio=0:([A-Za-z0-9+/=]+)\\x1b\\\\")
+				tiles := regexp.MustCompile(`\x1b\[([0-9]+);([0-9]+)H\x1b\]1337;File=size=[0-9]+;inline=1;width=([0-9]+)px;height=([0-9]+)px;preserveAspectRatio=0:([A-Za-z0-9+/=]+)\x1b\\`)
 				matches := tiles.FindAllSubmatch(output.Bytes(), -1)
 				if len(matches) == 0 {
 					t.Fatal("missing positioned inline tiles")
@@ -148,14 +148,14 @@ func TestManagedOutputFailureReportsDamage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ctx.Close()
+	defer closeChecked(t, ctx)
 	s, err := ctx.NewSurfaceWithPolicy(tg.SurfaceOptions{
 		Origin: tg.Origin{Col: 2, Row: 1}, Placement: tg.Placement{Cols: 4, Rows: 3},
 	}, tg.SurfacePolicy{HostManaged: true, RasterClip: true, CellWidthPx: 4, CellHeightPx: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer closeChecked(t, s)
 	pixels := bytes.Repeat([]byte{100, 20, 50, 255}, 16)
 	if err := s.PresentRGBA(pixels, 4, 4, 16); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestKittyLayerChangeRecreatesPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer closeChecked(t, s)
 	pixels := bytes.Repeat([]byte{100, 20, 50, 255}, 16)
 	if err := s.PresentRGBA(pixels, 4, 4, 16); err != nil {
 		t.Fatal(err)

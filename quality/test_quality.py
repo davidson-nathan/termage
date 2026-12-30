@@ -1,9 +1,10 @@
 import base64
 import io
 import unittest
+
 from PIL import Image
 from protocols import decode_iterm2, decode_kitty, decode_sixel
-from run import read_cells, rasterize, measure
+from run import measure, rasterize, read_cells
 
 
 class QualityTests(unittest.TestCase):
