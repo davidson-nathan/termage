@@ -1,14 +1,15 @@
 // Copyright 2026 Davidson Nathan
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build (unix || windows)
+//go:build unix || windows
 
 package termage
 
 /*
 #include "termage_cgo.h"
 static termage_status present_pixels(termage_surface *s, const uint8_t *pixels,
-    uint32_t width, uint32_t height, uint32_t stride, termage_pixel_format format) {
+    uint32_t width, uint32_t height, uint32_t stride, termage_pixel_format format,
+    uint64_t generation, int check_generation) {
     termage_frame_view v = TERMAGE_FRAME_VIEW_INIT;
     v.planes[0] = pixels;
     v.strides[0] = (ptrdiff_t)stride;
@@ -16,7 +17,8 @@ static termage_status present_pixels(termage_surface *s, const uint8_t *pixels,
     v.height = height;
     v.format = format;
     v.plane_count = 1;
-    return termage_surface_present(s, &v);
+    return check_generation ? termage_surface_present_generation(s, &v, generation)
+                            : termage_surface_present(s, &v);
 }
 */
 import "C"
@@ -84,18 +86,99 @@ type Surface struct {
 
 // NewSurface shares the resolved protocol, geometry and output sink of ctx.
 func (ctx *Context) NewSurface(options SurfaceOptions) (*Surface, error) {
+	return ctx.NewSurfaceWithPolicy(options, SurfacePolicy{})
+}
+
+// SurfacePolicy opts into managed cleanup or software raster clipping.
+// Cell dimensions must be verified by the host for the actual terminal.
+type SurfacePolicy struct {
+	HostManaged               bool
+	RasterClip                bool
+	ExperimentalITerm2        bool
+	CellWidthPx, CellHeightPx uint32
+}
+
+// NewSurfaceWithPolicy creates a surface with explicit lifecycle options.
+func (ctx *Context) NewSurfaceWithPolicy(options SurfaceOptions, policy SurfacePolicy) (*Surface, error) {
 	if err := ctx.live(); err != nil {
 		return nil, err
 	}
 	o, p := options.native()
+	opts := C.termage_surface_options{struct_size: C.uint32_t(C.sizeof_termage_surface_options),
+		cell_width_px: C.uint32_t(policy.CellWidthPx), cell_height_px: C.uint32_t(policy.CellHeightPx)}
+	if policy.HostManaged {
+		opts.flags |= C.TERMAGE_SURFACE_HOST_MANAGED
+	}
+	if policy.RasterClip {
+		opts.flags |= C.TERMAGE_SURFACE_RASTER_CLIP
+	}
+	if policy.ExperimentalITerm2 {
+		opts.flags |= C.TERMAGE_SURFACE_EXPERIMENTAL_ITERM2
+	}
 	var ptr *C.termage_surface
-	if err := statusError(C.termage_surface_create(ctx.ptr, &o, &p, &ptr)); err != nil {
+	var status C.termage_status
+	if policy == (SurfacePolicy{}) {
+		status = C.termage_surface_create(ctx.ptr, &o, &p, &ptr)
+	} else {
+		status = C.termage_surface_create_ex(ctx.ptr, &o, &p, &opts, &ptr)
+	}
+	if err := statusError(status); err != nil {
 		return nil, err
 	}
 	ctx.activeChildren.Add(1)
 	s := &Surface{ctx: ctx, ptr: ptr}
 	runtime.SetFinalizer(s, func(s *Surface) { _ = s.Close() })
 	return s, nil
+}
+
+// SurfaceCapabilities reports the options actually enabled for this surface.
+type SurfaceCapabilities struct {
+	HostManaged, RasterClip, Experimental bool
+}
+
+func (s *Surface) Capabilities() (SurfaceCapabilities, error) {
+	var out SurfaceCapabilities
+	if s == nil || s.ptr == nil {
+		return out, ErrClosed
+	}
+	defer runtime.KeepAlive(s)
+	var caps C.uint32_t
+	if err := statusError(C.termage_surface_get_caps(s.ptr, &caps)); err != nil {
+		return out, err
+	}
+	return SurfaceCapabilities{caps&C.TERMAGE_SURFACE_CAP_HOST_MANAGED != 0,
+		caps&C.TERMAGE_SURFACE_CAP_RASTER_CLIP != 0,
+		caps&C.TERMAGE_SURFACE_CAP_EXPERIMENTAL != 0}, nil
+}
+
+// Damage returns a conservative absolute cell rectangle to repaint. A zero
+// rectangle means no pending damage. This does not erase retained raster.
+func (s *Surface) Damage() (Rect, error) {
+	if s == nil || s.ptr == nil {
+		return Rect{}, ErrClosed
+	}
+	defer runtime.KeepAlive(s)
+	var r C.termage_rect
+	err := statusError(C.termage_surface_get_damage(s.ptr, &r))
+	return Rect{uint32(r.col), uint32(r.row), uint32(r.cols), uint32(r.rows)}, err
+}
+
+// AckDamage discards the pending damage report after the host has restored it.
+func (s *Surface) AckDamage() error {
+	if s == nil || s.ptr == nil {
+		return ErrClosed
+	}
+	defer runtime.KeepAlive(s)
+	return statusError(C.termage_surface_ack_damage(s.ptr))
+}
+
+// SetCellSize clears or reports the old footprint and refreshes geometry.
+func (s *Surface) SetCellSize(width, height uint32) error {
+	if s == nil || s.ptr == nil {
+		return ErrClosed
+	}
+	defer runtime.KeepAlive(s)
+	return statusError(C.termage_surface_set_cell_size(s.ptr, C.uint32_t(width), C.uint32_t(height)))
 }
 
 // Configure clears the old rectangle and applies the new options to future frames.
@@ -117,7 +200,34 @@ func (s *Surface) Present(pixels []byte, width, height, stride uint32, format Pi
 		return err
 	}
 	defer runtime.KeepAlive(s)
-	return statusError(C.present_pixels(s.ptr, (*C.uint8_t)(unsafe.Pointer(&pixels[0])), C.uint32_t(width), C.uint32_t(height), C.uint32_t(stride), C.termage_pixel_format(format)))
+	return statusError(C.present_pixels(s.ptr, (*C.uint8_t)(unsafe.Pointer(&pixels[0])), C.uint32_t(width), C.uint32_t(height), C.uint32_t(stride), C.termage_pixel_format(format), 0, 0))
+}
+
+// Generation identifies the current mask, placement and lifecycle state.
+// Capture it before preparing a frame that may be submitted later.
+func (s *Surface) Generation() (uint64, error) {
+	if s == nil || s.ptr == nil {
+		return 0, ErrClosed
+	}
+	defer runtime.KeepAlive(s)
+	var generation C.uint64_t
+	err := statusError(C.termage_surface_get_generation(s.ptr, &generation))
+	return uint64(generation), err
+}
+
+// PresentAtGeneration rejects a frame prepared for an obsolete surface state.
+// It cannot retract packets already admitted by an external writer.
+func (s *Surface) PresentAtGeneration(pixels []byte, width, height, stride uint32, format PixelFormat, generation uint64) error {
+	if s == nil || s.ptr == nil {
+		return ErrClosed
+	}
+	if err := validateFramePixels(pixels, width, height, stride, format); err != nil {
+		return err
+	}
+	defer runtime.KeepAlive(s)
+	return statusError(C.present_pixels(s.ptr, (*C.uint8_t)(unsafe.Pointer(&pixels[0])),
+		C.uint32_t(width), C.uint32_t(height), C.uint32_t(stride), C.termage_pixel_format(format),
+		C.uint64_t(generation), 1))
 }
 
 // PresentRGBA presents an RGBA8 frame on the application's clock.
@@ -179,7 +289,8 @@ func (s *Surface) Close() error {
 // front of this surface, such as menus and toasts. Cell backends skip these
 // cells on the next submission. Kitty accepts a non-empty set as a no-op only
 // while the surface layer is BehindBackground; otherwise it returns
-// ErrUnsupported, as do Sixel and iTerm2.
+// ErrUnsupported. Sixel requires an explicitly configured raster-clip surface;
+// iTerm2 additionally requires experimental opt-in.
 func (s *Surface) SetOcclusions(rects ...Rect) error {
 	if s == nil || s.ptr == nil {
 		return ErrClosed

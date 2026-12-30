@@ -28,7 +28,25 @@ export type PlacementOptions = {
   hAlign?: number;
   vAlign?: number;
 };
-export type SurfaceOptions = Origin & PlacementOptions;
+export const SurfacePolicyFlag: Readonly<{
+  HOST_MANAGED: 1;
+  RASTER_CLIP: 2;
+  EXPERIMENTAL_ITERM2: 4;
+}>;
+export const LayerCapability: Readonly<{
+  BEHIND_TEXT: 1;
+  BEHIND_BACKGROUND: 2;
+  IMAGE_STACKING: 4;
+  CELL_OCCLUSION: 8;
+  RASTER_OCCLUSION: 16;
+}>;
+export type SurfacePolicy = {
+  flags: number;
+  cellWidthPx?: number;
+  cellHeightPx?: number;
+};
+export type SurfaceOptions = Origin &
+  PlacementOptions & { policy?: SurfacePolicy };
 export type Rect = {
   col?: number;
   row?: number;
@@ -78,6 +96,17 @@ export class Surface {
     stride: number,
     format?: number,
   ): void;
+  presentAtGeneration(
+    pixels: Buffer | Uint8Array,
+    width: number,
+    height: number,
+    stride: number,
+    generation: bigint,
+    format?: number,
+  ): void;
+  getInfo(): { caps: number; generation: bigint; damage: Rect };
+  ackDamage(): void;
+  setCellSize(width: number, height: number): void;
   draw(image: Image): void;
   configure(options: SurfaceOptions): void;
   setOcclusions(rects?: Rect[]): void;
@@ -94,6 +123,7 @@ export class Context {
   detect(fd?: number): Promise<number>;
   draw(image: Image, placement?: Placement | PlacementOptions): void;
   getProtocol(): number;
+  getLayerCapabilities(): number;
   setProtocolAuto(): void;
   setProtocolPreferred(protocol: number): void;
   setOrigin(origin?: Origin): void;

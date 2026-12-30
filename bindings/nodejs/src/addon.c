@@ -10,6 +10,7 @@ DECLARE(image_destroy);
 DECLARE(context_draw);
 DECLARE(context_set_origin);
 DECLARE(context_get_protocol);
+DECLARE(context_get_layer_caps);
 DECLARE(context_set_protocol_auto);
 DECLARE(context_set_protocol_preferred);
 DECLARE(detect_async);
@@ -25,6 +26,9 @@ DECLARE(surface_occlusions);
 DECLARE(surface_layer);
 DECLARE(surface_clear);
 DECLARE(surface_stats);
+DECLARE(surface_info);
+DECLARE(surface_ack_damage);
+DECLARE(surface_cell_size);
 DECLARE(surface_destroy);
 
 extern napi_value context_create(napi_env env, napi_callback_info info);
@@ -86,6 +90,7 @@ static napi_value init(napi_env env, napi_value exports)
         {"destroyImage", NULL, image_destroy, NULL, NULL, NULL, napi_default, NULL},
         {"draw", NULL, context_draw, NULL, NULL, NULL, napi_default, NULL},
         {"getProtocol", NULL, context_get_protocol, NULL, NULL, NULL, napi_default, NULL},
+        {"getLayerCapabilities", NULL, context_get_layer_caps, NULL, NULL, NULL, napi_default, NULL},
         {"setProtocolAuto", NULL, context_set_protocol_auto, NULL, NULL, NULL, napi_default, NULL},
         {"setProtocolPreferred", NULL, context_set_protocol_preferred, NULL, NULL, NULL, napi_default, NULL},
         {"setOrigin", NULL, context_set_origin, NULL, NULL, NULL, napi_default, NULL},
@@ -102,6 +107,9 @@ static napi_value init(napi_env env, napi_value exports)
         {"surfaceLayer", NULL, surface_layer, NULL, NULL, NULL, napi_default, NULL},
         {"surfaceClear", NULL, surface_clear, NULL, NULL, NULL, napi_default, NULL},
         {"surfaceStats", NULL, surface_stats, NULL, NULL, NULL, napi_default, NULL},
+        {"surfaceInfo", NULL, surface_info, NULL, NULL, NULL, napi_default, NULL},
+        {"surfaceAckDamage", NULL, surface_ack_damage, NULL, NULL, NULL, napi_default, NULL},
+        {"surfaceCellSize", NULL, surface_cell_size, NULL, NULL, NULL, napi_default, NULL},
         {"surfaceDestroy", NULL, surface_destroy, NULL, NULL, NULL, napi_default, NULL},
         {"version", NULL, version, NULL, NULL, NULL, napi_default, NULL},
     };

@@ -61,6 +61,25 @@ extern "C"
         uint8_t *indices;
     } QuantizeResult;
 
+    /* A clipped tile starts on a terminal cell boundary. Pixel coordinates
+     * refer to the already scaled full frame. */
+    typedef struct RasterTile
+    {
+        uint32_t col, row; /* zero-based screen cells */
+        uint32_t x, y, width, height; /* source pixels */
+    } RasterTile;
+
+#define TERMAGE_RASTER_MAX_TILES 1024U
+    typedef struct RasterPlan
+    {
+        RasterTile tiles[TERMAGE_RASTER_MAX_TILES];
+        size_t count;
+    } RasterPlan;
+
+    struct Context;
+    termage_status Raster_Plan(const struct Context *ctx, uint32_t col, uint32_t row,
+                               uint32_t width, uint32_t height, RasterPlan *plan);
+
     typedef enum SixelPolicy
     {
         SixelPolicy_Auto = -1,
@@ -352,6 +371,7 @@ extern "C"
          * fields, which keeps its byte stream and conservative cursor policy
          * unchanged. */
         OcclusionList occlusions;
+        uint32_t surfaceFlags; /* nonzero only for explicitly managed surfaces */
         bool embedded;
         termage_origin origin;
         bool rendererSessionActive;
@@ -494,6 +514,7 @@ extern "C"
     };
 
     termage_status Context_Init(Context *context, const termage_config *config);
+    bool Context_HasDirectGraphics(const Context *context);
     void Context_Deinit(Context *context);
     termage_status Context_Emit(Context *context, const void *data, size_t size);
     termage_status Context_Flush(Context *context);

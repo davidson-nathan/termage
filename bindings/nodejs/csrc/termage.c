@@ -112,7 +112,8 @@ extern "C"
         TERMAGE_STATUS_DECODE = 6,
         TERMAGE_STATUS_ENCODE = 7,
         TERMAGE_STATUS_PROTOCOL = 8,
-        TERMAGE_STATUS_WOULD_BLOCK = 9
+        TERMAGE_STATUS_WOULD_BLOCK = 9,
+        TERMAGE_STATUS_STALE = 10
     } termage_status;
 
     typedef enum termage_protocol
@@ -228,7 +229,9 @@ extern "C"
         TERMAGE_LAYER_CAP_BEHIND_TEXT = 1u << 0,       /* Kitty direct */
         TERMAGE_LAYER_CAP_BEHIND_BACKGROUND = 1u << 1, /* Kitty direct */
         TERMAGE_LAYER_CAP_IMAGE_STACKING = 1u << 2,    /* Kitty direct */
-        TERMAGE_LAYER_CAP_CELL_OCCLUSION = 1u << 3     /* Blockfit, Halfblock, Dot Cell */
+        TERMAGE_LAYER_CAP_CELL_OCCLUSION = 1u << 3,    /* Blockfit, Halfblock, Dot Cell */
+        /* Optional software raster clipping. Query the surface for activation. */
+        TERMAGE_LAYER_CAP_RASTER_OCCLUSION = 1u << 4
     } termage_layer_cap;
 
     typedef struct termage_context termage_context;
@@ -443,6 +446,29 @@ extern "C"
      * must outlive all surfaces. Serialize calls sharing a parent. Each surface
      * owns a non-overlapping rectangle and an independent renderer. */
     typedef struct termage_surface termage_surface;
+    /* Options for explicitly managed embedded surfaces. Zero flags retain the
+     * legacy cleanup policy. Raster clipping requires host-verified, uniform
+     * cell pixel dimensions and an unwrapped terminal transport. */
+    enum
+    {
+        TERMAGE_SURFACE_HOST_MANAGED = 1u << 0,
+        TERMAGE_SURFACE_RASTER_CLIP = 1u << 1,
+        TERMAGE_SURFACE_EXPERIMENTAL_ITERM2 = 1u << 2
+    };
+    typedef struct termage_surface_options
+    {
+        uint32_t struct_size;
+        uint32_t flags;
+        uint32_t cell_width_px, cell_height_px;
+    } termage_surface_options;
+#define TERMAGE_SURFACE_OPTIONS_INIT { (uint32_t)sizeof(termage_surface_options), 0U, 0U, 0U }
+
+    enum
+    {
+        TERMAGE_SURFACE_CAP_HOST_MANAGED = 1u << 0,
+        TERMAGE_SURFACE_CAP_RASTER_CLIP = 1u << 1,
+        TERMAGE_SURFACE_CAP_EXPERIMENTAL = 1u << 2
+    };
     typedef struct termage_surface_stats
     {
         uint64_t frames;
@@ -454,6 +480,27 @@ extern "C"
     TERMAGE_API termage_status termage_surface_create(termage_context *parent, const termage_origin *origin,
                                           const termage_placement *placement,
                                           termage_surface **out);
+    TERMAGE_API termage_status termage_surface_create_ex(termage_context *parent,
+        const termage_origin *origin, const termage_placement *placement,
+        const termage_surface_options *options, termage_surface **out);
+    TERMAGE_API termage_status termage_surface_get_caps(const termage_surface *surface,
+                                                       uint32_t *caps);
+    /* Conservative bounding rectangle of host content that may need repainting.
+     * Zero size means no pending damage. Query before destroying the surface.
+     * Acknowledgement only clears the report and never writes to the terminal. */
+    TERMAGE_API termage_status termage_surface_get_damage(const termage_surface *surface,
+                                                         termage_rect *damage);
+    TERMAGE_API termage_status termage_surface_ack_damage(termage_surface *surface);
+    /* Refresh host-verified uniform cell geometry after a terminal resize.
+     * The old footprint is cleared or reported according to the cleanup policy. */
+    TERMAGE_API termage_status termage_surface_set_cell_size(termage_surface *surface,
+        uint32_t width_px, uint32_t height_px);
+    /* Generation changes on mask, layer, geometry and clear operations.
+     * Calls must be serialized with other surface operations. */
+    TERMAGE_API termage_status termage_surface_get_generation(const termage_surface *surface,
+                                                               uint64_t *generation);
+    TERMAGE_API termage_status termage_surface_present_generation(termage_surface *surface,
+        const termage_frame_view *view, uint64_t generation);
     /* Synchronous presentation borrows pixels only during the call. The host
      * chooses presentation times. Frame PTS and duration are ignored. */
     TERMAGE_API termage_status termage_surface_present(termage_surface *surface,
@@ -468,7 +515,8 @@ extern "C"
      * them as a no-op when the surface sits behind colored backgrounds. */
     TERMAGE_API termage_status termage_surface_set_occlusions(termage_surface *surface,
                                                   const termage_rect *rects, size_t count);
-    /* Change only the stacking layer; geometry and renderer state are kept. */
+    /* Change stacking for subsequent submissions. Kitty re-creates its owned
+     * placement on the next presentation when the layer changes. */
     TERMAGE_API termage_status termage_surface_set_layer(termage_surface *surface, termage_layer layer);
     TERMAGE_API termage_status termage_surface_clear(termage_surface *surface);
     TERMAGE_API termage_status termage_surface_get_stats(const termage_surface *surface,
@@ -721,6 +769,25 @@ extern "C"
         int paletteCount;
         uint8_t *indices;
     } QuantizeResult;
+
+    /* A clipped tile starts on a terminal cell boundary. Pixel coordinates
+     * refer to the already scaled full frame. */
+    typedef struct RasterTile
+    {
+        uint32_t col, row; /* zero-based screen cells */
+        uint32_t x, y, width, height; /* source pixels */
+    } RasterTile;
+
+#define TERMAGE_RASTER_MAX_TILES 1024U
+    typedef struct RasterPlan
+    {
+        RasterTile tiles[TERMAGE_RASTER_MAX_TILES];
+        size_t count;
+    } RasterPlan;
+
+    struct Context;
+    termage_status Raster_Plan(const struct Context *ctx, uint32_t col, uint32_t row,
+                               uint32_t width, uint32_t height, RasterPlan *plan);
 
     typedef enum SixelPolicy
     {
@@ -1013,6 +1080,7 @@ extern "C"
          * fields, which keeps its byte stream and conservative cursor policy
          * unchanged. */
         OcclusionList occlusions;
+        uint32_t surfaceFlags; /* nonzero only for explicitly managed surfaces */
         bool embedded;
         termage_origin origin;
         bool rendererSessionActive;
@@ -1155,6 +1223,7 @@ extern "C"
     };
 
     termage_status Context_Init(Context *context, const termage_config *config);
+    bool Context_HasDirectGraphics(const Context *context);
     void Context_Deinit(Context *context);
     termage_status Context_Emit(Context *context, const void *data, size_t size);
     termage_status Context_Flush(Context *context);
@@ -42572,6 +42641,46 @@ static termage_status Iterm2_PrepareSession(Context *context)
     return TERMAGE_STATUS_OK;
 }
 
+/* Experimental only. Inline images have no portable deletion or z-order.
+ * Position cropped PNGs independently, using pixel dimensions to avoid
+ * rescaling each tile to a different number of cells. */
+static termage_status Iterm2_AppendTiles(Context *context, const Image *scaled)
+{
+    RasterPlan plan;
+    termage_status status = Raster_Plan(context, context->rendererTargetCellCol,
+        context->rendererTargetCellRow, scaled->width, scaled->height, &plan);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    Buffer_Clear(&context->iterm2Osc);
+    for (size_t i = 0U; i < plan.count; ++i)
+    {
+        const RasterTile *tile = &plan.tiles[i];
+        const uint8_t *pixels = scaled->pixels + (size_t)tile->y * scaled->stride
+                                              + (size_t)tile->x * 4U;
+        Buffer_Clear(&context->iterm2Png);
+        status = PngEncode_RgbaToPngLevel(pixels, tile->width, tile->height, scaled->stride,
+                                         context->iterm2PngCompressionLevel, &context->iterm2Png);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
+        if (!Buffer_AppendCString(&context->iterm2Osc, "\x1b[")
+            || !Buffer_AppendU32(&context->iterm2Osc, tile->row + 1U)
+            || !Buffer_AppendByte(&context->iterm2Osc, ';')
+            || !Buffer_AppendU32(&context->iterm2Osc, tile->col + 1U)
+            || !Buffer_AppendCString(&context->iterm2Osc, "H\x1b]1337;File=size=")
+            || context->iterm2Png.count > UINT32_MAX
+            || !Buffer_AppendU32(&context->iterm2Osc, (uint32_t)context->iterm2Png.count)
+            || !Buffer_AppendCString(&context->iterm2Osc, ";inline=1;width=")
+            || !Buffer_AppendU32(&context->iterm2Osc, tile->width)
+            || !Buffer_AppendCString(&context->iterm2Osc, "px;height=")
+            || !Buffer_AppendU32(&context->iterm2Osc, tile->height)
+            || !Buffer_AppendCString(&context->iterm2Osc, "px;preserveAspectRatio=0:")
+            || !Base64_Encode(&context->iterm2Osc, context->iterm2Png.data, context->iterm2Png.count)
+            || !Buffer_AppendCString(&context->iterm2Osc, "\x1b\\"))
+            return TERMAGE_STATUS_ENCODE;
+    }
+    return Context_Emit(context, context->iterm2Osc.data, context->iterm2Osc.count);
+}
+
 static termage_status Iterm2_DrawSession(Context *context, const Image *image,
                                          const termage_placement *placement,
                                          const Place_Result *placeOut)
@@ -42597,7 +42706,8 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         return TERMAGE_STATUS_OK;
     }
 
-    usePassthrough = Iterm2_TargetGateProven(context) && context->rendererSourceFinite
+    usePassthrough = !(context->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+                     && Iterm2_TargetGateProven(context) && context->rendererSourceFinite
                      && (context->rendererSourceFormat == ImageFormat_Gif
                          || context->rendererSourceFormat == ImageFormat_Webp)
                      && context->rendererSourceBytes != NULL && context->rendererSourceSize > 0U
@@ -42648,6 +42758,17 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
 
         scaled.stride = placeOut->outWpx * 4U;
         Composite_OverBg(&scaled, context->backgroundRgba);
+
+        if (context->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+        {
+            status = Iterm2_AppendTiles(context, &scaled);
+            if (status == TERMAGE_STATUS_OK)
+            {
+                context->iterm2FrameCount++;
+                context->iterm2LastOutputBytes = context->iterm2Osc.count;
+            }
+            return status;
+        }
 
         Buffer_Clear(&context->iterm2Png);
         status = PngEncode_RgbaToPngLevel(scaled.pixels, scaled.width, scaled.height, scaled.stride,
@@ -46995,7 +47116,8 @@ static termage_status Sixel_AppendSixelLine(Buffer *buffer, const uint8_t *codes
 /* Build all color planes in one pass over a band. The previous encoder
  * revisited all six rows for each palette entry, even for absent colors. */
 static termage_status Sixel_EncodeBand(Buffer *buffer, const QuantizeResult *q, uint32_t width,
-                                       uint32_t bandY, uint8_t *line, uint8_t *planes)
+                                       uint32_t stride, uint32_t height, uint32_t bandY,
+                                       uint8_t *line, uint8_t *planes)
 {
     uint32_t ends[256] = {0U};
     bool emitted = false;
@@ -47005,7 +47127,9 @@ static termage_status Sixel_EncodeBand(Buffer *buffer, const QuantizeResult *q, 
     memset(planes, 0, (size_t)width * (size_t)q->paletteCount);
     for (bit = 0U; bit < k_sixelBandRows; ++bit)
     {
-        const uint8_t *row = q->indices + (size_t)(bandY + bit) * width;
+        if (bit >= height - bandY)
+            break;
+        const uint8_t *row = q->indices + (size_t)(bandY + bit) * stride;
         for (uint32_t x = 0U; x < width; ++x)
         {
             unsigned int index = row[x];
@@ -47038,15 +47162,15 @@ static termage_status Sixel_EncodeBand(Buffer *buffer, const QuantizeResult *q, 
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult *q, uint32_t width,
-                                           uint32_t height, uint8_t *line)
+static termage_status Sixel_EncodeGraphicsStride(Buffer *buffer, const QuantizeResult *q,
+    uint32_t width, uint32_t height, uint32_t stride, uint8_t *line)
 {
     termage_status status;
     uint8_t *planes;
     int i;
     uint32_t bandY;
     if (buffer == NULL || q == NULL || q->indices == NULL || width == 0U || height == 0U
-        || line == NULL || (height % k_sixelBandRows) != 0U
+        || line == NULL || stride < width
         || q->paletteCount < 1 || q->paletteCount > 256
         || (size_t)width > SIZE_MAX / (size_t)q->paletteCount)
     {
@@ -47086,7 +47210,7 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult 
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     for (bandY = 0U; bandY < height; bandY += k_sixelBandRows)
     {
-        status = Sixel_EncodeBand(buffer, q, width, bandY, line, planes);
+        status = Sixel_EncodeBand(buffer, q, width, stride, height, bandY, line, planes);
         if (status != TERMAGE_STATUS_OK)
             break;
         if (bandY + k_sixelBandRows < height && !Buffer_AppendByte(buffer, (uint8_t)'-'))
@@ -47106,6 +47230,12 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult 
     }
 
     return TERMAGE_STATUS_OK;
+}
+
+static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult *q, uint32_t width,
+                                           uint32_t height, uint8_t *line)
+{
+    return Sixel_EncodeGraphicsStride(buffer, q, width, height, width, line);
 }
 
 static termage_status Sixel_EncodeGraphicsAlloc(Buffer *buffer, const QuantizeResult *q,
@@ -47221,6 +47351,14 @@ static termage_status Sixel_InitWorkspace(Context *context)
     contentHeight = targetHeight;
     targetWidth = Sixel_BandAlignWidth(context->rendererTargetPixelWidth,
                                        context->rendererTargetPixelHeight, targetHeight);
+    if (context->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+    {
+        /* Clipped tiles must share the exact placement geometry. The encoder
+         * emits zero bits for unused rows of the last sixel band. */
+        targetWidth = context->rendererTargetPixelWidth;
+        targetHeight = context->rendererTargetPixelHeight;
+        contentHeight = targetHeight;
+    }
     if (!context->embedded && context->rendererTargetExactStretch)
     {
         uint64_t roundedHeight =
@@ -47482,8 +47620,31 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
     }
 
     Buffer_Clear(&context->sixelPayload);
-    status = Sixel_EncodeGraphics(&context->sixelPayload, quant, context->sixelTargetWidth,
-                                  context->sixelTargetHeight, context->sixelLine.data);
+    if (context->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+    {
+        RasterPlan plan;
+        status = Raster_Plan(context, context->rendererTargetCellCol,
+                             context->rendererTargetCellRow, context->sixelTargetWidth,
+                             context->sixelTargetHeight, &plan);
+        for (size_t i = 0U; status == TERMAGE_STATUS_OK && i < plan.count; ++i)
+        {
+            const RasterTile *tile = &plan.tiles[i];
+            QuantizeResult part = *quant;
+            part.indices = quant->indices + (size_t)tile->y * context->sixelTargetWidth + tile->x;
+            if (!Buffer_AppendCString(&context->sixelPayload, "\x1b[")
+                || !Buffer_AppendU32(&context->sixelPayload, tile->row + 1U)
+                || !Buffer_AppendByte(&context->sixelPayload, ';')
+                || !Buffer_AppendU32(&context->sixelPayload, tile->col + 1U)
+                || !Buffer_AppendByte(&context->sixelPayload, 'H'))
+                status = TERMAGE_STATUS_OUT_OF_MEMORY;
+            else
+                status = Sixel_EncodeGraphicsStride(&context->sixelPayload, &part, tile->width,
+                    tile->height, context->sixelTargetWidth, context->sixelLine.data);
+        }
+    }
+    else
+        status = Sixel_EncodeGraphics(&context->sixelPayload, quant, context->sixelTargetWidth,
+                                      context->sixelTargetHeight, context->sixelLine.data);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -55569,6 +55730,18 @@ static bool Context_ResolveSixelScroller(void)
 #endif
 }
 
+/* Overrides can bypass detection. Treat multiplexer environment hints as
+ * uncertain even when no passthrough wrapper has been selected yet. */
+bool Context_HasDirectGraphics(const Context *context)
+{
+    const char *tmux = Platform_Getenv("TMUX");
+    const char *sty = Platform_Getenv("STY");
+    const char *term = Platform_Getenv("TERM");
+    return context != NULL && !context->tmuxWrap && !(tmux && tmux[0])
+           && !(sty && sty[0])
+           && !(term && (strncmp(term, "screen", 6U) == 0 || strncmp(term, "tmux", 4U) == 0));
+}
+
 static void Context_KittyGraphics_UnlinkImageEntry(KittyGraphicsLiveId *entry)
 {
     KittyGraphicsLiveId **cursor;
@@ -56213,6 +56386,8 @@ const char *termage_status_string(termage_status status)
         return "protocol error";
     case TERMAGE_STATUS_WOULD_BLOCK:
         return "would block";
+    case TERMAGE_STATUS_STALE:
+        return "stale surface generation";
     default:
         return "unknown";
     }
@@ -58103,6 +58278,95 @@ termage_status Quantize_Rgba(const uint8_t *pixels, uint32_t width,
                                         k_maxPalette, &workspace, out);
     QuantizeWorkspace_Destroy(&workspace);
     return status;
+}
+
+/* ---- src/core/raster.c ---- */
+
+/* Split in scaled-image coordinates. All cuts are cell boundaries, so each
+ * resulting tile can be positioned using CUP. The final cell may be partial. */
+static bool Raster_Add(RasterPlan *plan, uint32_t baseCol, uint32_t baseRow, uint32_t cellW,
+                       uint32_t cellH, uint32_t x, uint32_t y, uint32_t right, uint32_t bottom)
+{
+    RasterTile *tile;
+    if (right <= x || bottom <= y)
+        return true;
+    if (plan->count == TERMAGE_RASTER_MAX_TILES)
+        return false;
+    tile = &plan->tiles[plan->count++];
+    tile->col = baseCol + x / cellW;
+    tile->row = baseRow + y / cellH;
+    tile->x = x;
+    tile->y = y;
+    tile->width = right - x;
+    tile->height = bottom - y;
+    return true;
+}
+
+static uint32_t Raster_Boundary(uint64_t cell, uint32_t base, uint32_t cellPx, uint32_t limit)
+{
+    uint64_t delta;
+    if (cell <= base)
+        return 0U;
+    delta = cell - base;
+    if (delta > (uint64_t)limit / cellPx)
+        return limit;
+    return (uint32_t)(delta * cellPx);
+}
+
+termage_status Raster_Plan(const Context *ctx, uint32_t col, uint32_t row, uint32_t width,
+                           uint32_t height, RasterPlan *plan)
+{
+    RasterPlan next;
+    uint32_t cw, ch, baseCol, baseRow;
+    const termage_rect *masks;
+    if (ctx == NULL || plan == NULL || col == 0U || row == 0U || width == 0U || height == 0U)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    cw = ctx->metrics.cell_width_px;
+    ch = ctx->metrics.cell_height_px;
+    if (cw == 0U || ch == 0U)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    baseCol = col - 1U;
+    baseRow = row - 1U;
+    if ((uint64_t)baseCol + (width - 1U) / cw > UINT32_MAX
+        || (uint64_t)baseRow + (height - 1U) / ch > UINT32_MAX)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    plan->count = 0U;
+    (void)Raster_Add(plan, baseCol, baseRow, cw, ch, 0U, 0U, width, height);
+    masks = ctx->occlusions.count <= TERMAGE_INLINE_OCCLUSIONS ? ctx->occlusions.inlineRects
+                                                               : ctx->occlusions.heapRects;
+    for (size_t m = 0U; m < ctx->occlusions.count; ++m)
+    {
+        const termage_rect *r = &masks[m];
+        uint32_t l = Raster_Boundary(r->col, baseCol, cw, width);
+        uint32_t t = Raster_Boundary(r->row, baseRow, ch, height);
+        uint32_t right = Raster_Boundary((uint64_t)r->col + r->cols, baseCol, cw, width);
+        uint32_t bottom = Raster_Boundary((uint64_t)r->row + r->rows, baseRow, ch, height);
+        next.count = 0U;
+        if (l == right || t == bottom)
+            continue;
+        for (size_t i = 0U; i < plan->count; ++i)
+        {
+            RasterTile a = plan->tiles[i];
+            uint32_t ar = a.x + a.width, ab = a.y + a.height;
+            uint32_t il = a.x > l ? a.x : l, it = a.y > t ? a.y : t;
+            uint32_t ir = ar < right ? ar : right, ib = ab < bottom ? ab : bottom;
+            if (il >= ir || it >= ib)
+            {
+                if (next.count == TERMAGE_RASTER_MAX_TILES)
+                    return TERMAGE_STATUS_UNSUPPORTED;
+                next.tiles[next.count++] = a;
+                continue;
+            }
+            if (!Raster_Add(&next, baseCol, baseRow, cw, ch, a.x, a.y, ar, it)
+                || !Raster_Add(&next, baseCol, baseRow, cw, ch, a.x, ib, ar, ab)
+                || !Raster_Add(&next, baseCol, baseRow, cw, ch, a.x, it, il, ib)
+                || !Raster_Add(&next, baseCol, baseRow, cw, ch, ir, it, ar, ib))
+                return TERMAGE_STATUS_UNSUPPORTED;
+        }
+        plan->count = next.count;
+        memcpy(plan->tiles, next.tiles, next.count * sizeof next.tiles[0]);
+    }
+    return TERMAGE_STATUS_OK;
 }
 
 /* ---- src/core/scale.c ---- */
@@ -60636,16 +60900,20 @@ termage_status termage_context_get_layer_caps(const termage_context *context, ui
         switch (ctx->protocol)
         {
         case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
-            value = TERMAGE_LAYER_CAP_BEHIND_TEXT | TERMAGE_LAYER_CAP_IMAGE_STACKING;
-            if (!ctx->tmuxWrap)
+            if (Context_HasDirectGraphics(ctx))
             {
-                value |= TERMAGE_LAYER_CAP_BEHIND_BACKGROUND;
+                value = TERMAGE_LAYER_CAP_BEHIND_TEXT | TERMAGE_LAYER_CAP_IMAGE_STACKING
+                        | TERMAGE_LAYER_CAP_BEHIND_BACKGROUND;
             }
             break;
         case TERMAGE_PROTOCOL_BLOCKFIT:
         case TERMAGE_PROTOCOL_HALFBLOCK:
         case TERMAGE_PROTOCOL_DOT_CELL:
             value = TERMAGE_LAYER_CAP_CELL_OCCLUSION;
+            break;
+        case TERMAGE_PROTOCOL_SIXEL:
+            if (Context_HasDirectGraphics(ctx))
+                value = TERMAGE_LAYER_CAP_RASTER_OCCLUSION;
             break;
         default:
             value = TERMAGE_LAYER_CAP_NONE;
@@ -61290,7 +61558,78 @@ struct termage_surface
     uint32_t width, height;
     uint64_t step, frames;
     bool visible;
+    bool layerChanged;
+    uint64_t generation;
+    termage_rect damage;
 };
+
+/* Damage is deliberately conservative. It includes padding and fitted-image
+ * gaps so callers can restore their own content without tracking encoder math. */
+static void Surface_AddDamage(termage_surface *s, termage_rect r)
+{
+    uint32_t right, bottom;
+    if (r.cols == 0U || r.rows == 0U)
+        return;
+    if (s->damage.cols == 0U || s->damage.rows == 0U)
+    {
+        s->damage = r;
+        return;
+    }
+    right = r.col + r.cols > s->damage.col + s->damage.cols
+                ? r.col + r.cols : s->damage.col + s->damage.cols;
+    bottom = r.row + r.rows > s->damage.row + s->damage.rows
+                 ? r.row + r.rows : s->damage.row + s->damage.rows;
+    if (r.col < s->damage.col)
+        s->damage.col = r.col;
+    if (r.row < s->damage.row)
+        s->damage.row = r.row;
+    s->damage.cols = right - s->damage.col;
+    s->damage.rows = bottom - s->damage.row;
+}
+
+static termage_rect Surface_Bounds(const termage_surface *s)
+{
+    return (termage_rect){s->ctx->origin.col, s->ctx->origin.row,
+                          s->placement.cols, s->placement.rows};
+}
+
+termage_status termage_surface_get_generation(const termage_surface *s, uint64_t *generation)
+{
+    if (s == NULL || generation == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    *generation = s->generation;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_get_caps(const termage_surface *s, uint32_t *caps)
+{
+    if (s == NULL || caps == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    *caps = 0U;
+    if (s->ctx->surfaceFlags & TERMAGE_SURFACE_HOST_MANAGED)
+        *caps |= TERMAGE_SURFACE_CAP_HOST_MANAGED;
+    if (s->ctx->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+        *caps |= TERMAGE_SURFACE_CAP_RASTER_CLIP;
+    if (s->ctx->surfaceFlags & TERMAGE_SURFACE_EXPERIMENTAL_ITERM2)
+        *caps |= TERMAGE_SURFACE_CAP_EXPERIMENTAL;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_get_damage(const termage_surface *s, termage_rect *damage)
+{
+    if (s == NULL || damage == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    *damage = s->damage;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_ack_damage(termage_surface *s)
+{
+    if (s == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    s->damage = (termage_rect){0};
+    return TERMAGE_STATUS_OK;
+}
 
 static bool OcclusionList_Matches(const OcclusionList *list, const termage_rect *rects,
                                   size_t count)
@@ -61400,7 +61739,8 @@ termage_status termage_surface_set_occlusions(termage_surface *s, const termage_
     }
     else if (ctx->protocol == TERMAGE_PROTOCOL_BLOCKFIT
              || ctx->protocol == TERMAGE_PROTOCOL_HALFBLOCK
-             || ctx->protocol == TERMAGE_PROTOCOL_DOT_CELL)
+             || ctx->protocol == TERMAGE_PROTOCOL_DOT_CELL
+             || (ctx->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP))
     {
         changed = !OcclusionList_Matches(&ctx->occlusions, rects, count);
         {
@@ -61410,6 +61750,7 @@ termage_status termage_surface_set_occlusions(termage_surface *s, const termage_
         }
     }
     else if (ctx->protocol == TERMAGE_PROTOCOL_KITTY_GRAPHICS
+             && Context_HasDirectGraphics(ctx)
              && s->placement.layer.plane == TERMAGE_LAYER_BEHIND_BACKGROUND)
     {
         /* Kitty already composites host UI in front of a background-plane image. */
@@ -61422,8 +61763,28 @@ termage_status termage_surface_set_occlusions(termage_surface *s, const termage_
 
     if (changed)
     {
+        s->generation++;
         ctx->halfblockPreviousValid = false;
         ctx->blockfitPreviousValid = false;
+        ctx->dotCellPreviousValid = false;
+        if (s->visible)
+        {
+            termage_rect bounds = Surface_Bounds(s);
+            const termage_rect *stored = ctx->occlusions.count <= TERMAGE_INLINE_OCCLUSIONS
+                                             ? ctx->occlusions.inlineRects : ctx->occlusions.heapRects;
+            for (i = 0U; i < ctx->occlusions.count; ++i)
+            {
+                termage_rect r = stored[i];
+                uint32_t right = r.col + r.cols < bounds.col + bounds.cols
+                                     ? r.col + r.cols : bounds.col + bounds.cols;
+                uint32_t bottom = r.row + r.rows < bounds.row + bounds.rows
+                                      ? r.row + r.rows : bounds.row + bounds.rows;
+                if (r.col < bounds.col) r.col = bounds.col;
+                if (r.row < bounds.row) r.row = bounds.row;
+                if (right > r.col && bottom > r.row)
+                    Surface_AddDamage(s, (termage_rect){r.col, r.row, right - r.col, bottom - r.row});
+            }
+        }
     }
 
     return TERMAGE_STATUS_OK;
@@ -61433,6 +61794,14 @@ termage_status termage_surface_set_layer(termage_surface *s, termage_layer layer
 {
     if (s == NULL || !Termage_LayerValid(layer))
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (s->placement.layer.plane != layer.plane || s->placement.layer.order != layer.order)
+    {
+        s->generation++;
+        /* Kitty placement z is attached to the transmitted placement. Restart
+         * it on the next presentation so unchanged frames also use the new z. */
+        if (s->ctx->protocol == TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+            s->layerChanged = true;
+    }
     s->placement.layer = layer;
     return TERMAGE_STATUS_OK;
 }
@@ -61473,6 +61842,7 @@ termage_status termage_surface_clear(termage_surface *s)
     termage_status status = TERMAGE_STATUS_OK;
     if (s == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    s->generation++;
     if (s->stream != NULL)
     {
         status = termage_animation_stop(s->stream);
@@ -61481,7 +61851,11 @@ termage_status termage_surface_clear(termage_surface *s)
         s->step = 0U;
     }
     /* Kitty stop deletes only this renderer's IDs. Never erase text behind it. */
-    if (s->visible && s->ctx->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+    if (s->visible && (s->ctx->surfaceFlags & TERMAGE_SURFACE_HOST_MANAGED))
+    {
+        Surface_AddDamage(s, Surface_Bounds(s));
+    }
+    else if (s->visible && s->ctx->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
     {
         termage_status clear = Surface_Erase(s);
         if (clear == TERMAGE_STATUS_OK)
@@ -61494,6 +61868,21 @@ termage_status termage_surface_clear(termage_surface *s)
     return status;
 }
 
+termage_status termage_surface_set_cell_size(termage_surface *s, uint32_t width, uint32_t height)
+{
+    termage_status status;
+    if (s == NULL || width == 0U || height == 0U || width > 4096U || height > 4096U)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    status = termage_surface_clear(s);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    s->ctx->metrics.cell_width_px = width;
+    s->ctx->metrics.cell_height_px = height;
+    s->ctx->metricsExact = true;
+    s->ctx->windowPixelWidth = s->ctx->windowPixelHeight = 0U;
+    return TERMAGE_STATUS_OK;
+}
+
 termage_status termage_surface_configure(termage_surface *s, const termage_origin *o,
                                          const termage_placement *p)
 {
@@ -61503,6 +61892,9 @@ termage_status termage_surface_configure(termage_surface *s, const termage_origi
         || (uint64_t)p->cols * p->rows > TERMAGE_MAX_IMAGE_PIXELS || p->halign < -1 || p->halign > 1
         || p->valign < -1 || p->valign > 1 || !Termage_LayerValid(p->layer))
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if ((s->ctx->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+        && (p->offset_x_px != 0U || p->offset_y_px != 0U))
+        return TERMAGE_STATUS_UNSUPPORTED;
     termage_placement checked = *p;
     termage_origin checkedOrigin = *o;
     status = Place_Inner(&checked, &checkedOrigin);
@@ -61515,8 +61907,8 @@ termage_status termage_surface_configure(termage_surface *s, const termage_origi
     return termage_set_origin((termage_context *)s->ctx, o);
 }
 
-termage_status termage_surface_create(termage_context *parent, const termage_origin *o,
-                                      const termage_placement *p, termage_surface **out)
+termage_status termage_surface_create_ex(termage_context *parent, const termage_origin *o,
+    const termage_placement *p, const termage_surface_options *options, termage_surface **out)
 {
     Context *src = (Context *)parent;
     termage_context *child = NULL;
@@ -61529,9 +61921,25 @@ termage_status termage_surface_create(termage_context *parent, const termage_ori
     *out = NULL;
     if (src == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (options != NULL && (options->struct_size != sizeof *options
+        || (options->flags & ~(uint32_t)(TERMAGE_SURFACE_HOST_MANAGED | TERMAGE_SURFACE_RASTER_CLIP
+                                | TERMAGE_SURFACE_EXPERIMENTAL_ITERM2)) != 0U
+        || ((options->flags & TERMAGE_SURFACE_RASTER_CLIP)
+            && (!(options->flags & TERMAGE_SURFACE_HOST_MANAGED)
+                || options->cell_width_px == 0U || options->cell_height_px == 0U
+                || options->cell_width_px > 4096U || options->cell_height_px > 4096U))
+        || ((options->flags & TERMAGE_SURFACE_EXPERIMENTAL_ITERM2)
+            && !(options->flags & TERMAGE_SURFACE_RASTER_CLIP))))
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
     status = Context_ResolveBackend(src);
     if (status != TERMAGE_STATUS_OK)
         return status;
+    if (options != NULL && (options->flags & TERMAGE_SURFACE_RASTER_CLIP)
+        && (!Context_HasDirectGraphics(src)
+            || ((options->flags & TERMAGE_SURFACE_EXPERIMENTAL_ITERM2)
+                    ? src->protocol != TERMAGE_PROTOCOL_ITERM2
+                    : src->protocol != TERMAGE_PROTOCOL_SIXEL)))
+        return TERMAGE_STATUS_UNSUPPORTED;
     cfg.write_fd = src->writeFd;
     cfg.write_fn = src->writeFn;
     cfg.write_user_data = src->writeUserData;
@@ -61557,6 +61965,17 @@ termage_status termage_surface_create(termage_context *parent, const termage_ori
     ctx->windowGeometryExact = src->windowGeometryExact;
     ctx->tmuxWrap = src->tmuxWrap;
     ctx->capabilities = src->capabilities;
+    if (options != NULL)
+    {
+        ctx->surfaceFlags = options->flags;
+        if (options->flags & TERMAGE_SURFACE_RASTER_CLIP)
+        {
+            ctx->metrics.cell_width_px = options->cell_width_px;
+            ctx->metrics.cell_height_px = options->cell_height_px;
+            ctx->metricsExact = true;
+            ctx->windowPixelWidth = ctx->windowPixelHeight = 0U;
+        }
+    }
     /* A caller-paced surface replaces complete roots, even on terminals
      * that can independently play finite animations. */
     ctx->capabilities.kittyGraphicsAnimation = false;
@@ -61577,6 +61996,12 @@ termage_status termage_surface_create(termage_context *parent, const termage_ori
     return TERMAGE_STATUS_OK;
 }
 
+termage_status termage_surface_create(termage_context *parent, const termage_origin *o,
+                                      const termage_placement *p, termage_surface **out)
+{
+    return termage_surface_create_ex(parent, o, p, NULL, out);
+}
+
 termage_status termage_surface_present(termage_surface *s, const termage_frame_view *view)
 {
     termage_frame_ref ref = TERMAGE_FRAME_REF_INIT;
@@ -61588,7 +62013,7 @@ termage_status termage_surface_present(termage_surface *s, const termage_frame_v
     status = Animation_ValidateView(view, &span);
     if (status != TERMAGE_STATUS_OK)
         return status;
-    if (s->stream != NULL && (view->width != s->width || view->height != s->height))
+    if (s->stream != NULL && (s->layerChanged || view->width != s->width || view->height != s->height))
     {
         status = termage_surface_clear(s);
         if (status != TERMAGE_STATUS_OK)
@@ -61601,6 +62026,7 @@ termage_status termage_surface_present(termage_surface *s, const termage_frame_v
             return status;
         s->width = view->width;
         s->height = view->height;
+        s->layerChanged = false;
     }
     /* One logical millisecond per submission. No wall clock, sleeps, or
      * pending frame after return. Reuse the prepared streaming backends. */
@@ -61622,6 +62048,16 @@ termage_status termage_surface_present(termage_surface *s, const termage_frame_v
     s->step++;
     s->frames++;
     return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_present_generation(termage_surface *s,
+    const termage_frame_view *view, uint64_t generation)
+{
+    if (s == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (generation != s->generation)
+        return TERMAGE_STATUS_STALE;
+    return termage_surface_present(s, view);
 }
 
 termage_status termage_surface_draw(termage_surface *s, const termage_image *image)

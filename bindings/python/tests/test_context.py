@@ -4,7 +4,9 @@ from termage.errors import _ERRORS
 
 
 def test_all_statuses_map_to_termage_errors():
-    assert set(_ERRORS) == set(range(1,10))
+    statuses = termage.ffi.typeof("termage_status").elements
+    assert set(_ERRORS) == set(statuses) - {termage.lib.TERMAGE_STATUS_OK}
+    assert _ERRORS[termage.lib.TERMAGE_STATUS_STALE] is termage.TermageStaleError
     assert all(issubclass(cls,termage.TermageError) for cls in _ERRORS.values())
     assert issubclass(termage.TermageError,Exception)
 

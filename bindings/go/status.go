@@ -1,7 +1,7 @@
 // Copyright 2026 Davidson Nathan
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build (unix || windows)
+//go:build unix || windows
 
 package termage
 
@@ -27,6 +27,7 @@ const (
 	StatusEncode          Status = Status(C.TERMAGE_STATUS_ENCODE)
 	StatusProtocol        Status = Status(C.TERMAGE_STATUS_PROTOCOL)
 	StatusWouldBlock      Status = Status(C.TERMAGE_STATUS_WOULD_BLOCK)
+	StatusStale           Status = Status(C.TERMAGE_STATUS_STALE)
 )
 
 type statusErrorCode struct {
@@ -79,6 +80,8 @@ func mapStatus(st C.termage_status) error {
 		return ErrProtocol
 	case C.TERMAGE_STATUS_WOULD_BLOCK:
 		return ErrWouldBlock
+	case C.TERMAGE_STATUS_STALE:
+		return ErrStale
 	default:
 		return fmt.Errorf("termage: status %d", int(st))
 	}

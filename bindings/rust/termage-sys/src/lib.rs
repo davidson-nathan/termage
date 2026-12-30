@@ -34,6 +34,10 @@ pub const TERMAGE_STATUS_DECODE: termage_status = 6;
 pub const TERMAGE_STATUS_ENCODE: termage_status = 7;
 pub const TERMAGE_STATUS_PROTOCOL: termage_status = 8;
 pub const TERMAGE_STATUS_WOULD_BLOCK: termage_status = 9;
+pub const TERMAGE_STATUS_STALE: termage_status = 10;
+pub const TERMAGE_SURFACE_HOST_MANAGED: u32 = 1;
+pub const TERMAGE_SURFACE_RASTER_CLIP: u32 = 2;
+pub const TERMAGE_SURFACE_EXPERIMENTAL_ITERM2: u32 = 4;
 
 pub type termage_protocol = c_int;
 
@@ -276,6 +280,15 @@ pub struct termage_origin {
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
+pub struct termage_surface_options {
+    pub struct_size: u32,
+    pub flags: u32,
+    pub cell_width_px: u32,
+    pub cell_height_px: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Default)]
 pub struct termage_surface_stats {
     pub frames: u64,
     pub bytes_written: u64,
@@ -444,6 +457,16 @@ extern "C" {
         placement: *const termage_placement,
         out: *mut *mut termage_surface,
     ) -> termage_status;
+    pub fn termage_surface_create_ex(parent: *mut termage_context, origin: *const termage_origin,
+        placement: *const termage_placement, options: *const termage_surface_options,
+        out: *mut *mut termage_surface) -> termage_status;
+    pub fn termage_surface_get_caps(surface: *const termage_surface, caps: *mut u32) -> termage_status;
+    pub fn termage_surface_get_damage(surface: *const termage_surface, damage: *mut termage_rect) -> termage_status;
+    pub fn termage_surface_ack_damage(surface: *mut termage_surface) -> termage_status;
+    pub fn termage_surface_set_cell_size(surface: *mut termage_surface, width: u32, height: u32) -> termage_status;
+    pub fn termage_surface_get_generation(surface: *const termage_surface, generation: *mut u64) -> termage_status;
+    pub fn termage_surface_present_generation(surface: *mut termage_surface, view: *const termage_frame_view,
+        generation: u64) -> termage_status;
     pub fn termage_surface_present(
         surface: *mut termage_surface,
         view: *const termage_frame_view,

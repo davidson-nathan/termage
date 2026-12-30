@@ -215,6 +215,19 @@ impl Context {
         Ok(unsafe { Surface::from_raw(raw) })
     }
 
+    /// Create a surface with an explicit cleanup and raster policy.
+    pub fn new_surface_with_policy(&self, options: SurfaceOptions, policy: crate::surface::SurfacePolicy) -> Result<Surface<'_>> {
+        let origin = options.origin.to_raw();
+        let placement = options.placement.to_raw();
+        let policy = policy.to_raw();
+        let mut raw = ptr::null_mut();
+        check(unsafe { sys::termage_surface_create_ex(self.raw, &origin, &placement, &policy, &mut raw) })?;
+        if raw.is_null() {
+            return Err(crate::Error::from_status(crate::Status::OutOfMemory));
+        }
+        Ok(unsafe { Surface::from_raw(raw) })
+    }
+
     /// Sniffing loader: detect format from magic bytes.
     pub fn load(&mut self, data: &[u8]) -> Result<Image> {
         self.load_with(|ctx, out| unsafe {

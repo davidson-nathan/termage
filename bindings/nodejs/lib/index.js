@@ -24,6 +24,18 @@ class TermageUnsupportedError extends TermageError {}
 class TermageDecodeError extends TermageError {}
 class TermageEncodeError extends TermageError {}
 class TermageProtocolError extends TermageError {}
+const SurfacePolicyFlag = Object.freeze({
+  HOST_MANAGED: 1,
+  RASTER_CLIP: 2,
+  EXPERIMENTAL_ITERM2: 4,
+});
+const LayerCapability = Object.freeze({
+  BEHIND_TEXT: 1,
+  BEHIND_BACKGROUND: 2,
+  IMAGE_STACKING: 4,
+  CELL_OCCLUSION: 8,
+  RASTER_OCCLUSION: 16,
+});
 const errors = [
   TermageInvalidArgumentError,
   TermageOutOfMemoryError,
@@ -116,6 +128,10 @@ class Context {
     this._open();
     return checkedCall(native.getProtocol, this._handle);
   }
+  getLayerCapabilities() {
+    this._open();
+    return checkedCall(native.getLayerCapabilities, this._handle);
+  }
   setProtocolAuto() {
     this._open();
     checkedCall(native.setProtocolAuto, this._handle);
@@ -203,6 +219,31 @@ class Surface {
         format,
       ),
     );
+  }
+  presentAtGeneration(pixels, width, height, stride, generation, format = 2) {
+    this._open();
+    checkedCall(
+      native.surfacePresent,
+      this._handle,
+      Buffer.from(pixels),
+      width,
+      height,
+      stride,
+      format,
+      generation,
+    );
+  }
+  getInfo() {
+    this._open();
+    return checkedCall(native.surfaceInfo, this._handle);
+  }
+  ackDamage() {
+    this._open();
+    checkedCall(native.surfaceAckDamage, this._handle);
+  }
+  setCellSize(width, height) {
+    this._open();
+    checkedCall(native.surfaceCellSize, this._handle, width, height);
   }
   draw(image) {
     this._open();
@@ -412,6 +453,8 @@ module.exports = {
   TermageEncodeError,
   TermageProtocolError,
   Surface,
+  SurfacePolicyFlag,
+  LayerCapability,
   Animation,
   version: native.version,
   initTermage,

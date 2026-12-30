@@ -31,6 +31,8 @@ pub enum Status {
     Protocol = sys::TERMAGE_STATUS_PROTOCOL,
     /// The bounded queue cannot accept another frame yet.
     WouldBlock = sys::TERMAGE_STATUS_WOULD_BLOCK,
+    /// The frame was prepared before a surface state change.
+    Stale = sys::TERMAGE_STATUS_STALE,
 }
 
 impl Status {
@@ -47,6 +49,7 @@ impl Status {
             sys::TERMAGE_STATUS_ENCODE => Self::Encode,
             sys::TERMAGE_STATUS_PROTOCOL => Self::Protocol,
             sys::TERMAGE_STATUS_WOULD_BLOCK => Self::WouldBlock,
+            sys::TERMAGE_STATUS_STALE => Self::Stale,
             _ => Self::Protocol,
         }
     }

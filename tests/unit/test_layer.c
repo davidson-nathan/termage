@@ -1,7 +1,13 @@
 // Copyright 2026 Davidson Nathan
 // SPDX-License-Identifier: Apache-2.0
+#ifndef _WIN32
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#endif
 #include "termage.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CHECK(expr)                                                                                \
@@ -64,7 +70,7 @@ static int TestCaps(void)
 
     CHECK(open_context(TERMAGE_PROTOCOL_SIXEL, &ctx));
     CHECK(termage_context_get_layer_caps(ctx, &caps) == TERMAGE_STATUS_OK);
-    CHECK(caps == TERMAGE_LAYER_CAP_NONE);
+    CHECK(caps == TERMAGE_LAYER_CAP_RASTER_OCCLUSION);
     termage_context_destroy(ctx);
 
     return 0;
@@ -169,8 +175,21 @@ static int TestKittyOcclusions(void)
     return 0;
 }
 
+/* These tests exercise direct graphics independently of the invoking shell. */
+static int DirectGraphicsEnvironment(void)
+{
+#ifdef _WIN32
+    return _putenv_s("TERM", "xterm-256color") == 0 && _putenv_s("TMUX", "") == 0
+           && _putenv_s("STY", "") == 0;
+#else
+    return setenv("TERM", "xterm-256color", 1) == 0 && setenv("TMUX", "", 1) == 0
+           && setenv("STY", "", 1) == 0;
+#endif
+}
+
 int main(void)
 {
+    CHECK(DirectGraphicsEnvironment());
     CHECK(TestCaps() == 0);
     CHECK(TestLayerValidation() == 0);
     CHECK(TestCellOcclusions() == 0);

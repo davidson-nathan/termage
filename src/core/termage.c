@@ -101,16 +101,20 @@ termage_status termage_context_get_layer_caps(const termage_context *context, ui
         switch (ctx->protocol)
         {
         case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
-            value = TERMAGE_LAYER_CAP_BEHIND_TEXT | TERMAGE_LAYER_CAP_IMAGE_STACKING;
-            if (!ctx->tmuxWrap)
+            if (Context_HasDirectGraphics(ctx))
             {
-                value |= TERMAGE_LAYER_CAP_BEHIND_BACKGROUND;
+                value = TERMAGE_LAYER_CAP_BEHIND_TEXT | TERMAGE_LAYER_CAP_IMAGE_STACKING
+                        | TERMAGE_LAYER_CAP_BEHIND_BACKGROUND;
             }
             break;
         case TERMAGE_PROTOCOL_BLOCKFIT:
         case TERMAGE_PROTOCOL_HALFBLOCK:
         case TERMAGE_PROTOCOL_DOT_CELL:
             value = TERMAGE_LAYER_CAP_CELL_OCCLUSION;
+            break;
+        case TERMAGE_PROTOCOL_SIXEL:
+            if (Context_HasDirectGraphics(ctx))
+                value = TERMAGE_LAYER_CAP_RASTER_OCCLUSION;
             break;
         default:
             value = TERMAGE_LAYER_CAP_NONE;
@@ -755,7 +759,78 @@ struct termage_surface
     uint32_t width, height;
     uint64_t step, frames;
     bool visible;
+    bool layerChanged;
+    uint64_t generation;
+    termage_rect damage;
 };
+
+/* Damage is deliberately conservative. It includes padding and fitted-image
+ * gaps so callers can restore their own content without tracking encoder math. */
+static void Surface_AddDamage(termage_surface *s, termage_rect r)
+{
+    uint32_t right, bottom;
+    if (r.cols == 0U || r.rows == 0U)
+        return;
+    if (s->damage.cols == 0U || s->damage.rows == 0U)
+    {
+        s->damage = r;
+        return;
+    }
+    right = r.col + r.cols > s->damage.col + s->damage.cols
+                ? r.col + r.cols : s->damage.col + s->damage.cols;
+    bottom = r.row + r.rows > s->damage.row + s->damage.rows
+                 ? r.row + r.rows : s->damage.row + s->damage.rows;
+    if (r.col < s->damage.col)
+        s->damage.col = r.col;
+    if (r.row < s->damage.row)
+        s->damage.row = r.row;
+    s->damage.cols = right - s->damage.col;
+    s->damage.rows = bottom - s->damage.row;
+}
+
+static termage_rect Surface_Bounds(const termage_surface *s)
+{
+    return (termage_rect){s->ctx->origin.col, s->ctx->origin.row,
+                          s->placement.cols, s->placement.rows};
+}
+
+termage_status termage_surface_get_generation(const termage_surface *s, uint64_t *generation)
+{
+    if (s == NULL || generation == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    *generation = s->generation;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_get_caps(const termage_surface *s, uint32_t *caps)
+{
+    if (s == NULL || caps == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    *caps = 0U;
+    if (s->ctx->surfaceFlags & TERMAGE_SURFACE_HOST_MANAGED)
+        *caps |= TERMAGE_SURFACE_CAP_HOST_MANAGED;
+    if (s->ctx->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+        *caps |= TERMAGE_SURFACE_CAP_RASTER_CLIP;
+    if (s->ctx->surfaceFlags & TERMAGE_SURFACE_EXPERIMENTAL_ITERM2)
+        *caps |= TERMAGE_SURFACE_CAP_EXPERIMENTAL;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_get_damage(const termage_surface *s, termage_rect *damage)
+{
+    if (s == NULL || damage == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    *damage = s->damage;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_ack_damage(termage_surface *s)
+{
+    if (s == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    s->damage = (termage_rect){0};
+    return TERMAGE_STATUS_OK;
+}
 
 static bool OcclusionList_Matches(const OcclusionList *list, const termage_rect *rects,
                                   size_t count)
@@ -865,7 +940,8 @@ termage_status termage_surface_set_occlusions(termage_surface *s, const termage_
     }
     else if (ctx->protocol == TERMAGE_PROTOCOL_BLOCKFIT
              || ctx->protocol == TERMAGE_PROTOCOL_HALFBLOCK
-             || ctx->protocol == TERMAGE_PROTOCOL_DOT_CELL)
+             || ctx->protocol == TERMAGE_PROTOCOL_DOT_CELL
+             || (ctx->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP))
     {
         changed = !OcclusionList_Matches(&ctx->occlusions, rects, count);
         {
@@ -875,6 +951,7 @@ termage_status termage_surface_set_occlusions(termage_surface *s, const termage_
         }
     }
     else if (ctx->protocol == TERMAGE_PROTOCOL_KITTY_GRAPHICS
+             && Context_HasDirectGraphics(ctx)
              && s->placement.layer.plane == TERMAGE_LAYER_BEHIND_BACKGROUND)
     {
         /* Kitty already composites host UI in front of a background-plane image. */
@@ -887,8 +964,28 @@ termage_status termage_surface_set_occlusions(termage_surface *s, const termage_
 
     if (changed)
     {
+        s->generation++;
         ctx->halfblockPreviousValid = false;
         ctx->blockfitPreviousValid = false;
+        ctx->dotCellPreviousValid = false;
+        if (s->visible)
+        {
+            termage_rect bounds = Surface_Bounds(s);
+            const termage_rect *stored = ctx->occlusions.count <= TERMAGE_INLINE_OCCLUSIONS
+                                             ? ctx->occlusions.inlineRects : ctx->occlusions.heapRects;
+            for (i = 0U; i < ctx->occlusions.count; ++i)
+            {
+                termage_rect r = stored[i];
+                uint32_t right = r.col + r.cols < bounds.col + bounds.cols
+                                     ? r.col + r.cols : bounds.col + bounds.cols;
+                uint32_t bottom = r.row + r.rows < bounds.row + bounds.rows
+                                      ? r.row + r.rows : bounds.row + bounds.rows;
+                if (r.col < bounds.col) r.col = bounds.col;
+                if (r.row < bounds.row) r.row = bounds.row;
+                if (right > r.col && bottom > r.row)
+                    Surface_AddDamage(s, (termage_rect){r.col, r.row, right - r.col, bottom - r.row});
+            }
+        }
     }
 
     return TERMAGE_STATUS_OK;
@@ -898,6 +995,14 @@ termage_status termage_surface_set_layer(termage_surface *s, termage_layer layer
 {
     if (s == NULL || !Termage_LayerValid(layer))
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (s->placement.layer.plane != layer.plane || s->placement.layer.order != layer.order)
+    {
+        s->generation++;
+        /* Kitty placement z is attached to the transmitted placement. Restart
+         * it on the next presentation so unchanged frames also use the new z. */
+        if (s->ctx->protocol == TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+            s->layerChanged = true;
+    }
     s->placement.layer = layer;
     return TERMAGE_STATUS_OK;
 }
@@ -938,6 +1043,7 @@ termage_status termage_surface_clear(termage_surface *s)
     termage_status status = TERMAGE_STATUS_OK;
     if (s == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    s->generation++;
     if (s->stream != NULL)
     {
         status = termage_animation_stop(s->stream);
@@ -946,7 +1052,11 @@ termage_status termage_surface_clear(termage_surface *s)
         s->step = 0U;
     }
     /* Kitty stop deletes only this renderer's IDs. Never erase text behind it. */
-    if (s->visible && s->ctx->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+    if (s->visible && (s->ctx->surfaceFlags & TERMAGE_SURFACE_HOST_MANAGED))
+    {
+        Surface_AddDamage(s, Surface_Bounds(s));
+    }
+    else if (s->visible && s->ctx->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
     {
         termage_status clear = Surface_Erase(s);
         if (clear == TERMAGE_STATUS_OK)
@@ -959,6 +1069,21 @@ termage_status termage_surface_clear(termage_surface *s)
     return status;
 }
 
+termage_status termage_surface_set_cell_size(termage_surface *s, uint32_t width, uint32_t height)
+{
+    termage_status status;
+    if (s == NULL || width == 0U || height == 0U || width > 4096U || height > 4096U)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    status = termage_surface_clear(s);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    s->ctx->metrics.cell_width_px = width;
+    s->ctx->metrics.cell_height_px = height;
+    s->ctx->metricsExact = true;
+    s->ctx->windowPixelWidth = s->ctx->windowPixelHeight = 0U;
+    return TERMAGE_STATUS_OK;
+}
+
 termage_status termage_surface_configure(termage_surface *s, const termage_origin *o,
                                          const termage_placement *p)
 {
@@ -968,6 +1093,9 @@ termage_status termage_surface_configure(termage_surface *s, const termage_origi
         || (uint64_t)p->cols * p->rows > TERMAGE_MAX_IMAGE_PIXELS || p->halign < -1 || p->halign > 1
         || p->valign < -1 || p->valign > 1 || !Termage_LayerValid(p->layer))
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if ((s->ctx->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+        && (p->offset_x_px != 0U || p->offset_y_px != 0U))
+        return TERMAGE_STATUS_UNSUPPORTED;
     termage_placement checked = *p;
     termage_origin checkedOrigin = *o;
     status = Place_Inner(&checked, &checkedOrigin);
@@ -980,8 +1108,8 @@ termage_status termage_surface_configure(termage_surface *s, const termage_origi
     return termage_set_origin((termage_context *)s->ctx, o);
 }
 
-termage_status termage_surface_create(termage_context *parent, const termage_origin *o,
-                                      const termage_placement *p, termage_surface **out)
+termage_status termage_surface_create_ex(termage_context *parent, const termage_origin *o,
+    const termage_placement *p, const termage_surface_options *options, termage_surface **out)
 {
     Context *src = (Context *)parent;
     termage_context *child = NULL;
@@ -994,9 +1122,25 @@ termage_status termage_surface_create(termage_context *parent, const termage_ori
     *out = NULL;
     if (src == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (options != NULL && (options->struct_size != sizeof *options
+        || (options->flags & ~(uint32_t)(TERMAGE_SURFACE_HOST_MANAGED | TERMAGE_SURFACE_RASTER_CLIP
+                                | TERMAGE_SURFACE_EXPERIMENTAL_ITERM2)) != 0U
+        || ((options->flags & TERMAGE_SURFACE_RASTER_CLIP)
+            && (!(options->flags & TERMAGE_SURFACE_HOST_MANAGED)
+                || options->cell_width_px == 0U || options->cell_height_px == 0U
+                || options->cell_width_px > 4096U || options->cell_height_px > 4096U))
+        || ((options->flags & TERMAGE_SURFACE_EXPERIMENTAL_ITERM2)
+            && !(options->flags & TERMAGE_SURFACE_RASTER_CLIP))))
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
     status = Context_ResolveBackend(src);
     if (status != TERMAGE_STATUS_OK)
         return status;
+    if (options != NULL && (options->flags & TERMAGE_SURFACE_RASTER_CLIP)
+        && (!Context_HasDirectGraphics(src)
+            || ((options->flags & TERMAGE_SURFACE_EXPERIMENTAL_ITERM2)
+                    ? src->protocol != TERMAGE_PROTOCOL_ITERM2
+                    : src->protocol != TERMAGE_PROTOCOL_SIXEL)))
+        return TERMAGE_STATUS_UNSUPPORTED;
     cfg.write_fd = src->writeFd;
     cfg.write_fn = src->writeFn;
     cfg.write_user_data = src->writeUserData;
@@ -1022,6 +1166,17 @@ termage_status termage_surface_create(termage_context *parent, const termage_ori
     ctx->windowGeometryExact = src->windowGeometryExact;
     ctx->tmuxWrap = src->tmuxWrap;
     ctx->capabilities = src->capabilities;
+    if (options != NULL)
+    {
+        ctx->surfaceFlags = options->flags;
+        if (options->flags & TERMAGE_SURFACE_RASTER_CLIP)
+        {
+            ctx->metrics.cell_width_px = options->cell_width_px;
+            ctx->metrics.cell_height_px = options->cell_height_px;
+            ctx->metricsExact = true;
+            ctx->windowPixelWidth = ctx->windowPixelHeight = 0U;
+        }
+    }
     /* A caller-paced surface replaces complete roots, even on terminals
      * that can independently play finite animations. */
     ctx->capabilities.kittyGraphicsAnimation = false;
@@ -1042,6 +1197,12 @@ termage_status termage_surface_create(termage_context *parent, const termage_ori
     return TERMAGE_STATUS_OK;
 }
 
+termage_status termage_surface_create(termage_context *parent, const termage_origin *o,
+                                      const termage_placement *p, termage_surface **out)
+{
+    return termage_surface_create_ex(parent, o, p, NULL, out);
+}
+
 termage_status termage_surface_present(termage_surface *s, const termage_frame_view *view)
 {
     termage_frame_ref ref = TERMAGE_FRAME_REF_INIT;
@@ -1053,7 +1214,7 @@ termage_status termage_surface_present(termage_surface *s, const termage_frame_v
     status = Animation_ValidateView(view, &span);
     if (status != TERMAGE_STATUS_OK)
         return status;
-    if (s->stream != NULL && (view->width != s->width || view->height != s->height))
+    if (s->stream != NULL && (s->layerChanged || view->width != s->width || view->height != s->height))
     {
         status = termage_surface_clear(s);
         if (status != TERMAGE_STATUS_OK)
@@ -1066,6 +1227,7 @@ termage_status termage_surface_present(termage_surface *s, const termage_frame_v
             return status;
         s->width = view->width;
         s->height = view->height;
+        s->layerChanged = false;
     }
     /* One logical millisecond per submission. No wall clock, sleeps, or
      * pending frame after return. Reuse the prepared streaming backends. */
@@ -1087,6 +1249,16 @@ termage_status termage_surface_present(termage_surface *s, const termage_frame_v
     s->step++;
     s->frames++;
     return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_surface_present_generation(termage_surface *s,
+    const termage_frame_view *view, uint64_t generation)
+{
+    if (s == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (generation != s->generation)
+        return TERMAGE_STATUS_STALE;
+    return termage_surface_present(s, view);
 }
 
 termage_status termage_surface_draw(termage_surface *s, const termage_image *image)

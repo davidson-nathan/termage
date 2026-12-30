@@ -152,7 +152,27 @@ napi_value surface_create(napi_env e, napi_callback_info i)
     node_surface *s = calloc(1, sizeof(*s));
     if (!s)
         return context_error(e, "out of memory");
-    if (!context_status(e, termage_surface_create(c->value, &org, &p, &s->value)))
+    termage_surface_options policy = TERMAGE_SURFACE_OPTIONS_INIT;
+    napi_value policy_value;
+    napi_valuetype policy_type;
+    if (napi_get_named_property(e, a[1], "policy", &policy_value) != napi_ok
+        || napi_typeof(e, policy_value, &policy_type) != napi_ok)
+    {
+        free(s);
+        return context_error(e, "invalid surface policy");
+    }
+    if (policy_type != napi_undefined
+        && (policy_type != napi_object || !u32(e, policy_value, "flags", &policy.flags)
+            || !u32(e, policy_value, "cellWidthPx", &policy.cell_width_px)
+            || !u32(e, policy_value, "cellHeightPx", &policy.cell_height_px)))
+    {
+        free(s);
+        return context_error(e, "invalid surface policy");
+    }
+    termage_status create_status = policy_type == napi_undefined
+        ? termage_surface_create(c->value, &org, &p, &s->value)
+        : termage_surface_create_ex(c->value, &org, &p, &policy, &s->value);
+    if (!context_status(e, create_status))
     {
         free(s);
         return NULL;
@@ -176,8 +196,8 @@ napi_value surface_create(napi_env e, napi_callback_info i)
 }
 napi_value surface_present(napi_env e, napi_callback_info i)
 {
-    napi_value a[6];
-    size_t n = 6;
+    napi_value a[7];
+    size_t n = 7;
     if (napi_get_cb_info(e, i, &n, a, NULL, NULL) != napi_ok || n < 6)
         return context_error(
             e, "surfacePresent requires Surface, pixels, dimensions, stride, and format");
@@ -221,8 +241,18 @@ napi_value surface_present(napi_env e, napi_callback_info i)
     view.height = h;
     view.plane_count = 1;
     view.format = (termage_pixel_format)f;
-    return context_status(e, termage_surface_present(s->value, &view)) ? context_undefined(e)
-                                                                       : NULL;
+    termage_status status;
+    if (n >= 7)
+    {
+        uint64_t generation;
+        bool lossless = false;
+        if (napi_get_value_bigint_uint64(e, a[6], &generation, &lossless) != napi_ok || !lossless)
+            return context_error(e, "generation must be an unsigned bigint");
+        status = termage_surface_present_generation(s->value, &view, generation);
+    }
+    else
+        status = termage_surface_present(s->value, &view);
+    return context_status(e, status) ? context_undefined(e) : NULL;
 }
 napi_value surface_draw(napi_env e, napi_callback_info i)
 {
@@ -341,6 +371,63 @@ napi_value surface_stats(napi_env e, napi_callback_info i)
     napi_set_named_property(e, o, "writeNs", v);
     return o;
 }
+napi_value surface_info(napi_env e, napi_callback_info i)
+{
+    napi_value a[1], o, v;
+    size_t n = 1;
+    napi_get_cb_info(e, i, &n, a, NULL, NULL);
+    node_surface *s = n ? surface_arg(e, a[0]) : NULL;
+    if (!s || s->context->busy)
+        return context_error(e, "Surface is closed or context is busy");
+    uint32_t caps = 0;
+    uint64_t generation = 0;
+    termage_rect r = {0};
+    if (!context_status(e, termage_surface_get_caps(s->value, &caps))
+        || !context_status(e, termage_surface_get_damage(s->value, &r))
+        || !context_status(e, termage_surface_get_generation(s->value, &generation)))
+        return NULL;
+    napi_create_object(e, &o);
+    napi_create_uint32(e, caps, &v);
+    napi_set_named_property(e, o, "caps", v);
+    napi_create_bigint_uint64(e, generation, &v);
+    napi_set_named_property(e, o, "generation", v);
+    napi_value damage;
+    napi_create_object(e, &damage);
+    const char *names[] = {"col", "row", "cols", "rows"};
+    uint32_t values[] = {r.col, r.row, r.cols, r.rows};
+    for (size_t k = 0; k < 4; k++)
+    {
+        napi_create_uint32(e, values[k], &v);
+        napi_set_named_property(e, damage, names[k], v);
+    }
+    napi_set_named_property(e, o, "damage", damage);
+    return o;
+}
+
+napi_value surface_ack_damage(napi_env e, napi_callback_info i)
+{
+    napi_value a[1];
+    size_t n = 1;
+    napi_get_cb_info(e, i, &n, a, NULL, NULL);
+    node_surface *s = n ? surface_arg(e, a[0]) : NULL;
+    if (!s || s->context->busy)
+        return context_error(e, "Surface is closed or context is busy");
+    return context_status(e, termage_surface_ack_damage(s->value)) ? context_undefined(e) : NULL;
+}
+
+napi_value surface_cell_size(napi_env e, napi_callback_info i)
+{
+    napi_value a[3];
+    size_t n = 3;
+    napi_get_cb_info(e, i, &n, a, NULL, NULL);
+    node_surface *s = n ? surface_arg(e, a[0]) : NULL;
+    uint32_t w, h;
+    if (!s || s->context->busy || n < 3 || napi_get_value_uint32(e, a[1], &w) != napi_ok
+        || napi_get_value_uint32(e, a[2], &h) != napi_ok)
+        return context_error(e, "invalid Surface or cell size");
+    return context_status(e, termage_surface_set_cell_size(s->value, w, h)) ? context_undefined(e) : NULL;
+}
+
 napi_value surface_destroy(napi_env e, napi_callback_info i)
 {
     napi_value a[1];

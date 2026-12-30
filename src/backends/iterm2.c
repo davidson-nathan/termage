@@ -274,6 +274,46 @@ static termage_status Iterm2_PrepareSession(Context *context)
     return TERMAGE_STATUS_OK;
 }
 
+/* Experimental only. Inline images have no portable deletion or z-order.
+ * Position cropped PNGs independently, using pixel dimensions to avoid
+ * rescaling each tile to a different number of cells. */
+static termage_status Iterm2_AppendTiles(Context *context, const Image *scaled)
+{
+    RasterPlan plan;
+    termage_status status = Raster_Plan(context, context->rendererTargetCellCol,
+        context->rendererTargetCellRow, scaled->width, scaled->height, &plan);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    Buffer_Clear(&context->iterm2Osc);
+    for (size_t i = 0U; i < plan.count; ++i)
+    {
+        const RasterTile *tile = &plan.tiles[i];
+        const uint8_t *pixels = scaled->pixels + (size_t)tile->y * scaled->stride
+                                              + (size_t)tile->x * 4U;
+        Buffer_Clear(&context->iterm2Png);
+        status = PngEncode_RgbaToPngLevel(pixels, tile->width, tile->height, scaled->stride,
+                                         context->iterm2PngCompressionLevel, &context->iterm2Png);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
+        if (!Buffer_AppendCString(&context->iterm2Osc, "\x1b[")
+            || !Buffer_AppendU32(&context->iterm2Osc, tile->row + 1U)
+            || !Buffer_AppendByte(&context->iterm2Osc, ';')
+            || !Buffer_AppendU32(&context->iterm2Osc, tile->col + 1U)
+            || !Buffer_AppendCString(&context->iterm2Osc, "H\x1b]1337;File=size=")
+            || context->iterm2Png.count > UINT32_MAX
+            || !Buffer_AppendU32(&context->iterm2Osc, (uint32_t)context->iterm2Png.count)
+            || !Buffer_AppendCString(&context->iterm2Osc, ";inline=1;width=")
+            || !Buffer_AppendU32(&context->iterm2Osc, tile->width)
+            || !Buffer_AppendCString(&context->iterm2Osc, "px;height=")
+            || !Buffer_AppendU32(&context->iterm2Osc, tile->height)
+            || !Buffer_AppendCString(&context->iterm2Osc, "px;preserveAspectRatio=0:")
+            || !Base64_Encode(&context->iterm2Osc, context->iterm2Png.data, context->iterm2Png.count)
+            || !Buffer_AppendCString(&context->iterm2Osc, "\x1b\\"))
+            return TERMAGE_STATUS_ENCODE;
+    }
+    return Context_Emit(context, context->iterm2Osc.data, context->iterm2Osc.count);
+}
+
 static termage_status Iterm2_DrawSession(Context *context, const Image *image,
                                          const termage_placement *placement,
                                          const Place_Result *placeOut)
@@ -299,7 +339,8 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         return TERMAGE_STATUS_OK;
     }
 
-    usePassthrough = Iterm2_TargetGateProven(context) && context->rendererSourceFinite
+    usePassthrough = !(context->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+                     && Iterm2_TargetGateProven(context) && context->rendererSourceFinite
                      && (context->rendererSourceFormat == ImageFormat_Gif
                          || context->rendererSourceFormat == ImageFormat_Webp)
                      && context->rendererSourceBytes != NULL && context->rendererSourceSize > 0U
@@ -350,6 +391,17 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
 
         scaled.stride = placeOut->outWpx * 4U;
         Composite_OverBg(&scaled, context->backgroundRgba);
+
+        if (context->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+        {
+            status = Iterm2_AppendTiles(context, &scaled);
+            if (status == TERMAGE_STATUS_OK)
+            {
+                context->iterm2FrameCount++;
+                context->iterm2LastOutputBytes = context->iterm2Osc.count;
+            }
+            return status;
+        }
 
         Buffer_Clear(&context->iterm2Png);
         status = PngEncode_RgbaToPngLevel(scaled.pixels, scaled.width, scaled.height, scaled.stride,

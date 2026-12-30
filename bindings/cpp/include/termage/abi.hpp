@@ -21,6 +21,7 @@ enum class Status : int
     Decode = TERMAGE_STATUS_DECODE,
     Encode = TERMAGE_STATUS_ENCODE,
     Protocol = TERMAGE_STATUS_PROTOCOL,
+    Stale = TERMAGE_STATUS_STALE,
     WouldBlock = TERMAGE_STATUS_WOULD_BLOCK
 };
 

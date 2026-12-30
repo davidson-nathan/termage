@@ -13,13 +13,14 @@ class TermageDecodeError(TermageError): pass
 class TermageEncodeError(TermageError): pass
 class TermageProtocolError(TermageError): pass
 class TermageWouldBlockError(TermageError): pass
+class TermageStaleError(TermageError): pass
 class TermageClosedError(TermageError): pass
 
 _ERRORS = {
     1: TermageInvalidArgumentError, 2: TermageOutOfMemoryError,
     3: TermageIoError, 4: TermageTimeoutError, 5: TermageUnsupportedError,
     6: TermageDecodeError, 7: TermageEncodeError, 8: TermageProtocolError,
-    9: TermageWouldBlockError,
+    9: TermageWouldBlockError, 10: TermageStaleError,
 }
 
 def check(status, lib):

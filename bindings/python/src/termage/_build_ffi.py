@@ -50,7 +50,7 @@ typedef int int32_t;
 typedef enum { TERMAGE_STATUS_OK=0, TERMAGE_STATUS_INVALID_ARGUMENT=1,
 TERMAGE_STATUS_OUT_OF_MEMORY=2, TERMAGE_STATUS_IO=3, TERMAGE_STATUS_TIMEOUT=4,
 TERMAGE_STATUS_UNSUPPORTED=5, TERMAGE_STATUS_DECODE=6, TERMAGE_STATUS_ENCODE=7,
-TERMAGE_STATUS_PROTOCOL=8, TERMAGE_STATUS_WOULD_BLOCK=9 } termage_status;
+TERMAGE_STATUS_PROTOCOL=8, TERMAGE_STATUS_WOULD_BLOCK=9, TERMAGE_STATUS_STALE=10 } termage_status;
 typedef enum { TERMAGE_PROTOCOL_NONE=0, TERMAGE_PROTOCOL_HALFBLOCK=1,
 TERMAGE_PROTOCOL_SIXEL=2, TERMAGE_PROTOCOL_ITERM2=3, TERMAGE_PROTOCOL_KITTY_GRAPHICS=4,
 TERMAGE_PROTOCOL_BLOCKFIT=5, TERMAGE_PROTOCOL_DOT_CELL=6 } termage_protocol;
@@ -84,6 +84,7 @@ typedef struct { uint32_t cols,rows; int preserve_aspect; int32_t halign,valign;
 termage_layer layer; uint32_t offset_x_px,offset_y_px; termage_cell_padding padding; } termage_placement;
 typedef struct { uint32_t col,row,cols,rows; } termage_rect;
 typedef struct { uint32_t col,row; int preserve_cursor,synchronized_output; } termage_origin;
+typedef struct { uint32_t struct_size,flags,cell_width_px,cell_height_px; } termage_surface_options;
 typedef struct { uint64_t frames,bytes_written,write_ns,packets; } termage_surface_stats;
 typedef struct { uint32_t struct_size,version,primaries,transfer,matrix,range; } termage_color_info;
 typedef struct { uint32_t struct_size,version; const uint8_t *planes[4]; ptrdiff_t strides[4];
@@ -122,6 +123,13 @@ termage_status termage_set_protocol_auto(termage_context *);
 termage_status termage_set_protocol_preferred(termage_context *, termage_protocol);
 termage_status termage_set_origin(termage_context *,const termage_origin *);
 termage_status termage_surface_create(termage_context *,const termage_origin *,const termage_placement *,termage_surface **);
+termage_status termage_surface_create_ex(termage_context *,const termage_origin *,const termage_placement *,const termage_surface_options *,termage_surface **);
+termage_status termage_surface_get_caps(const termage_surface *,uint32_t *);
+termage_status termage_surface_get_damage(const termage_surface *,termage_rect *);
+termage_status termage_surface_ack_damage(termage_surface *);
+termage_status termage_surface_set_cell_size(termage_surface *,uint32_t,uint32_t);
+termage_status termage_surface_get_generation(const termage_surface *,uint64_t *);
+termage_status termage_surface_present_generation(termage_surface *,const termage_frame_view *,uint64_t);
 termage_status termage_surface_present(termage_surface *,const termage_frame_view *);
 termage_status termage_surface_draw(termage_surface *,const termage_image *);
 termage_status termage_surface_configure(termage_surface *,const termage_origin *,const termage_placement *);

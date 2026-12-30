@@ -39,7 +39,7 @@ pub use error::{Error, Result, Status};
 pub use image::Image;
 pub use placement::{CellPadding, Layer, LayerPlane, Placement, PlacementBuilder};
 pub use protocol::Protocol;
-pub use surface::{LayerCapabilities, Origin, Rect, Surface, SurfaceOptions, SurfaceStats};
+pub use surface::{LayerCapabilities, Origin, Rect, Surface, SurfaceOptions, SurfacePolicy, SurfaceStats};
 
 /// Compile-time version and resource-limit constants mirrored from the C ABI.
 pub const VERSION_MAJOR: u32 = termage_sys::TERMAGE_VERSION_MAJOR;

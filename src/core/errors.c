@@ -29,6 +29,8 @@ const char *termage_status_string(termage_status status)
         return "protocol error";
     case TERMAGE_STATUS_WOULD_BLOCK:
         return "would block";
+    case TERMAGE_STATUS_STALE:
+        return "stale surface generation";
     default:
         return "unknown";
     }

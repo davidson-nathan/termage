@@ -206,7 +206,8 @@ static termage_status Sixel_AppendSixelLine(Buffer *buffer, const uint8_t *codes
 /* Build all color planes in one pass over a band. The previous encoder
  * revisited all six rows for each palette entry, even for absent colors. */
 static termage_status Sixel_EncodeBand(Buffer *buffer, const QuantizeResult *q, uint32_t width,
-                                       uint32_t bandY, uint8_t *line, uint8_t *planes)
+                                       uint32_t stride, uint32_t height, uint32_t bandY,
+                                       uint8_t *line, uint8_t *planes)
 {
     uint32_t ends[256] = {0U};
     bool emitted = false;
@@ -216,7 +217,9 @@ static termage_status Sixel_EncodeBand(Buffer *buffer, const QuantizeResult *q, 
     memset(planes, 0, (size_t)width * (size_t)q->paletteCount);
     for (bit = 0U; bit < k_sixelBandRows; ++bit)
     {
-        const uint8_t *row = q->indices + (size_t)(bandY + bit) * width;
+        if (bit >= height - bandY)
+            break;
+        const uint8_t *row = q->indices + (size_t)(bandY + bit) * stride;
         for (uint32_t x = 0U; x < width; ++x)
         {
             unsigned int index = row[x];
@@ -249,15 +252,15 @@ static termage_status Sixel_EncodeBand(Buffer *buffer, const QuantizeResult *q, 
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult *q, uint32_t width,
-                                           uint32_t height, uint8_t *line)
+static termage_status Sixel_EncodeGraphicsStride(Buffer *buffer, const QuantizeResult *q,
+    uint32_t width, uint32_t height, uint32_t stride, uint8_t *line)
 {
     termage_status status;
     uint8_t *planes;
     int i;
     uint32_t bandY;
     if (buffer == NULL || q == NULL || q->indices == NULL || width == 0U || height == 0U
-        || line == NULL || (height % k_sixelBandRows) != 0U
+        || line == NULL || stride < width
         || q->paletteCount < 1 || q->paletteCount > 256
         || (size_t)width > SIZE_MAX / (size_t)q->paletteCount)
     {
@@ -297,7 +300,7 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult 
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     for (bandY = 0U; bandY < height; bandY += k_sixelBandRows)
     {
-        status = Sixel_EncodeBand(buffer, q, width, bandY, line, planes);
+        status = Sixel_EncodeBand(buffer, q, width, stride, height, bandY, line, planes);
         if (status != TERMAGE_STATUS_OK)
             break;
         if (bandY + k_sixelBandRows < height && !Buffer_AppendByte(buffer, (uint8_t)'-'))
@@ -317,6 +320,12 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult 
     }
 
     return TERMAGE_STATUS_OK;
+}
+
+static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult *q, uint32_t width,
+                                           uint32_t height, uint8_t *line)
+{
+    return Sixel_EncodeGraphicsStride(buffer, q, width, height, width, line);
 }
 
 static termage_status Sixel_EncodeGraphicsAlloc(Buffer *buffer, const QuantizeResult *q,
@@ -432,6 +441,14 @@ static termage_status Sixel_InitWorkspace(Context *context)
     contentHeight = targetHeight;
     targetWidth = Sixel_BandAlignWidth(context->rendererTargetPixelWidth,
                                        context->rendererTargetPixelHeight, targetHeight);
+    if (context->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+    {
+        /* Clipped tiles must share the exact placement geometry. The encoder
+         * emits zero bits for unused rows of the last sixel band. */
+        targetWidth = context->rendererTargetPixelWidth;
+        targetHeight = context->rendererTargetPixelHeight;
+        contentHeight = targetHeight;
+    }
     if (!context->embedded && context->rendererTargetExactStretch)
     {
         uint64_t roundedHeight =
@@ -693,8 +710,31 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
     }
 
     Buffer_Clear(&context->sixelPayload);
-    status = Sixel_EncodeGraphics(&context->sixelPayload, quant, context->sixelTargetWidth,
-                                  context->sixelTargetHeight, context->sixelLine.data);
+    if (context->surfaceFlags & TERMAGE_SURFACE_RASTER_CLIP)
+    {
+        RasterPlan plan;
+        status = Raster_Plan(context, context->rendererTargetCellCol,
+                             context->rendererTargetCellRow, context->sixelTargetWidth,
+                             context->sixelTargetHeight, &plan);
+        for (size_t i = 0U; status == TERMAGE_STATUS_OK && i < plan.count; ++i)
+        {
+            const RasterTile *tile = &plan.tiles[i];
+            QuantizeResult part = *quant;
+            part.indices = quant->indices + (size_t)tile->y * context->sixelTargetWidth + tile->x;
+            if (!Buffer_AppendCString(&context->sixelPayload, "\x1b[")
+                || !Buffer_AppendU32(&context->sixelPayload, tile->row + 1U)
+                || !Buffer_AppendByte(&context->sixelPayload, ';')
+                || !Buffer_AppendU32(&context->sixelPayload, tile->col + 1U)
+                || !Buffer_AppendByte(&context->sixelPayload, 'H'))
+                status = TERMAGE_STATUS_OUT_OF_MEMORY;
+            else
+                status = Sixel_EncodeGraphicsStride(&context->sixelPayload, &part, tile->width,
+                    tile->height, context->sixelTargetWidth, context->sixelLine.data);
+        }
+    }
+    else
+        status = Sixel_EncodeGraphics(&context->sixelPayload, quant, context->sixelTargetWidth,
+                                      context->sixelTargetHeight, context->sixelLine.data);
 
     if (status != TERMAGE_STATUS_OK)
     {

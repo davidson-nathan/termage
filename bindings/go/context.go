@@ -1,7 +1,7 @@
 // Copyright 2026 Davidson Nathan
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build (unix || windows)
+//go:build unix || windows
 
 package termage
 
@@ -214,6 +214,7 @@ func (ctx *Context) LayerCapabilities() (LayerCapabilities, error) {
 		BehindBackground: caps&C.TERMAGE_LAYER_CAP_BEHIND_BACKGROUND != 0,
 		ImageStacking:    caps&C.TERMAGE_LAYER_CAP_IMAGE_STACKING != 0,
 		CellOcclusion:    caps&C.TERMAGE_LAYER_CAP_CELL_OCCLUSION != 0,
+		RasterOcclusion:  caps&C.TERMAGE_LAYER_CAP_RASTER_OCCLUSION != 0,
 	}
 	return out, nil
 }

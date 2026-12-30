@@ -1,5 +1,8 @@
 # Embed Termage in a terminal application
 
+For foreground menus and host-managed cleanup, see
+[Managed surfaces and foreground UI](surface-occlusion.md).
+
 For complete playback examples, see [Play video and animations](playback.md).
 
 Start with [drawing a still image](#draw-a-still-image). Your application owns

@@ -108,6 +108,22 @@ napi_value context_get_protocol(napi_env env, napi_callback_info info)
     return value;
 }
 
+napi_value context_get_layer_caps(napi_env env, napi_callback_info info)
+{
+    napi_value a[1], value;
+    size_t n = 1;
+    uint32_t caps;
+    if (napi_get_cb_info(env, info, &n, a, NULL, NULL) != napi_ok || !n)
+        return context_error(env, "getLayerCapabilities requires Context");
+    node_context *c = context_unwrap(env, a[0]);
+    termage_context *ctx = context_native(c);
+    if (!ctx || c->busy)
+        return context_error(env, "Context is closed or busy");
+    if (!context_status(env, termage_context_get_layer_caps(ctx, &caps)))
+        return NULL;
+    return napi_create_uint32(env, caps, &value) == napi_ok ? value : NULL;
+}
+
 static napi_value set_protocol(napi_env env, napi_callback_info info, int preferred)
 {
     napi_value a[2];

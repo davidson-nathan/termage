@@ -89,7 +89,8 @@ typedef enum termage_status {
     TERMAGE_STATUS_DECODE = 6,
     TERMAGE_STATUS_ENCODE = 7,
     TERMAGE_STATUS_PROTOCOL = 8,
-    TERMAGE_STATUS_WOULD_BLOCK = 9
+    TERMAGE_STATUS_WOULD_BLOCK = 9,
+    TERMAGE_STATUS_STALE = 10
 } termage_status;
 ```
 
@@ -827,6 +828,30 @@ the parent's output callback data. Surfaces sharing a parent must use serialized
 calls and non-overlapping rectangles. The surface inherits the parent's
 resolved protocol, geometry, sink and renderer settings when created. On
 failure, `*out` is left NULL.
+
+### `termage_surface_options`
+
+```c
+typedef struct termage_surface_options {
+    uint32_t struct_size;
+    uint32_t flags;
+    uint32_t cell_width_px, cell_height_px;
+} termage_surface_options;
+
+termage_status termage_surface_create_ex(termage_context *parent,
+                                        const termage_origin *origin,
+                                        const termage_placement *placement,
+                                        const termage_surface_options *options,
+                                        termage_surface **out);
+```
+
+Initialize options with `TERMAGE_SURFACE_OPTIONS_INIT`. Passing `NULL` to
+`termage_surface_create_ex` uses the same defaults as `termage_surface_create`.
+`TERMAGE_SURFACE_HOST_MANAGED` lets the host repaint reported damage.
+`TERMAGE_SURFACE_RASTER_CLIP` requires host management and host-verified uniform
+cell dimensions from 1 to 4096 pixels. It enables SIXEL clipping on supported
+direct transports. Add `TERMAGE_SURFACE_EXPERIMENTAL_ITERM2` to use experimental
+iTerm2 clipping instead. Raster clipping does not support placement pixel offsets.
 
 ### Synchronous frame submission
 

@@ -148,7 +148,7 @@ class Context:
         out=ffi.new("termage_image **")
         self._check(lib.termage_image_create_rgba(self._ptr,ffi.from_buffer(pixels),width,height,stride,out))
         return Image(out[0])
-    def surface(self, origin=None, placement=None):
+    def surface(self, origin=None, placement=None, *, policy=None):
         from .placement import Placement
         from .surface import Surface
         self._live()
@@ -156,7 +156,12 @@ class Context:
         if placement is None:
             placement=Placement(cols=1, rows=1)
         out=ffi.new("termage_surface **")
-        self._check(lib.termage_surface_create(self._ptr,o,placement._native(),out))
+        if policy is None:
+            self._check(lib.termage_surface_create(self._ptr,o,placement._native(),out))
+        else:
+            opts=ffi.new("termage_surface_options *", policy)
+            opts.struct_size=ffi.sizeof("termage_surface_options")
+            self._check(lib.termage_surface_create_ex(self._ptr,o,placement._native(),opts,out))
         return Surface(out[0],self)
 
 import os

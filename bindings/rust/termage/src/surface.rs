@@ -44,6 +44,44 @@ pub struct SurfaceOptions {
     pub placement: Placement,
 }
 
+/// Opt-in cleanup and raster clipping policy. Cell sizes must be verified by the host.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SurfacePolicy {
+    /// Leave text and raster restoration to the host.
+    pub host_managed: bool,
+    /// Enable positioned raster tiles when supported.
+    pub raster_clip: bool,
+    /// Permit experimental iTerm2 tiling.
+    pub experimental_iterm2: bool,
+    /// Verified uniform cell width in pixels.
+    pub cell_width_px: u32,
+    /// Verified uniform cell height in pixels.
+    pub cell_height_px: u32,
+}
+
+impl SurfacePolicy {
+    pub(crate) fn to_raw(self) -> sys::termage_surface_options {
+        sys::termage_surface_options {
+            struct_size: std::mem::size_of::<sys::termage_surface_options>() as u32,
+            flags: (if self.host_managed {
+                sys::TERMAGE_SURFACE_HOST_MANAGED
+            } else {
+                0
+            }) | (if self.raster_clip {
+                sys::TERMAGE_SURFACE_RASTER_CLIP
+            } else {
+                0
+            }) | (if self.experimental_iterm2 {
+                sys::TERMAGE_SURFACE_EXPERIMENTAL_ITERM2
+            } else {
+                0
+            }),
+            cell_width_px: self.cell_width_px,
+            cell_height_px: self.cell_height_px,
+        }
+    }
+}
+
 /// Successful surface submissions and cumulative output writer activity.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SurfaceStats {
@@ -92,6 +130,8 @@ pub struct LayerCapabilities {
     pub image_stacking: bool,
     /// Cell renderers can mask rectangular popups.
     pub cell_occlusion: bool,
+    /// Software raster clipping can be explicitly enabled with verified geometry.
+    pub raster_occlusion: bool,
 }
 
 impl LayerCapabilities {
@@ -106,6 +146,7 @@ impl LayerCapabilities {
             behind_background: bits & TERMAGE_LAYER_CAP_BEHIND_BACKGROUND != 0,
             image_stacking: bits & TERMAGE_LAYER_CAP_IMAGE_STACKING != 0,
             cell_occlusion: bits & TERMAGE_LAYER_CAP_CELL_OCCLUSION != 0,
+            raster_occlusion: bits & TERMAGE_LAYER_CAP_RASTER_OCCLUSION != 0,
         }
     }
 }
@@ -114,6 +155,7 @@ const TERMAGE_LAYER_CAP_BEHIND_TEXT: u32 = 1 << 0;
 const TERMAGE_LAYER_CAP_BEHIND_BACKGROUND: u32 = 1 << 1;
 const TERMAGE_LAYER_CAP_IMAGE_STACKING: u32 = 1 << 2;
 const TERMAGE_LAYER_CAP_CELL_OCCLUSION: u32 = 1 << 3;
+const TERMAGE_LAYER_CAP_RASTER_OCCLUSION: u32 = 1 << 4;
 
 /// A renderer that owns an independent terminal rectangle.
 ///
@@ -151,6 +193,31 @@ impl<'ctx> Surface<'ctx> {
         stride: u32,
         format: PixelFormat,
     ) -> Result<()> {
+        self.present_inner(pixels, width, height, stride, format, None)
+    }
+
+    /// Present only if the surface still has the supplied generation.
+    pub fn present_at_generation(
+        &mut self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+        stride: u32,
+        format: PixelFormat,
+        generation: u64,
+    ) -> Result<()> {
+        self.present_inner(pixels, width, height, stride, format, Some(generation))
+    }
+
+    fn present_inner(
+        &mut self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+        stride: u32,
+        format: PixelFormat,
+        generation: Option<u64>,
+    ) -> Result<()> {
         let channels = match format {
             PixelFormat::Rgb24 => 3usize,
             PixelFormat::Rgba32 | PixelFormat::Bgra32 => 4usize,
@@ -179,7 +246,12 @@ impl<'ctx> Surface<'ctx> {
         view.format = format as i32;
         // SAFETY: view borrows a validated packed pixel buffer for this
         // synchronous call only.
-        check(unsafe { sys::termage_surface_present(self.raw, &view) })
+        check(unsafe {
+            match generation {
+                Some(value) => sys::termage_surface_present_generation(self.raw, &view, value),
+                None => sys::termage_surface_present(self.raw, &view),
+            }
+        })
     }
 
     /// Present an RGBA8 frame on the host application's clock.
@@ -213,9 +285,9 @@ impl<'ctx> Surface<'ctx> {
     /// Replace the screen rectangles that sit in front of this surface.
     ///
     /// Cell renderers skip these cells on the next submission. Kitty accepts a
-    /// non-empty set as a no-op only while the surface sits behind colored
-    /// backgrounds; otherwise it returns [`Status::Unsupported`], as do Sixel
-    /// and iTerm2. Pass an empty slice to clear all occlusions.
+    /// non-empty set as a no-op behind colored backgrounds on a direct
+    /// connection. Sixel requires an explicit raster policy, and iTerm2
+    /// additionally requires experimental opt-in. An empty slice clears masks.
     pub fn set_occlusions(&mut self, rects: &[Rect]) -> Result<()> {
         let converted: Vec<sys::termage_rect> = rects.iter().map(|rect| rect.to_raw()).collect();
         let (ptr, count) = if converted.is_empty() {
@@ -237,6 +309,42 @@ impl<'ctx> Surface<'ctx> {
     /// the surface.
     pub fn set_layer(&mut self, layer: Layer) -> Result<()> {
         check(unsafe { sys::termage_surface_set_layer(self.raw, layer.to_raw()) })
+    }
+
+    /// Return the effective surface policy capability bits.
+    pub fn caps(&self) -> Result<u32> {
+        let mut value = 0;
+        check(unsafe { sys::termage_surface_get_caps(self.raw, &mut value) })?;
+        Ok(value)
+    }
+
+    /// Return the conservative host damage rectangle.
+    pub fn damage(&self) -> Result<Rect> {
+        let mut r = sys::termage_rect::default();
+        check(unsafe { sys::termage_surface_get_damage(self.raw, &mut r) })?;
+        Ok(Rect {
+            col: r.col,
+            row: r.row,
+            cols: r.cols,
+            rows: r.rows,
+        })
+    }
+
+    /// Acknowledge host damage after repainting.
+    pub fn ack_damage(&mut self) -> Result<()> {
+        check(unsafe { sys::termage_surface_ack_damage(self.raw) })
+    }
+
+    /// Update host-verified uniform cell geometry.
+    pub fn set_cell_size(&mut self, width: u32, height: u32) -> Result<()> {
+        check(unsafe { sys::termage_surface_set_cell_size(self.raw, width, height) })
+    }
+
+    /// Read the current surface generation.
+    pub fn generation(&self) -> Result<u64> {
+        let mut value = 0;
+        check(unsafe { sys::termage_surface_get_generation(self.raw, &mut value) })?;
+        Ok(value)
     }
 
     /// Return submission and writer totals since surface creation.

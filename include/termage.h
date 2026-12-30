@@ -67,7 +67,8 @@ extern "C"
         TERMAGE_STATUS_DECODE = 6,
         TERMAGE_STATUS_ENCODE = 7,
         TERMAGE_STATUS_PROTOCOL = 8,
-        TERMAGE_STATUS_WOULD_BLOCK = 9
+        TERMAGE_STATUS_WOULD_BLOCK = 9,
+        TERMAGE_STATUS_STALE = 10
     } termage_status;
 
     typedef enum termage_protocol
@@ -183,7 +184,9 @@ extern "C"
         TERMAGE_LAYER_CAP_BEHIND_TEXT = 1u << 0,       /* Kitty direct */
         TERMAGE_LAYER_CAP_BEHIND_BACKGROUND = 1u << 1, /* Kitty direct */
         TERMAGE_LAYER_CAP_IMAGE_STACKING = 1u << 2,    /* Kitty direct */
-        TERMAGE_LAYER_CAP_CELL_OCCLUSION = 1u << 3     /* Blockfit, Halfblock, Dot Cell */
+        TERMAGE_LAYER_CAP_CELL_OCCLUSION = 1u << 3,    /* Blockfit, Halfblock, Dot Cell */
+        /* Optional software raster clipping. Query the surface for activation. */
+        TERMAGE_LAYER_CAP_RASTER_OCCLUSION = 1u << 4
     } termage_layer_cap;
 
     typedef struct termage_context termage_context;
@@ -398,6 +401,29 @@ extern "C"
      * must outlive all surfaces. Serialize calls sharing a parent. Each surface
      * owns a non-overlapping rectangle and an independent renderer. */
     typedef struct termage_surface termage_surface;
+    /* Options for explicitly managed embedded surfaces. Zero flags retain the
+     * legacy cleanup policy. Raster clipping requires host-verified, uniform
+     * cell pixel dimensions and an unwrapped terminal transport. */
+    enum
+    {
+        TERMAGE_SURFACE_HOST_MANAGED = 1u << 0,
+        TERMAGE_SURFACE_RASTER_CLIP = 1u << 1,
+        TERMAGE_SURFACE_EXPERIMENTAL_ITERM2 = 1u << 2
+    };
+    typedef struct termage_surface_options
+    {
+        uint32_t struct_size;
+        uint32_t flags;
+        uint32_t cell_width_px, cell_height_px;
+    } termage_surface_options;
+#define TERMAGE_SURFACE_OPTIONS_INIT { (uint32_t)sizeof(termage_surface_options), 0U, 0U, 0U }
+
+    enum
+    {
+        TERMAGE_SURFACE_CAP_HOST_MANAGED = 1u << 0,
+        TERMAGE_SURFACE_CAP_RASTER_CLIP = 1u << 1,
+        TERMAGE_SURFACE_CAP_EXPERIMENTAL = 1u << 2
+    };
     typedef struct termage_surface_stats
     {
         uint64_t frames;
@@ -409,6 +435,27 @@ extern "C"
     TERMAGE_API termage_status termage_surface_create(termage_context *parent, const termage_origin *origin,
                                           const termage_placement *placement,
                                           termage_surface **out);
+    TERMAGE_API termage_status termage_surface_create_ex(termage_context *parent,
+        const termage_origin *origin, const termage_placement *placement,
+        const termage_surface_options *options, termage_surface **out);
+    TERMAGE_API termage_status termage_surface_get_caps(const termage_surface *surface,
+                                                       uint32_t *caps);
+    /* Conservative bounding rectangle of host content that may need repainting.
+     * Zero size means no pending damage. Query before destroying the surface.
+     * Acknowledgement only clears the report and never writes to the terminal. */
+    TERMAGE_API termage_status termage_surface_get_damage(const termage_surface *surface,
+                                                         termage_rect *damage);
+    TERMAGE_API termage_status termage_surface_ack_damage(termage_surface *surface);
+    /* Refresh host-verified uniform cell geometry after a terminal resize.
+     * The old footprint is cleared or reported according to the cleanup policy. */
+    TERMAGE_API termage_status termage_surface_set_cell_size(termage_surface *surface,
+        uint32_t width_px, uint32_t height_px);
+    /* Generation changes on mask, layer, geometry and clear operations.
+     * Calls must be serialized with other surface operations. */
+    TERMAGE_API termage_status termage_surface_get_generation(const termage_surface *surface,
+                                                               uint64_t *generation);
+    TERMAGE_API termage_status termage_surface_present_generation(termage_surface *surface,
+        const termage_frame_view *view, uint64_t generation);
     /* Synchronous presentation borrows pixels only during the call. The host
      * chooses presentation times. Frame PTS and duration are ignored. */
     TERMAGE_API termage_status termage_surface_present(termage_surface *surface,
@@ -423,7 +470,8 @@ extern "C"
      * them as a no-op when the surface sits behind colored backgrounds. */
     TERMAGE_API termage_status termage_surface_set_occlusions(termage_surface *surface,
                                                   const termage_rect *rects, size_t count);
-    /* Change only the stacking layer; geometry and renderer state are kept. */
+    /* Change stacking for subsequent submissions. Kitty re-creates its owned
+     * placement on the next presentation when the layer changes. */
     TERMAGE_API termage_status termage_surface_set_layer(termage_surface *surface, termage_layer layer);
     TERMAGE_API termage_status termage_surface_clear(termage_surface *surface);
     TERMAGE_API termage_status termage_surface_get_stats(const termage_surface *surface,

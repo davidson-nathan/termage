@@ -13,6 +13,8 @@ export const {
   TermageEncodeError,
   TermageProtocolError,
   Surface,
+  SurfacePolicyFlag,
+  LayerCapability,
   Animation,
   version,
   initTermage,

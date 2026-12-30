@@ -70,6 +70,37 @@ class Surface
         return m_surface == nullptr ? Status::InvalidArgument
                                     : FromCStatus(termage_surface_present(m_surface, &view));
     }
+    [[nodiscard]] Status PresentAtGeneration(const termage_frame_view &view, uint64_t generation) noexcept
+    {
+        return m_surface == nullptr ? Status::InvalidArgument
+            : FromCStatus(termage_surface_present_generation(m_surface, &view, generation));
+    }
+    [[nodiscard]] Result<uint32_t> GetCaps() const noexcept
+    {
+        uint32_t caps = 0;
+        const auto status = termage_surface_get_caps(m_surface, &caps);
+        return status == TERMAGE_STATUS_OK ? Result<uint32_t>(caps) : Result<uint32_t>(FromCStatus(status));
+    }
+    [[nodiscard]] Result<termage_rect> GetDamage() const noexcept
+    {
+        termage_rect damage{};
+        const auto status = termage_surface_get_damage(m_surface, &damage);
+        return status == TERMAGE_STATUS_OK ? Result<termage_rect>(damage) : Result<termage_rect>(FromCStatus(status));
+    }
+    [[nodiscard]] Status AckDamage() noexcept
+    {
+        return FromCStatus(termage_surface_ack_damage(m_surface));
+    }
+    [[nodiscard]] Status SetCellSize(uint32_t width, uint32_t height) noexcept
+    {
+        return FromCStatus(termage_surface_set_cell_size(m_surface, width, height));
+    }
+    [[nodiscard]] Result<uint64_t> GetGeneration() const noexcept
+    {
+        uint64_t generation = 0;
+        const auto status = termage_surface_get_generation(m_surface, &generation);
+        return status == TERMAGE_STATUS_OK ? Result<uint64_t>(generation) : Result<uint64_t>(FromCStatus(status));
+    }
     [[nodiscard]] Status Draw(const Image &image) noexcept
     {
         return m_surface == nullptr || !image.IsValid()
@@ -434,6 +465,24 @@ class Context
         Animation animation(handle);
         animation.Attach(this);
         return Result<Animation>(std::move(animation));
+    }
+
+    [[nodiscard]] Result<Surface> CreateSurfaceWithPolicy(const SurfaceOptions &options,
+                                                         const termage_surface_options &policy) noexcept
+    {
+        if (m_context == nullptr)
+            return Result<Surface>(Status::InvalidArgument);
+        const auto origin = options.origin.ToC();
+        const auto placement = options.placement.ToC();
+        termage_surface *handle = nullptr;
+        const auto status = termage_surface_create_ex(m_context, &origin, &placement, &policy, &handle);
+        if (status != TERMAGE_STATUS_OK)
+            return Result<Surface>(FromCStatus(status));
+        if (handle == nullptr)
+            return Result<Surface>(Status::OutOfMemory);
+        Surface surface(handle);
+        surface.Attach(this);
+        return Result<Surface>(std::move(surface));
     }
 
     [[nodiscard]] Result<Surface> CreateSurface(const SurfaceOptions &options) noexcept

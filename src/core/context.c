@@ -97,6 +97,18 @@ static bool Context_ResolveSixelScroller(void)
 #endif
 }
 
+/* Overrides can bypass detection. Treat multiplexer environment hints as
+ * uncertain even when no passthrough wrapper has been selected yet. */
+bool Context_HasDirectGraphics(const Context *context)
+{
+    const char *tmux = Platform_Getenv("TMUX");
+    const char *sty = Platform_Getenv("STY");
+    const char *term = Platform_Getenv("TERM");
+    return context != NULL && !context->tmuxWrap && !(tmux && tmux[0])
+           && !(sty && sty[0])
+           && !(term && (strncmp(term, "screen", 6U) == 0 || strncmp(term, "tmux", 4U) == 0));
+}
+
 static void Context_KittyGraphics_UnlinkImageEntry(KittyGraphicsLiveId *entry)
 {
     KittyGraphicsLiveId **cursor;

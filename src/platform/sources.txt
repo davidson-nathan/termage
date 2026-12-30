@@ -31,6 +31,7 @@ common src/core/errors.c
 common src/core/image.c
 common src/core/place.c
 common src/core/quantize.c
+common src/core/raster.c
 common src/core/scale.c
 common src/core/session.c
 common src/core/stream.c

@@ -1,7 +1,7 @@
 // Copyright 2026 Davidson Nathan
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build (unix || windows)
+//go:build unix || windows
 
 package termage
 
@@ -83,6 +83,9 @@ type LayerCapabilities struct {
 	ImageStacking bool
 	// CellOcclusion reports that cell renderers can mask rectangular popups.
 	CellOcclusion bool
+	// RasterOcclusion indicates optional software clipping. Activate it with
+	// host-verified cell dimensions on a surface. It does not imply safe erase.
+	RasterOcclusion bool
 }
 
 // SupportsForegroundUI reports whether opaque popups can stay in front of a

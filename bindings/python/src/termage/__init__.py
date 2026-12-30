@@ -10,6 +10,7 @@ from .enums import (
     LayerPlane,
     PixelFormat,
     Protocol,
+    SurfacePolicyFlag,
 )
 from .errors import (
     TermageClosedError,
@@ -20,6 +21,7 @@ from .errors import (
     TermageIoError,
     TermageOutOfMemoryError,
     TermageProtocolError,
+    TermageStaleError,
     TermageTimeoutError,
     TermageUnsupportedError,
     TermageWouldBlockError,
@@ -53,6 +55,7 @@ __all__ = [
     "Placement",
     "Protocol",
     "Surface",
+    "SurfacePolicyFlag",
     "TermageClosedError",
     "TermageDecodeError",
     "TermageEncodeError",
@@ -61,6 +64,7 @@ __all__ = [
     "TermageIoError",
     "TermageOutOfMemoryError",
     "TermageProtocolError",
+    "TermageStaleError",
     "TermageTimeoutError",
     "TermageUnsupportedError",
     "TermageWouldBlockError",

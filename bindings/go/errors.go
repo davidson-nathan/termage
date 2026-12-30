@@ -1,7 +1,7 @@
 // Copyright 2026 Davidson Nathan
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build (unix || windows)
+//go:build unix || windows
 
 package termage
 
@@ -28,6 +28,8 @@ var (
 	ErrProtocol = errors.New("termage: protocol error")
 	// ErrWouldBlock maps to TERMAGE_STATUS_WOULD_BLOCK.
 	ErrWouldBlock = errors.New("termage: would block")
+	// ErrStale indicates a frame belongs to an older surface generation.
+	ErrStale = errors.New("termage: stale surface generation")
 	// ErrClosed is returned when a method is called on a closed Context, Image,
 	// or Animation.
 	ErrClosed = errors.New("termage: closed")
