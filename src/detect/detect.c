@@ -1,3 +1,4 @@
+#include "platform/cells_windows.h"
 #include "detect/detect.h"
 
 #include "detect/probe.h"
@@ -880,7 +881,12 @@ termage_status termage_detect(termage_context *context, int tty_fd)
 #if TERMAGE_OS_WINDOWS
     if (!ctx->writeFn && Platform_IsTty(ctx->writeFd))
     {
-        if (!Platform_ConsoleReady(ctx->writeFd)) return TERMAGE_STATUS_UNSUPPORTED;
+        if (!(Native_Enabled(ctx) && (ctx->protocolOverride == TERMAGE_PROTOCOL_NONE
+                || ctx->protocolOverride == TERMAGE_PROTOCOL_HALFBLOCK
+                || ctx->protocolOverride == TERMAGE_PROTOCOL_BLOCKFIT
+                || ctx->protocolOverride == TERMAGE_PROTOCOL_DOT_CELL))
+            && !Platform_ConsoleReady(ctx->writeFd))
+            return TERMAGE_STATUS_UNSUPPORTED;
         env.sixelCandidate = env.windowsTerminalHint;
     }
 #endif

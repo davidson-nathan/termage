@@ -1,4 +1,5 @@
 #include "cell_common.h"
+#include "platform/cells_windows.h"
 
 #include <stdio.h>
 
@@ -326,3 +327,27 @@ termage_status CellCommon_AppendNextRow(Buffer *buffer, uint32_t cols)
     return Buffer_AppendCString(buffer, "\x1b" "D") ? TERMAGE_STATUS_OK
                                                        : TERMAGE_STATUS_OUT_OF_MEMORY;
 }
+
+#if TERMAGE_OS_WINDOWS
+termage_status CellCommon_DrawNativeChanged(Context *context, uint32_t col, uint32_t row,
+                                 uint32_t cols, uint32_t rows, const termage_cell *current,
+                                 const termage_cell *previous, bool previousValid, bool braille)
+{
+    NativeCells frame;
+    termage_status status = Native_Begin(&frame, context, col, row, cols, rows);
+    if (status != TERMAGE_STATUS_OK) return status;
+    for (uint32_t y = 0; y < rows; ++y)
+        for (uint32_t x = 0; x < cols; ++x)
+        {
+            size_t index = (size_t)y * cols + x;
+            const termage_cell *cell = &current[index];
+            if (Context_Occluded(context, col + x, row + y)
+                || (previousValid && CellCommon_CellEqual(cell, &previous[index])))
+                continue;
+            Native_Put(&frame, x, y, braille ? 0x2800U + (cell->fg >> 24) : 0x2580U,
+                       braille ? cell->fg & 0xffffffU : cell->fg, cell->bg);
+        }
+    return Native_End(&frame, false);
+}
+
+#endif

@@ -1,3 +1,4 @@
+#include "platform/cells_windows.h"
 #include "core.h"
 
 #include "cell_common.h"
@@ -248,6 +249,21 @@ static termage_status DotCell_DrawSession(Context *context, const Image *image)
         }
     }
 
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        status = CellCommon_DrawNativeChanged(context, left + 1U, top + 1U, cols, rows,
+                                    context->dotCellCurrentCells, context->dotCellPreviousCells,
+                                    context->dotCellPreviousValid, true);
+        if (status == TERMAGE_STATUS_OK)
+        {
+            memcpy(context->dotCellPreviousCells, context->dotCellCurrentCells,
+                   context->dotCellCellCount * sizeof(termage_cell));
+            context->dotCellPreviousValid = !protectedCell;
+        }
+        return status;
+    }
+#endif
     context->dotCellLastOutputBytes = 0U;
     if (changed == 0U)
     {
@@ -398,6 +414,9 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
     status = Place_ComputeDraw(placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
+#if TERMAGE_OS_WINDOWS
+    if (!Native_Enabled(context))
+#endif
     status = Place_EmitCursorOrigin(context, placement, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
@@ -443,6 +462,27 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
                                  || placement->padding.bottom || placement->padding.left)
                                     ? result.cellRow - 1U
                                     : 0U);
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        NativeCells native;
+        status = Native_Begin(&native, context, left + 1U, top + 1U, result.cellCols, result.cellRows);
+        if (status != TERMAGE_STATUS_OK) goto done;
+        for (uint32_t y = 0; y < result.cellRows; ++y)
+            for (uint32_t x = 0; x < result.cellCols; ++x)
+            {
+                uint8_t bg[3], fg[3];
+                uint32_t glyph;
+                if (Context_Occluded(context, left + x + 1U, top + y + 1U)) continue;
+                DotCell_EncodeCell(&scaled, x * grid, y * grid, grid,
+                                   context->cellResolution == TERMAGE_CELL_RESOLUTION_LOW, bg, fg, &glyph);
+                Native_Put(&native, x, y, glyph, ((uint32_t)fg[0]<<16)|((uint32_t)fg[1]<<8)|fg[2],
+                           ((uint32_t)bg[0]<<16)|((uint32_t)bg[1]<<8)|bg[2]);
+            }
+        status = Native_End(&native, !context->embedded && !context->rendererSubmitting);
+        goto done;
+    }
+#endif
     bool anchorRows = context->rendererSubmitting && !context->embedded;
     for (uint32_t row = 0U; row < result.cellRows; ++row)
     {
@@ -541,6 +581,10 @@ done:
 
 static termage_status DotCell_ClearScreen(Context *context)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, 1, 1, 0, 0, true, &nativeStatus))
+        return nativeStatus;
+
     return context == NULL ? TERMAGE_STATUS_INVALID_ARGUMENT
                            : Context_Emit(context, "\x1b[2J\x1b[H", 7U);
 }
@@ -548,6 +592,10 @@ static termage_status DotCell_ClearScreen(Context *context)
 static termage_status DotCell_ClearRegion(Context *context, uint32_t col, uint32_t row,
                                           uint32_t cols, uint32_t rows)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, col, row, cols, rows, false, &nativeStatus))
+        return nativeStatus;
+
     if (context == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     for (uint32_t index = 0U; index < rows; ++index)

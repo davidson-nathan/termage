@@ -1,4 +1,5 @@
 #include "platform/io.h"
+#include "platform/cells_windows.h"
 #include "platform/terminal.h"
 #include "platform/time.h"
 #include "detect/detect.h"
@@ -169,8 +170,129 @@ static int Test_Utf8File(void)
     return 0;
 }
 
+static int Test_NativeCells(void)
+{
+    HANDLE buffer = CreateConsoleScreenBuffer(GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CONSOLE_TEXTMODE_BUFFER, NULL);
+    /* Headless test runners may have no console. */
+    if (buffer == INVALID_HANDLE_VALUE) return 0;
+    int fd = _open_osfhandle((intptr_t)buffer, _O_TEXT);
+    CHECK(fd >= 0);
+    termage_config config = {0};
+    termage_context *ctx = NULL;
+    NativeCells frame;
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    WCHAR glyph = 0;
+    DWORD n = 0;
+    config.write_fd = fd;
+    config.protocol_override = TERMAGE_PROTOCOL_HALFBLOCK;
+    CHECK(termage_context_create(&ctx, &config) == TERMAGE_STATUS_OK);
+    CHECK(GetConsoleScreenBufferInfo(buffer, &info));
+    ((Context *)ctx)->embedded = true;
+    CHECK(Native_Begin(&frame, (Context *)ctx, 1, 1, 2, 1) == TERMAGE_STATUS_OK);
+    Native_Put(&frame, 0, 0, 0x2580U, 0xff0000U, 0x0000ffU);
+    CHECK(Native_End(&frame, false) == TERMAGE_STATUS_OK);
+    COORD pos = {info.srWindow.Left, info.srWindow.Top};
+    CHECK(ReadConsoleOutputCharacterW(buffer, &glyph, 1, pos, &n) && n == 1 && glyph == 0x2580);
+    CHECK(Native_Clear((Context *)ctx, 1, 1, 1, 1, false) == TERMAGE_STATUS_OK);
+    CHECK(ReadConsoleOutputCharacterW(buffer, &glyph, 1, pos, &n) && glyph == L' ');
+    termage_context_destroy(ctx);
+    CHECK(_close(fd) == 0);
+    return 0;
+}
+
+/* Optional CI capture of the actual console buffer after public API draws. */
+static int Test_VisualCapture(const char *directory)
+{
+    HANDLE buffer = CreateConsoleScreenBuffer(GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CONSOLE_TEXTMODE_BUFFER, NULL);
+    if (buffer == INVALID_HANDLE_VALUE)
+    {
+        CHECK(AllocConsole() || GetLastError() == ERROR_ACCESS_DENIED);
+        buffer = CreateConsoleScreenBuffer(GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CONSOLE_TEXTMODE_BUFFER, NULL);
+    }
+    CHECK(buffer != INVALID_HANDLE_VALUE);
+    int fd = _open_osfhandle((intptr_t)buffer, _O_TEXT);
+    CHECK(fd >= 0);
+    const int protocols[] = {TERMAGE_PROTOCOL_HALFBLOCK, TERMAGE_PROTOCOL_BLOCKFIT,
+                             TERMAGE_PROTOCOL_DOT_CELL};
+    const char *names[] = {"halfblock", "blockfit", "dot-cell"};
+    unsigned char rgba[32 * 32 * 4];
+    for (unsigned y = 0; y < 32; ++y)
+        for (unsigned x = 0; x < 32; ++x)
+        {
+            size_t i = (y * 32 + x) * 4;
+            rgba[i] = (unsigned char)(x * 8);
+            rgba[i+1] = (unsigned char)(y * 8);
+            rgba[i+2] = (unsigned char)(((x / 8 + y / 8) % 2) * 255);
+            rgba[i+3] = 255;
+        }
+    for (unsigned k = 0; k < 3; ++k)
+    {
+        termage_config config = {0};
+        termage_context *ctx = NULL;
+        termage_image *image = NULL;
+        termage_origin origin = {0};
+        termage_placement placement = {0};
+        CONSOLE_SCREEN_BUFFER_INFOEX info = {0};
+        CHAR_INFO cells[16 * 8];
+        COORD size = {16, 8}, zero = {0, 0};
+        SMALL_RECT rect;
+        char path[4096];
+        FILE *out;
+        config.write_fd = fd;
+        config.protocol_override = protocols[k];
+        CHECK(termage_context_create(&ctx, &config) == TERMAGE_STATUS_OK);
+        CHECK(termage_set_origin(ctx, &origin) == TERMAGE_STATUS_OK);
+        CHECK(termage_image_create_rgba(ctx, rgba, 32, 32, 128, &image) == TERMAGE_STATUS_OK);
+        placement.cols = 16;
+        placement.rows = 8;
+        CHECK(termage_draw(ctx, image, &placement) == TERMAGE_STATUS_OK);
+        info.cbSize = sizeof info;
+        CHECK(GetConsoleScreenBufferInfoEx(buffer, &info));
+        rect.Left = info.srWindow.Left; rect.Top = info.srWindow.Top;
+        rect.Right = rect.Left + 15; rect.Bottom = rect.Top + 7;
+        SMALL_RECT expected = rect;
+        CHECK(ReadConsoleOutputW(buffer, cells, size, zero, &rect));
+        CHECK(rect.Left == expected.Left && rect.Top == expected.Top &&
+              rect.Right == expected.Right && rect.Bottom == expected.Bottom);
+        CHECK(snprintf(path, sizeof path, "%s/%s.json", directory, names[k]) > 0);
+        out = fopen(path, "wb");
+        CHECK(out != NULL);
+        fprintf(out, "{\"palette\":[");
+        for (unsigned i = 0; i < 16; ++i)
+            fprintf(out, "%s[%u,%u,%u]", i ? "," : "", GetRValue(info.ColorTable[i]),
+                    GetGValue(info.ColorTable[i]), GetBValue(info.ColorTable[i]));
+        fprintf(out, "],\"rows\":[");
+        unsigned colored = 0;
+        for (unsigned y = 0; y < 8; ++y)
+        {
+            fprintf(out, "%s[", y ? "," : "");
+            for (unsigned x = 0; x < 16; ++x)
+            {
+                CHAR_INFO c = cells[y * 16 + x];
+                if ((c.Attributes & 15) != ((c.Attributes >> 4) & 15)) ++colored;
+                fprintf(out, "%s[%u,%u]", x ? "," : "", (unsigned)c.Char.UnicodeChar,
+                        (unsigned)c.Attributes);
+            }
+            fprintf(out, "]");
+        }
+        fprintf(out, "]}");
+        CHECK(fclose(out) == 0);
+        CHECK(colored > 0);
+        termage_image_destroy(image);
+        termage_context_destroy(ctx);
+    }
+    CHECK(_close(fd) == 0);
+    return 0;
+}
+
 int main(void)
 {
+    const char *capture = getenv("TERMAGE_VISUAL_CAPTURE");
+    if (capture) return Test_VisualCapture(capture);
+    CHECK(Test_NativeCells() == 0);
     CHECK(Test_Detection() == 0);
     CHECK(Test_Output() == 0);
     CHECK(Test_Redirection() == 0);

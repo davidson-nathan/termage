@@ -35,6 +35,24 @@ jobs:
       - name: Build, test, install and link consumers
         shell: cmd
         run: scripts\ci-windows.cmd
+      - name: Capture Windows console rendering
+        shell: pwsh
+        run: |
+          python -m pip install Pillow
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force build/windows-visual | Out-Null
+          $env:TERMAGE_WINDOWS_OUTPUT = "native"
+          $env:TERMAGE_VISUAL_CAPTURE = "$PWD/build/windows-visual"
+          & build/windows/tests/test_windows.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/windows-visual-preview.py build/windows-visual
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload Windows console previews
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-console-rendering
+          path: build/windows-visual/
+          if-no-files-found: error
       - name: Rust contracts
         run: |
           cargo test --manifest-path bindings/rust/Cargo.toml

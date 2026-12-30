@@ -172,6 +172,34 @@ host-fed responses or explicit overrides when available and otherwise use the
 detection returns UNSUPPORTED. The library does not read console input to
 discover capabilities. Font coverage and color depth affect text fidelity.
 
+### Windows cell output
+
+Halfblock, BlockFit and Dot-cell can use the native console screen buffer API.
+Set `TERMAGE_WINDOWS_OUTPUT` to select the output method.
+
+| Value | Behavior |
+| --- | --- |
+| `auto` (default) | Uses native cell output on Windows console handles. |
+| `native` | Uses `WriteConsoleOutputW` for cell renderers on a console handle. |
+| `vt` | Uses the existing VT encoder and writer. |
+
+For example, in CMD:
+
+```bat
+set TERMAGE_PROTOCOL=blockfit
+set TERMAGE_WINDOWS_OUTPUT=native
+showpng image.png
+```
+
+Native output maps colors to the console's current 16-entry palette. It preserves
+the palette and requires suitable glyph coverage. SIXEL continues to use VT
+output. The setting has no effect on redirected descriptors or callbacks, which
+retain their encoded byte streams. Unknown values use VT output. Clear the
+setting with `set TERMAGE_WINDOWS_OUTPUT=` to restore the default.
+
+Native output uses the console’s 16-color palette. Select `vt` for truecolor
+output on terminals that support it.
+
 For reliable output, choose a font with the required block and Braille glyphs.
 If automatic selection produces a renderer your terminal cannot display, set
 `TERMAGE_PROTOCOL=blockfit` or select another supported text renderer.

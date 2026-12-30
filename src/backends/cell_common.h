@@ -2,9 +2,16 @@
 #define TERMAGE_CELL_COMMON_H
 
 #include "core.h"
+#include "platform/platform.h"
 #include "core/color.h"
 
 typedef TermageColorSpec CellColorSpec;
+
+#if TERMAGE_OS_WINDOWS
+termage_status CellCommon_DrawNativeChanged(Context *context, uint32_t col, uint32_t row,
+                                            uint32_t cols, uint32_t rows, const termage_cell *current,
+                                            const termage_cell *previous, bool previousValid, bool braille);
+#endif
 
 void CellCommon_AverageSpan(const Image *sample, uint32_t x0, uint32_t x1, uint32_t y,
                             uint8_t *outRgb);

@@ -584,6 +584,63 @@ extern "C"
 #include <stdarg.h>
 #include <inttypes.h>
 
+/* ---- src/platform/platform.h ---- */
+#ifndef TERMAGE_PLATFORM_H
+#define TERMAGE_PLATFORM_H
+
+#define TERMAGE_OS_WINDOWS 0
+#define TERMAGE_OS_LINUX 0
+#define TERMAGE_OS_MACOS 0
+#define TERMAGE_OS_UNIX_GENERIC 0
+#define TERMAGE_TARGET_EMSCRIPTEN 0
+#if defined(__EMSCRIPTEN__)
+#undef TERMAGE_TARGET_EMSCRIPTEN
+#define TERMAGE_TARGET_EMSCRIPTEN 1
+#elif defined(_WIN32)
+#undef TERMAGE_OS_WINDOWS
+#define TERMAGE_OS_WINDOWS 1
+#elif defined(__APPLE__)
+#include <TargetConditionals.h>
+#if !TARGET_OS_OSX || TARGET_OS_MACCATALYST
+#error "Termage supports macOS, not other Apple targets"
+#endif
+#undef TERMAGE_OS_MACOS
+#define TERMAGE_OS_MACOS 1
+#elif defined(TERMAGE_TEST_GENERIC) && defined(__linux__) && !defined(__ANDROID__)
+/* Compile-only portability checks on Linux. Never enabled by normal builds. */
+#undef TERMAGE_OS_UNIX_GENERIC
+#define TERMAGE_OS_UNIX_GENERIC 1
+#elif defined(__linux__) && !defined(__ANDROID__)
+#undef TERMAGE_OS_LINUX
+#define TERMAGE_OS_LINUX 1
+#elif (defined(__unix__) || defined(__unix) || defined(__QNX__)) && !defined(__ANDROID__) && !defined(__CYGWIN__) && !defined(__MSYS__)
+#undef TERMAGE_OS_UNIX_GENERIC
+#define TERMAGE_OS_UNIX_GENERIC 1
+#else
+#error "Unsupported Termage operating system"
+#endif
+
+#define TERMAGE_OS_POSIX (TERMAGE_OS_LINUX || TERMAGE_OS_MACOS || TERMAGE_OS_UNIX_GENERIC)
+/* Standalone generic builds opt into extensions only after checking the SDK. */
+#ifndef TERMAGE_UNIX_WINSIZE
+#define TERMAGE_UNIX_WINSIZE 0
+#endif
+#ifndef TERMAGE_UNIX_WINSIZE_PIXELS
+#define TERMAGE_UNIX_WINSIZE_PIXELS 0
+#endif
+#ifndef TERMAGE_UNIX_CURSOR_QUERY
+#define TERMAGE_UNIX_CURSOR_QUERY 0
+#endif
+#ifndef TERMAGE_UNIX_STAT_TIM
+#define TERMAGE_UNIX_STAT_TIM 0
+#endif
+/* Emscripten provides the POSIX compatibility APIs used by the browser build. */
+#define TERMAGE_HAS_POSIX_COMPAT (TERMAGE_OS_POSIX || TERMAGE_TARGET_EMSCRIPTEN)
+#if TERMAGE_OS_WINDOWS + TERMAGE_OS_LINUX + TERMAGE_OS_MACOS + TERMAGE_OS_UNIX_GENERIC + TERMAGE_TARGET_EMSCRIPTEN != 1
+#error "Exactly one Termage target must be selected"
+#endif
+#endif
+
 /* ---- src/platform/file.h ---- */
 #ifndef TERMAGE_PLATFORM_FILE_H
 #define TERMAGE_PLATFORM_FILE_H
@@ -1433,6 +1490,56 @@ extern "C"
 
 #endif /* TERMAGE_INTERNAL_H */
 
+/* ---- src/platform/cells_windows.h ---- */
+#ifndef TERMAGE_CELLS_WINDOWS_H
+#define TERMAGE_CELLS_WINDOWS_H
+#if TERMAGE_OS_WINDOWS
+#include <windows.h>
+
+typedef struct NativeCells
+{
+    HANDLE handle;
+    CHAR_INFO *cells;
+    unsigned char *used;
+    COLORREF palette[16];
+    int x, y, cols, rows;
+    int cursorX, cursorY;
+    SMALL_RECT viewport;
+} NativeCells;
+
+bool Native_Enabled(const Context *context);
+termage_status Native_Begin(NativeCells *frame, Context *context, uint32_t col,
+                            uint32_t row, uint32_t cols, uint32_t rows);
+void Native_Put(NativeCells *frame, uint32_t col, uint32_t row, uint32_t glyph,
+                uint32_t fg, uint32_t bg);
+termage_status Native_Clear(Context *context, uint32_t col, uint32_t row, uint32_t cols, uint32_t rows, bool screen);
+termage_status Native_End(NativeCells *frame, bool advance);
+#endif
+
+/* Return whether the native console handled the request. */
+static inline bool Native_TryClear(Context *context, uint32_t col, uint32_t row,
+                                   uint32_t cols, uint32_t rows, bool screen,
+                                   termage_status *status)
+{
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        *status = Native_Clear(context, col, row, cols, rows, screen);
+        return true;
+    }
+#else
+    (void)context;
+    (void)col;
+    (void)row;
+    (void)cols;
+    (void)rows;
+    (void)screen;
+    (void)status;
+#endif
+    return false;
+}
+#endif
+
 /* ---- src/backends/blockfit.h ---- */
 #ifndef TERMAGE_BLOCKFIT_H
 #define TERMAGE_BLOCKFIT_H
@@ -1476,6 +1583,12 @@ void Color_ToSpec16(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec);
 
 
 typedef TermageColorSpec CellColorSpec;
+
+#if TERMAGE_OS_WINDOWS
+termage_status CellCommon_DrawNativeChanged(Context *context, uint32_t col, uint32_t row,
+                                            uint32_t cols, uint32_t rows, const termage_cell *current,
+                                            const termage_cell *previous, bool previousValid, bool braille);
+#endif
 
 void CellCommon_AverageSpan(const Image *sample, uint32_t x0, uint32_t x1, uint32_t y,
                             uint8_t *outRgb);
@@ -1690,63 +1803,6 @@ termage_status File_Read(const char *path, uint8_t **outData,
 #endif
 
 #endif /* TERMAGE_CODEC_H */
-
-/* ---- src/platform/platform.h ---- */
-#ifndef TERMAGE_PLATFORM_H
-#define TERMAGE_PLATFORM_H
-
-#define TERMAGE_OS_WINDOWS 0
-#define TERMAGE_OS_LINUX 0
-#define TERMAGE_OS_MACOS 0
-#define TERMAGE_OS_UNIX_GENERIC 0
-#define TERMAGE_TARGET_EMSCRIPTEN 0
-#if defined(__EMSCRIPTEN__)
-#undef TERMAGE_TARGET_EMSCRIPTEN
-#define TERMAGE_TARGET_EMSCRIPTEN 1
-#elif defined(_WIN32)
-#undef TERMAGE_OS_WINDOWS
-#define TERMAGE_OS_WINDOWS 1
-#elif defined(__APPLE__)
-#include <TargetConditionals.h>
-#if !TARGET_OS_OSX || TARGET_OS_MACCATALYST
-#error "Termage supports macOS, not other Apple targets"
-#endif
-#undef TERMAGE_OS_MACOS
-#define TERMAGE_OS_MACOS 1
-#elif defined(TERMAGE_TEST_GENERIC) && defined(__linux__) && !defined(__ANDROID__)
-/* Compile-only portability checks on Linux. Never enabled by normal builds. */
-#undef TERMAGE_OS_UNIX_GENERIC
-#define TERMAGE_OS_UNIX_GENERIC 1
-#elif defined(__linux__) && !defined(__ANDROID__)
-#undef TERMAGE_OS_LINUX
-#define TERMAGE_OS_LINUX 1
-#elif (defined(__unix__) || defined(__unix) || defined(__QNX__)) && !defined(__ANDROID__) && !defined(__CYGWIN__) && !defined(__MSYS__)
-#undef TERMAGE_OS_UNIX_GENERIC
-#define TERMAGE_OS_UNIX_GENERIC 1
-#else
-#error "Unsupported Termage operating system"
-#endif
-
-#define TERMAGE_OS_POSIX (TERMAGE_OS_LINUX || TERMAGE_OS_MACOS || TERMAGE_OS_UNIX_GENERIC)
-/* Standalone generic builds opt into extensions only after checking the SDK. */
-#ifndef TERMAGE_UNIX_WINSIZE
-#define TERMAGE_UNIX_WINSIZE 0
-#endif
-#ifndef TERMAGE_UNIX_WINSIZE_PIXELS
-#define TERMAGE_UNIX_WINSIZE_PIXELS 0
-#endif
-#ifndef TERMAGE_UNIX_CURSOR_QUERY
-#define TERMAGE_UNIX_CURSOR_QUERY 0
-#endif
-#ifndef TERMAGE_UNIX_STAT_TIM
-#define TERMAGE_UNIX_STAT_TIM 0
-#endif
-/* Emscripten provides the POSIX compatibility APIs used by the browser build. */
-#define TERMAGE_HAS_POSIX_COMPAT (TERMAGE_OS_POSIX || TERMAGE_TARGET_EMSCRIPTEN)
-#if TERMAGE_OS_WINDOWS + TERMAGE_OS_LINUX + TERMAGE_OS_MACOS + TERMAGE_OS_UNIX_GENERIC + TERMAGE_TARGET_EMSCRIPTEN != 1
-#error "Exactly one Termage target must be selected"
-#endif
-#endif
 
 /* ---- src/detect/resp_parser.h ---- */
 #ifndef TERMAGE_RESP_PARSER_H
@@ -39932,6 +39988,26 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
                 context->blockfitPreviousSampleCells[cellIndex] = 1U;
         }
     }
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        NativeCells frame;
+        status = Native_Begin(&frame, context, originCol, originRow, cols, rows);
+        if (status != TERMAGE_STATUS_OK) goto done;
+        for (index = 0; index < cellCount; ++index)
+        {
+            uint32_t x = (uint32_t)(index % cols), y = (uint32_t)(index / cols);
+            const termage_cell *cell = &current[index];
+            if (!Context_Occluded(context, originCol + x, originRow + y)
+                && !(session && context->blockfitPreviousValid
+                     && CellCommon_CellEqual(cell, &context->blockfitPreviousCells[index])))
+                Native_Put(&frame, x, y, candidates[cell->fg >> 24].codepoint,
+                           cell->fg & 0xffffffU, cell->bg);
+        }
+        status = Native_End(&frame, !session && !context->embedded);
+        goto emitted;
+    }
+#endif
     Buffer_Clear(&context->blockfitFrame);
     if (!session && !context->embedded && (originRow > 1U || originCol > 1U))
     {
@@ -40055,6 +40131,9 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     status = context->blockfitFrame.count == 0U
                  ? TERMAGE_STATUS_OK
                  : Context_Emit(context, context->blockfitFrame.data, context->blockfitFrame.count);
+#if TERMAGE_OS_WINDOWS
+emitted:
+#endif
     if (status == TERMAGE_STATUS_OK && session)
     {
         memcpy(context->blockfitPreviousCells, current, cellCount * sizeof *current);
@@ -40263,6 +40342,10 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
 
 static termage_status Blockfit_ClearScreen(Context *context)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, 1, 1, 0, 0, true, &nativeStatus))
+        return nativeStatus;
+
     return context == NULL ? TERMAGE_STATUS_INVALID_ARGUMENT
                            : Context_Emit(context, "\x1b[2J\x1b[H", 7U);
 }
@@ -40270,6 +40353,10 @@ static termage_status Blockfit_ClearScreen(Context *context)
 static termage_status Blockfit_ClearRegion(Context *context, uint32_t col, uint32_t row,
                                            uint32_t cols, uint32_t rows)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, col, row, cols, rows, false, &nativeStatus))
+        return nativeStatus;
+
     if (context == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     if (cols == 0U || rows == 0U)
@@ -40637,6 +40724,30 @@ termage_status CellCommon_AppendNextRow(Buffer *buffer, uint32_t cols)
                                                        : TERMAGE_STATUS_OUT_OF_MEMORY;
 }
 
+#if TERMAGE_OS_WINDOWS
+termage_status CellCommon_DrawNativeChanged(Context *context, uint32_t col, uint32_t row,
+                                 uint32_t cols, uint32_t rows, const termage_cell *current,
+                                 const termage_cell *previous, bool previousValid, bool braille)
+{
+    NativeCells frame;
+    termage_status status = Native_Begin(&frame, context, col, row, cols, rows);
+    if (status != TERMAGE_STATUS_OK) return status;
+    for (uint32_t y = 0; y < rows; ++y)
+        for (uint32_t x = 0; x < cols; ++x)
+        {
+            size_t index = (size_t)y * cols + x;
+            const termage_cell *cell = &current[index];
+            if (Context_Occluded(context, col + x, row + y)
+                || (previousValid && CellCommon_CellEqual(cell, &previous[index])))
+                continue;
+            Native_Put(&frame, x, y, braille ? 0x2800U + (cell->fg >> 24) : 0x2580U,
+                       braille ? cell->fg & 0xffffffU : cell->fg, cell->bg);
+        }
+    return Native_End(&frame, false);
+}
+
+#endif
+
 /* ---- src/backends/dot_cell.c ---- */
 
 
@@ -40884,6 +40995,21 @@ static termage_status DotCell_DrawSession(Context *context, const Image *image)
         }
     }
 
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        status = CellCommon_DrawNativeChanged(context, left + 1U, top + 1U, cols, rows,
+                                    context->dotCellCurrentCells, context->dotCellPreviousCells,
+                                    context->dotCellPreviousValid, true);
+        if (status == TERMAGE_STATUS_OK)
+        {
+            memcpy(context->dotCellPreviousCells, context->dotCellCurrentCells,
+                   context->dotCellCellCount * sizeof(termage_cell));
+            context->dotCellPreviousValid = !protectedCell;
+        }
+        return status;
+    }
+#endif
     context->dotCellLastOutputBytes = 0U;
     if (changed == 0U)
     {
@@ -41034,6 +41160,9 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
     status = Place_ComputeDraw(placement, &input, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
+#if TERMAGE_OS_WINDOWS
+    if (!Native_Enabled(context))
+#endif
     status = Place_EmitCursorOrigin(context, placement, &result);
     if (status != TERMAGE_STATUS_OK)
         return status;
@@ -41079,6 +41208,27 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
                                  || placement->padding.bottom || placement->padding.left)
                                     ? result.cellRow - 1U
                                     : 0U);
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        NativeCells native;
+        status = Native_Begin(&native, context, left + 1U, top + 1U, result.cellCols, result.cellRows);
+        if (status != TERMAGE_STATUS_OK) goto done;
+        for (uint32_t y = 0; y < result.cellRows; ++y)
+            for (uint32_t x = 0; x < result.cellCols; ++x)
+            {
+                uint8_t bg[3], fg[3];
+                uint32_t glyph;
+                if (Context_Occluded(context, left + x + 1U, top + y + 1U)) continue;
+                DotCell_EncodeCell(&scaled, x * grid, y * grid, grid,
+                                   context->cellResolution == TERMAGE_CELL_RESOLUTION_LOW, bg, fg, &glyph);
+                Native_Put(&native, x, y, glyph, ((uint32_t)fg[0]<<16)|((uint32_t)fg[1]<<8)|fg[2],
+                           ((uint32_t)bg[0]<<16)|((uint32_t)bg[1]<<8)|bg[2]);
+            }
+        status = Native_End(&native, !context->embedded && !context->rendererSubmitting);
+        goto done;
+    }
+#endif
     bool anchorRows = context->rendererSubmitting && !context->embedded;
     for (uint32_t row = 0U; row < result.cellRows; ++row)
     {
@@ -41177,6 +41327,10 @@ done:
 
 static termage_status DotCell_ClearScreen(Context *context)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, 1, 1, 0, 0, true, &nativeStatus))
+        return nativeStatus;
+
     return context == NULL ? TERMAGE_STATUS_INVALID_ARGUMENT
                            : Context_Emit(context, "\x1b[2J\x1b[H", 7U);
 }
@@ -41184,6 +41338,10 @@ static termage_status DotCell_ClearScreen(Context *context)
 static termage_status DotCell_ClearRegion(Context *context, uint32_t col, uint32_t row,
                                           uint32_t cols, uint32_t rows)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, col, row, cols, rows, false, &nativeStatus))
+        return nativeStatus;
+
     if (context == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     for (uint32_t index = 0U; index < rows; ++index)
@@ -41596,6 +41754,22 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
         return status;
     }
 
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        status = CellCommon_DrawNativeChanged(context, context->rendererTargetCellCol,
+                                    context->rendererTargetCellRow, context->rendererTargetCellCols,
+                                    context->rendererTargetCellRows, context->halfblockCurrentCells,
+                                    context->halfblockPreviousCells, context->halfblockPreviousValid, false);
+        if (status == TERMAGE_STATUS_OK)
+        {
+            memcpy(context->halfblockPreviousCells, context->halfblockCurrentCells,
+                   context->halfblockCellCount * sizeof(termage_cell));
+            context->halfblockPreviousValid = true;
+        }
+        return status;
+    }
+#endif
     if (!context->halfblockPreviousValid)
     {
         changed = context->halfblockCellCount;
@@ -41881,6 +42055,30 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
     memset(&lastFg, 0, sizeof lastFg);
     memset(&lastBg, 0, sizeof lastBg);
 
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        NativeCells frame;
+        bool padded = placement->padding.top || placement->padding.right ||
+                      placement->padding.bottom || placement->padding.left;
+        uint32_t left = context->embedded ? context->origin.col + (padded ? placeOut.cellCol : 1U) : (padded ? placeOut.cellCol : 1U);
+        uint32_t top = context->embedded ? context->origin.row + (padded ? placeOut.cellRow : 1U) : (padded ? placeOut.cellRow : 1U);
+        status = Native_Begin(&frame, context, left, top, placeOut.cellCols, placeOut.cellRows);
+        if (status != TERMAGE_STATUS_OK) { Image_Destroy(sample); return status; }
+        for (uint32_t y = 0; y < placeOut.cellRows; ++y)
+            for (uint32_t x = 0; x < placeOut.cellCols; ++x)
+            {
+                uint8_t upper[3], lower[3];
+                CellCommon_AverageSpan(sample, x * cellW, (x + 1U) * cellW, y * 2U, upper);
+                CellCommon_AverageSpan(sample, x * cellW, (x + 1U) * cellW, y * 2U + 1U, lower);
+                if (!Context_Occluded(context, left + x, top + y))
+                    Native_Put(&frame, x, y, 0x2580U, Halfblock_PackRgb(upper), Halfblock_PackRgb(lower));
+            }
+        status = Native_End(&frame, !context->embedded);
+        Image_Destroy(sample);
+        return status;
+    }
+#endif
     status = Place_EmitCursorOrigin(context, placement, &placeOut);
     if (status != TERMAGE_STATUS_OK)
     {
@@ -42008,6 +42206,10 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
 
 static termage_status Halfblock_ClearScreen(Context *context)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, 1, 1, 0, 0, true, &nativeStatus))
+        return nativeStatus;
+
     termage_status status;
 
     if (context == NULL)
@@ -42029,6 +42231,10 @@ static termage_status Halfblock_ClearScreen(Context *context)
 static termage_status Halfblock_ClearRegion(Context *context, uint32_t col, uint32_t row,
                                             uint32_t cols, uint32_t rows)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, col, row, cols, rows, false, &nativeStatus))
+        return nativeStatus;
+
     uint32_t r;
     termage_status status;
 
@@ -62681,7 +62887,12 @@ termage_status termage_detect(termage_context *context, int tty_fd)
 #if TERMAGE_OS_WINDOWS
     if (!ctx->writeFn && Platform_IsTty(ctx->writeFd))
     {
-        if (!Platform_ConsoleReady(ctx->writeFd)) return TERMAGE_STATUS_UNSUPPORTED;
+        if (!(Native_Enabled(ctx) && (ctx->protocolOverride == TERMAGE_PROTOCOL_NONE
+                || ctx->protocolOverride == TERMAGE_PROTOCOL_HALFBLOCK
+                || ctx->protocolOverride == TERMAGE_PROTOCOL_BLOCKFIT
+                || ctx->protocolOverride == TERMAGE_PROTOCOL_DOT_CELL))
+            && !Platform_ConsoleReady(ctx->writeFd))
+            return TERMAGE_STATUS_UNSUPPORTED;
         env.sixelCandidate = env.windowsTerminalHint;
     }
 #endif
@@ -64700,6 +64911,172 @@ termage_status Tmux_Wrap(Buffer *out, const Buffer *raw)
     return TERMAGE_STATUS_OK;
 }
 
+#if TERMAGE_OS_WINDOWS
+/* ---- src/platform/cells_windows.c ---- */
+#if TERMAGE_OS_WINDOWS
+
+bool Native_Enabled(const Context *context)
+{
+    const char *setting;
+    DWORD mode;
+    HANDLE handle;
+    if (!context || context->writeFn || context->writeFd < 0) return false;
+    handle = Platform_WinHandle(context->writeFd);
+    if (handle == INVALID_HANDLE_VALUE || !GetConsoleMode(handle, &mode)) return false;
+    setting = getenv("TERMAGE_WINDOWS_OUTPUT");
+    if (setting && strcmp(setting, "native") == 0) return true;
+    if (setting && strcmp(setting, "vt") == 0) return false;
+    if (setting && strcmp(setting, "auto") != 0) return false;
+    /* This file is compiled for Windows. Only console handles use native cells. */
+    return true;
+}
+
+static WORD Native_Color(const COLORREF *palette, uint32_t rgb)
+{
+    int r = (int)((rgb >> 16) & 255), g = (int)((rgb >> 8) & 255), b = (int)(rgb & 255);
+    unsigned best = 0;
+    int bestDistance = 2147483647;
+    for (unsigned i = 0; i < 16; ++i)
+    {
+        int dr = r - GetRValue(palette[i]), dg = g - GetGValue(palette[i]);
+        int db = b - GetBValue(palette[i]);
+        int distance = 299 * dr * dr + 587 * dg * dg + 114 * db * db;
+        if (distance < bestDistance) { bestDistance = distance; best = i; }
+    }
+    return (WORD)best;
+}
+
+termage_status Native_Begin(NativeCells *f, Context *ctx, uint32_t col,
+                            uint32_t row, uint32_t cols, uint32_t rows)
+{
+    CONSOLE_SCREEN_BUFFER_INFOEX info;
+    size_t count;
+    termage_status flushed = Context_Flush(ctx);
+    if (flushed != TERMAGE_STATUS_OK) return flushed;
+    memset(f, 0, sizeof *f);
+    if (!col || !row || col > 32767 || row > 32767 || !cols || !rows || cols > 32767 || rows > 32767 ||
+        !Termage_SizeMul(cols, rows, &count) || count > TERMAGE_MAX_IMAGE_PIXELS)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    f->handle = Platform_WinHandle(ctx->writeFd);
+    memset(&info, 0, sizeof info);
+    info.cbSize = sizeof info;
+    if (!GetConsoleScreenBufferInfoEx(f->handle, &info)) return TERMAGE_STATUS_IO;
+    memcpy(f->palette, info.ColorTable, sizeof f->palette);
+    f->viewport = info.srWindow;
+    f->cursorX = info.dwCursorPosition.X;
+    f->cursorY = info.dwCursorPosition.Y;
+    if (ctx->embedded)
+    {
+        f->x = (int)info.srWindow.Left + (int)col - 1;
+        f->y = (int)info.srWindow.Top + (int)row - 1;
+    }
+    else
+    {
+        f->x = f->cursorX + (int)col - 1;
+        f->y = f->cursorY + (int)row - 1;
+    }
+    f->cols = (int)cols;
+    f->rows = (int)rows;
+    f->cells = calloc(count, sizeof *f->cells);
+    f->used = calloc(count, 1);
+    if (!f->cells || !f->used)
+    {
+        free(f->cells); free(f->used);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    return TERMAGE_STATUS_OK;
+}
+
+void Native_Put(NativeCells *f, uint32_t col, uint32_t row, uint32_t glyph,
+                uint32_t fg, uint32_t bg)
+{
+    size_t index = (size_t)row * (size_t)f->cols + col;
+    if (col >= (uint32_t)f->cols || row >= (uint32_t)f->rows) return;
+    f->cells[index].Char.UnicodeChar = (WCHAR)glyph;
+    f->cells[index].Attributes = Native_Color(f->palette, fg)
+                               | (WORD)(Native_Color(f->palette, bg) << 4);
+    f->used[index] = 1;
+}
+
+termage_status Native_Clear(Context *ctx, uint32_t col, uint32_t row, uint32_t cols,
+                            uint32_t rows, bool screen)
+{
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    HANDLE h = Platform_WinHandle(ctx->writeFd);
+    termage_status status = Context_Flush(ctx);
+    if (status != TERMAGE_STATUS_OK) return status;
+    if (!GetConsoleScreenBufferInfo(h, &info)) return TERMAGE_STATUS_IO;
+    if (screen)
+    {
+        col = row = 1;
+        cols = (uint32_t)(info.srWindow.Right - info.srWindow.Left + 1);
+        rows = (uint32_t)(info.srWindow.Bottom - info.srWindow.Top + 1);
+    }
+    if (!col || !row) return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (!cols || !rows) return TERMAGE_STATUS_OK;
+    if (col > (uint32_t)(info.srWindow.Right - info.srWindow.Left + 1)) return TERMAGE_STATUS_OK;
+    for (uint32_t i = 0; i < rows && (uint64_t)row + i <=
+         (uint32_t)(info.srWindow.Bottom - info.srWindow.Top + 1); ++i)
+    {
+        COORD pos;
+        DWORD n, length = cols;
+        pos.X = (SHORT)((int)info.srWindow.Left + (int)col - 1);
+        pos.Y = (SHORT)((int)info.srWindow.Top + (int)row + (int)i - 1);
+        if (length > (DWORD)(info.srWindow.Right - pos.X + 1))
+            length = (DWORD)(info.srWindow.Right - pos.X + 1);
+        if (!FillConsoleOutputCharacterW(h, L' ', length, pos, &n) || n != length ||
+            !FillConsoleOutputAttribute(h, info.wAttributes, length, pos, &n) || n != length)
+            return TERMAGE_STATUS_IO;
+    }
+    if (screen)
+    {
+        COORD home = {info.srWindow.Left, info.srWindow.Top};
+        if (!SetConsoleCursorPosition(h, home)) return TERMAGE_STATUS_IO;
+    }
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status Native_End(NativeCells *f, bool advance)
+{
+    termage_status status = TERMAGE_STATUS_OK;
+    for (int row = 0; row < f->rows; ++row)
+    {
+        int y = f->y + row;
+        if (y < f->viewport.Top || y > f->viewport.Bottom) continue;
+        for (int col = 0; col < f->cols; )
+        {
+            int start, end, x;
+            SMALL_RECT dest;
+            COORD size, origin;
+            while (col < f->cols && (!f->used[(size_t)row * (size_t)f->cols + (size_t)col]
+                   || f->x + col < f->viewport.Left || f->x + col > f->viewport.Right)) ++col;
+            start = col;
+            while (col < f->cols && f->used[(size_t)row * (size_t)f->cols + (size_t)col]
+                   && f->x + col <= f->viewport.Right) ++col;
+            end = col;
+            if (end == start) continue;
+            x = f->x + start;
+            dest.Left = (SHORT)x; dest.Right = (SHORT)(f->x + end - 1);
+            dest.Top = dest.Bottom = (SHORT)y;
+            size.X = (SHORT)f->cols; size.Y = (SHORT)f->rows;
+            origin.X = (SHORT)start; origin.Y = (SHORT)row;
+            if (!WriteConsoleOutputW(f->handle, f->cells, size, origin, &dest))
+                status = TERMAGE_STATUS_IO;
+        }
+    }
+    if (advance && status == TERMAGE_STATUS_OK)
+    {
+        COORD pos;
+        pos.X = (SHORT)f->cursorX;
+        pos.Y = (SHORT)(f->y + f->rows < f->viewport.Bottom ? f->y + f->rows : f->viewport.Bottom);
+        if (!SetConsoleCursorPosition(f->handle, pos)) status = TERMAGE_STATUS_IO;
+    }
+    free(f->cells); free(f->used);
+    return status;
+}
+#endif
+
+#endif
 #if TERMAGE_HAS_POSIX_COMPAT
 /* ---- src/platform/env_posix.c ---- */
 #if TERMAGE_HAS_POSIX_COMPAT

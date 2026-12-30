@@ -1,3 +1,4 @@
+#include "platform/cells_windows.h"
 #include "blockfit.h"
 
 #include "cell_common.h"
@@ -329,6 +330,26 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
                 context->blockfitPreviousSampleCells[cellIndex] = 1U;
         }
     }
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        NativeCells frame;
+        status = Native_Begin(&frame, context, originCol, originRow, cols, rows);
+        if (status != TERMAGE_STATUS_OK) goto done;
+        for (index = 0; index < cellCount; ++index)
+        {
+            uint32_t x = (uint32_t)(index % cols), y = (uint32_t)(index / cols);
+            const termage_cell *cell = &current[index];
+            if (!Context_Occluded(context, originCol + x, originRow + y)
+                && !(session && context->blockfitPreviousValid
+                     && CellCommon_CellEqual(cell, &context->blockfitPreviousCells[index])))
+                Native_Put(&frame, x, y, candidates[cell->fg >> 24].codepoint,
+                           cell->fg & 0xffffffU, cell->bg);
+        }
+        status = Native_End(&frame, !session && !context->embedded);
+        goto emitted;
+    }
+#endif
     Buffer_Clear(&context->blockfitFrame);
     if (!session && !context->embedded && (originRow > 1U || originCol > 1U))
     {
@@ -452,6 +473,9 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
     status = context->blockfitFrame.count == 0U
                  ? TERMAGE_STATUS_OK
                  : Context_Emit(context, context->blockfitFrame.data, context->blockfitFrame.count);
+#if TERMAGE_OS_WINDOWS
+emitted:
+#endif
     if (status == TERMAGE_STATUS_OK && session)
     {
         memcpy(context->blockfitPreviousCells, current, cellCount * sizeof *current);
@@ -660,6 +684,10 @@ static termage_status Blockfit_Draw(Context *context, const Image *image,
 
 static termage_status Blockfit_ClearScreen(Context *context)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, 1, 1, 0, 0, true, &nativeStatus))
+        return nativeStatus;
+
     return context == NULL ? TERMAGE_STATUS_INVALID_ARGUMENT
                            : Context_Emit(context, "\x1b[2J\x1b[H", 7U);
 }
@@ -667,6 +695,10 @@ static termage_status Blockfit_ClearScreen(Context *context)
 static termage_status Blockfit_ClearRegion(Context *context, uint32_t col, uint32_t row,
                                            uint32_t cols, uint32_t rows)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, col, row, cols, rows, false, &nativeStatus))
+        return nativeStatus;
+
     if (context == NULL)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     if (cols == 0U || rows == 0U)

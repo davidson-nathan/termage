@@ -182,6 +182,41 @@ static void terminal_grid_size(const termage_context *context, uint32_t *cols, u
 #endif
 }
 
+#ifdef _WIN32
+static int native_console(void)
+{
+    DWORD mode;
+    const char *setting = getenv("TERMAGE_WINDOWS_OUTPUT");
+    if (!GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mode)) return 0;
+    if (setting && strcmp(setting, "native") == 0) return 1;
+    if (setting && strcmp(setting, "auto") != 0) return 0;
+    return 1;
+}
+
+static int console_position(uint32_t row, uint32_t col, COORD *pos)
+{
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (!row || !col || !GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info) ||
+        row > (uint32_t)(info.srWindow.Bottom - info.srWindow.Top + 1) ||
+        col > (uint32_t)(info.srWindow.Right - info.srWindow.Left + 1)) return 0;
+    pos->X = (SHORT)(info.srWindow.Left + (int)col - 1);
+    pos->Y = (SHORT)(info.srWindow.Top + (int)row - 1);
+    return 1;
+}
+
+static termage_status console_fill(uint32_t row, uint32_t col, DWORD count)
+{
+    COORD pos;
+    DWORD n;
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!console_position(row, col, &pos)) return TERMAGE_STATUS_IO;
+    if (!FillConsoleOutputCharacterW(h, L' ', count, pos, &n) || n != count ||
+        !FillConsoleOutputAttribute(h, BACKGROUND_INTENSITY,
+                                    count, pos, &n) || n != count) return TERMAGE_STATUS_IO;
+    return TERMAGE_STATUS_OK;
+}
+#endif
+
 static termage_status write_stdout(const void *data, size_t size);
 
 static termage_status emit_cup(uint32_t row, uint32_t col)
@@ -195,6 +230,15 @@ static termage_status emit_cup(uint32_t row, uint32_t col)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
+#ifdef _WIN32
+    if (native_console())
+    {
+        COORD pos;
+        return console_position(row, col, &pos) &&
+               SetConsoleCursorPosition(GetStdHandle(STD_OUTPUT_HANDLE), pos)
+                   ? TERMAGE_STATUS_OK : TERMAGE_STATUS_IO;
+    }
+#endif
     length = snprintf(sequence, sizeof sequence, "\x1b[%u;%uH", row, col);
 
     if (length < 0 || (size_t)length >= sizeof sequence)
@@ -261,6 +305,25 @@ static termage_status emit_text_at(uint32_t row, uint32_t col, const char *style
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
+#ifdef _WIN32
+    if (native_console())
+    {
+        WCHAR wide[4096];
+        COORD pos;
+        DWORD written;
+        int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, wide, 4096);
+        HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (count <= 0 || !console_position(row, col, &pos)) return TERMAGE_STATUS_IO;
+        if ((uint32_t)(count - 1) > max_cells) count = (int)max_cells + 1;
+        if (!WriteConsoleOutputCharacterW(h, wide, (DWORD)(count - 1), pos, &written) ||
+            written != (DWORD)(count - 1) ||
+            !FillConsoleOutputAttribute(h, FOREGROUND_GREEN | FOREGROUND_INTENSITY |
+                                         BACKGROUND_INTENSITY,
+                                         (DWORD)(count - 1), pos, &written) ||
+            written != (DWORD)(count - 1)) return TERMAGE_STATUS_IO;
+        return TERMAGE_STATUS_OK;
+    }
+#endif
     length = strlen(text);
     if (length > max_cells)
     {
@@ -295,6 +358,18 @@ static termage_status emit_fill(uint32_t row, uint32_t col, uint32_t count, int 
     uint32_t index;
     termage_status status;
 
+#ifdef _WIN32
+    if (native_console())
+    {
+        for (index = 0; index < count; ++index)
+        {
+            status = console_fill(row + (vertical ? index : 0), col, 1);
+            if (status != TERMAGE_STATUS_OK) return status;
+            if (!vertical && index + 1 < count) ++col;
+        }
+        return TERMAGE_STATUS_OK;
+    }
+#endif
     status = emit_cup(row, col);
 
     if (status != TERMAGE_STATUS_OK)
@@ -1031,6 +1106,16 @@ static int gallery_main(int argc, char **argv)
             cell_col = bottom_positions[feature_index];
         }
 
+#ifdef _WIN32
+        if (native_console())
+        {
+            termage_origin origin = {0};
+            origin.col = cell_col - 1u;
+            origin.row = cell_row - 1u;
+            status = termage_set_origin(context, &origin);
+        }
+        else
+#endif
         status = emit_cup(cell_row, cell_col);
         if (status != TERMAGE_STATUS_OK)
         {
@@ -1129,6 +1214,11 @@ static int gallery_main(int argc, char **argv)
             }
         }
     }
+
+#ifdef _WIN32
+    if (native_console())
+        (void)termage_set_origin(context, NULL);
+#endif
 
     /* The prompt row was validated against the terminal grid before drawing. */
 

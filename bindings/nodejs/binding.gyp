@@ -7,7 +7,11 @@
     "conditions": [
       ["OS=='win'", {
         "msvs_settings": {
-          "VCCLCompilerTool": {"AdditionalOptions": ["/std:c17"]}
+          "VCCLCompilerTool": {
+            "AdditionalOptions!": ["-std:c++20"],
+            "LanguageStandard": "Default",
+            "LanguageStandard_C": "stdc17"
+          }
         }
       }, {
         "cflags": ["-std=c17"],

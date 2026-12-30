@@ -1,3 +1,4 @@
+#include "platform/cells_windows.h"
 #include "core.h"
 #include "geometry.h"
 #include "cell_common.h"
@@ -376,6 +377,22 @@ static termage_status Halfblock_DrawSession(Context *context, const Image *image
         return status;
     }
 
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        status = CellCommon_DrawNativeChanged(context, context->rendererTargetCellCol,
+                                    context->rendererTargetCellRow, context->rendererTargetCellCols,
+                                    context->rendererTargetCellRows, context->halfblockCurrentCells,
+                                    context->halfblockPreviousCells, context->halfblockPreviousValid, false);
+        if (status == TERMAGE_STATUS_OK)
+        {
+            memcpy(context->halfblockPreviousCells, context->halfblockCurrentCells,
+                   context->halfblockCellCount * sizeof(termage_cell));
+            context->halfblockPreviousValid = true;
+        }
+        return status;
+    }
+#endif
     if (!context->halfblockPreviousValid)
     {
         changed = context->halfblockCellCount;
@@ -661,6 +678,30 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
     memset(&lastFg, 0, sizeof lastFg);
     memset(&lastBg, 0, sizeof lastBg);
 
+#if TERMAGE_OS_WINDOWS
+    if (Native_Enabled(context))
+    {
+        NativeCells frame;
+        bool padded = placement->padding.top || placement->padding.right ||
+                      placement->padding.bottom || placement->padding.left;
+        uint32_t left = context->embedded ? context->origin.col + (padded ? placeOut.cellCol : 1U) : (padded ? placeOut.cellCol : 1U);
+        uint32_t top = context->embedded ? context->origin.row + (padded ? placeOut.cellRow : 1U) : (padded ? placeOut.cellRow : 1U);
+        status = Native_Begin(&frame, context, left, top, placeOut.cellCols, placeOut.cellRows);
+        if (status != TERMAGE_STATUS_OK) { Image_Destroy(sample); return status; }
+        for (uint32_t y = 0; y < placeOut.cellRows; ++y)
+            for (uint32_t x = 0; x < placeOut.cellCols; ++x)
+            {
+                uint8_t upper[3], lower[3];
+                CellCommon_AverageSpan(sample, x * cellW, (x + 1U) * cellW, y * 2U, upper);
+                CellCommon_AverageSpan(sample, x * cellW, (x + 1U) * cellW, y * 2U + 1U, lower);
+                if (!Context_Occluded(context, left + x, top + y))
+                    Native_Put(&frame, x, y, 0x2580U, Halfblock_PackRgb(upper), Halfblock_PackRgb(lower));
+            }
+        status = Native_End(&frame, !context->embedded);
+        Image_Destroy(sample);
+        return status;
+    }
+#endif
     status = Place_EmitCursorOrigin(context, placement, &placeOut);
     if (status != TERMAGE_STATUS_OK)
     {
@@ -788,6 +829,10 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
 
 static termage_status Halfblock_ClearScreen(Context *context)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, 1, 1, 0, 0, true, &nativeStatus))
+        return nativeStatus;
+
     termage_status status;
 
     if (context == NULL)
@@ -809,6 +854,10 @@ static termage_status Halfblock_ClearScreen(Context *context)
 static termage_status Halfblock_ClearRegion(Context *context, uint32_t col, uint32_t row,
                                             uint32_t cols, uint32_t rows)
 {
+    termage_status nativeStatus;
+    if (Native_TryClear(context, col, row, cols, rows, false, &nativeStatus))
+        return nativeStatus;
+
     uint32_t r;
     termage_status status;
 
