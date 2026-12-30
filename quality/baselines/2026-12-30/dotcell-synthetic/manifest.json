@@ -1,0 +1,53 @@
+{
+  "created_utc": "2026-12-30T02:50:35.468356+00:00",
+  "experiment_metadata": {},
+  "cols": 40,
+  "rows": 12,
+  "cell": [
+    8,
+    16
+  ],
+  "depth": 24,
+  "reconstruction": "approximate geometry",
+  "capture_sha256": "ae0244d87cfa116863a6bf23cd23e6671e6e66f91fcc10c5917cd0b6132c2236",
+  "baseline_sha256": null,
+  "schema_version": 1,
+  "name": "dotcell-synthetic",
+  "date_source": "run timestamp",
+  "promoted_utc": "2026-12-30T02:50:35.744663+00:00",
+  "source_results_sha256": "2c44335d0410b73e17b6b2730be535b2f60bf17559ee350c32b52ba2e8460733",
+  "results": [
+    {
+      "image": "quality/results/dotcell-synthetic-dec30/fixtures/gradient.png",
+      "sha256": "187b3d733cceb2b17671932fd157b6fe77043d804307a3f54147af2ddfe578b4",
+      "variant": "production",
+      "renderer": "dotcell",
+      "mae": 1.6000000000000003,
+      "rmse": 1.884144368141677
+    },
+    {
+      "image": "quality/results/dotcell-synthetic-dec30/fixtures/edges.png",
+      "sha256": "6d7ab98620d2e132162042f9f0a3005975656aefd84d79b3cefc5c4c8242e965",
+      "variant": "production",
+      "renderer": "dotcell",
+      "mae": 4.05185546875,
+      "rmse": 14.588859815940607
+    },
+    {
+      "image": "quality/results/dotcell-synthetic-dec30/fixtures/similar-luminance.png",
+      "sha256": "1328226953d9310e4142f3e93529d3ee486d9e97040c0bfce73b8dd2308f9825",
+      "variant": "production",
+      "renderer": "dotcell",
+      "mae": 0.0,
+      "rmse": 0.0
+    },
+    {
+      "image": "quality/results/dotcell-synthetic-dec30/fixtures/checker.png",
+      "sha256": "e18cc0252355957e098dac7e3d527c2c44e8937911db5bc9c0bde84d6aabdacb",
+      "variant": "production",
+      "renderer": "dotcell",
+      "mae": 124.22499999999998,
+      "rmse": 125.57773157159141
+    }
+  ]
+}

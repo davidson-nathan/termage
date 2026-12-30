@@ -1,0 +1,2 @@
+image,sha256,variant,renderer,mae,rmse
+samples/data/building.jpg,742a1baad62ac82e91e718e77eedf7e85c2eddc4badfb8c87c6cbc86c45a8b07,production,blockfit,21.25894097222222,34.4169767376569

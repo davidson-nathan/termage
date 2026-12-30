@@ -851,3 +851,8 @@ set_target_properties(bench_render PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/benchmarks")
 
 endif()
+
+option(TERMAGE_BUILD_QUALITY "Build developer quality capture tools" OFF)
+if(TERMAGE_BUILD_QUALITY)
+    add_subdirectory(quality)
+endif()

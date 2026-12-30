@@ -1,0 +1,5 @@
+image,sha256,variant,renderer,mae,rmse
+quality/results/dotcell-synthetic-dec30/fixtures/gradient.png,187b3d733cceb2b17671932fd157b6fe77043d804307a3f54147af2ddfe578b4,production,dotcell,1.6000000000000003,1.884144368141677
+quality/results/dotcell-synthetic-dec30/fixtures/edges.png,6d7ab98620d2e132162042f9f0a3005975656aefd84d79b3cefc5c4c8242e965,production,dotcell,4.05185546875,14.588859815940607
+quality/results/dotcell-synthetic-dec30/fixtures/similar-luminance.png,1328226953d9310e4142f3e93529d3ee486d9e97040c0bfce73b8dd2308f9825,production,dotcell,0.0,0.0
+quality/results/dotcell-synthetic-dec30/fixtures/checker.png,e18cc0252355957e098dac7e3d527c2c44e8937911db5bc9c0bde84d6aabdacb,production,dotcell,124.22499999999998,125.57773157159141

@@ -1,0 +1,29 @@
+{
+  "created_utc": "2026-12-30T02:50:35.703659+00:00",
+  "experiment_metadata": {},
+  "cols": 40,
+  "rows": 12,
+  "cell": [
+    8,
+    16
+  ],
+  "depth": 24,
+  "reconstruction": "approximate geometry",
+  "capture_sha256": "ae0244d87cfa116863a6bf23cd23e6671e6e66f91fcc10c5917cd0b6132c2236",
+  "baseline_sha256": null,
+  "schema_version": 1,
+  "name": "halfblock-gradient",
+  "date_source": "run timestamp",
+  "promoted_utc": "2026-12-30T02:50:35.808618+00:00",
+  "source_results_sha256": "56a4887e50c62962ae72a446b1b310153b0b40542a6ecec52ca28f9daba2c7e9",
+  "results": [
+    {
+      "image": "samples/data/gradient.png",
+      "sha256": "ac8c3921949a2b36cd9b9060800ca344f27e4493f76e2a96b109601c94b42cd3",
+      "variant": "production",
+      "renderer": "halfblock",
+      "mae": 1.7352376302083332,
+      "rmse": 2.0716089363268937
+    }
+  ]
+}
