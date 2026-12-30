@@ -33,7 +33,7 @@ static const char *ProtocolName(termage::Protocol protocol)
     case termage::Protocol::Blockfit:
         return "blockfit";
     case termage::Protocol::DotCell:
-        return "dot-cell";
+        return "dotcell";
     case termage::Protocol::None:
         return "none";
     }

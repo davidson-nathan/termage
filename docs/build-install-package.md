@@ -78,7 +78,10 @@ The Unix source build requires CMake 3.21 or newer, a POSIX shell, and a C23-cap
 compiler. The version resolver uses Git metadata when available and generates
 the version header beside its committed fallback during configuration. The install provides
 static and shared libraries, C and C++ public headers, and pkg-config metadata.
-It does not install a CMake package config or exported `termage::termage` target.
+It also installs the `termage` CLI by default and exports the CMake package
+with `termage::termage`, `termage::static`, `termage::shared`, and
+`termage::cpp` targets. The C++ wrapper is header-only. Disable the CLI with
+`-DTERMAGE_BUILD_CLI=OFF` for library-only builds.
 
 For a staged install, configure and build with:
 

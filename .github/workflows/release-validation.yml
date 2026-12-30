@@ -59,6 +59,12 @@ jobs:
           cmake --build build/sdk --parallel 2
           ctest --test-dir build/sdk --output-on-failure --no-tests=error
           DESTDIR="$PWD/stage" cmake --install build/sdk
+          stage="$PWD/stage/usr/local"
+          "$stage/bin/termage" --version
+          "$stage/bin/termage" config check --json
+          cmake -S tests/install-consumer -B build/sdk-consumer -DCMAKE_PREFIX_PATH="$stage"
+          cmake --build build/sdk-consumer --parallel 2
+          ctest --test-dir build/sdk-consumer --output-on-failure --no-tests=error
           platform=$(printf '%s-%s' "$RUNNER_OS" "$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')
           archive="termage-$(sh scripts/version.sh full)-$platform.tar.gz"
           tar -czf "$archive" -C stage/usr/local .

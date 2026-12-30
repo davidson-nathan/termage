@@ -25,7 +25,7 @@ fn protocol_name(protocol: Protocol) -> &'static str {
         Protocol::None => "none",
         Protocol::Halfblock => "halfblock",
         Protocol::Blockfit => "blockfit",
-        Protocol::DotCell => "dot-cell",
+        Protocol::DotCell => "dotcell",
         Protocol::Sixel => "sixel",
         Protocol::Iterm2 => "iterm2",
         Protocol::KittyGraphics => "kitty-graphics",

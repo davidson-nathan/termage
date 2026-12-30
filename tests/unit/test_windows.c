@@ -217,7 +217,7 @@ static int Test_VisualCapture(const char *directory)
     CHECK(fd >= 0);
     const int protocols[] = {TERMAGE_PROTOCOL_HALFBLOCK, TERMAGE_PROTOCOL_BLOCKFIT,
                              TERMAGE_PROTOCOL_DOT_CELL};
-    const char *names[] = {"halfblock", "blockfit", "dot-cell"};
+    const char *names[] = {"halfblock", "blockfit", "dotcell"};
     unsigned char rgba[32 * 32 * 4];
     for (unsigned y = 0; y < 32; ++y)
         for (unsigned x = 0; x < 32; ++x)

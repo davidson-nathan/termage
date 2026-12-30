@@ -16,7 +16,7 @@ import csv_report
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = json.loads((Path(__file__).parent / "suites.json").read_text())
-PROTOCOLS = {"blockfit", "halfblock", "dot-cell", "kitty", "iterm2", "sixel"}
+PROTOCOLS = {"blockfit", "halfblock", "dotcell", "kitty", "iterm2", "sixel"}
 
 
 def digest(path):

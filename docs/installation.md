@@ -4,19 +4,21 @@ Choose your language below for installation commands and
 prerequisites. Release archives are available on
 [GitHub Releases](https://github.com/davidson-nathan/termage/releases).
 
-## C and C++ library installation
+## CLI and C/C++ SDK installation
 
-The installer builds a release from source and installs the library, public
-headers, and pkg-config metadata. It requires curl, tar, CMake 3.21+, and a
-C23-capable compiler.
+The installer installs the CLI, static and shared C libraries, C and C++
+headers, CMake package files, and pkg-config metadata. It requires curl, tar,
+and a SHA-256 tool for verified SDK archives. Source builds require CMake 3.21+
+and a C23-capable compiler.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/davidson-nathan/termage/main/scripts/install.sh | sh
 ```
 
-The installer downloads GitHub’s source archive over HTTPS and builds the
-latest release under `$HOME/.local`. This archive has no separate Termage
-checksum file. To choose a version or prefix, download the script and pass
+The installer prefers the latest platform SDK archive, verifies its SHA-256
+sidecar, and installs under `$HOME/.local`. It builds from the GitHub source
+archive when an SDK is unavailable. GitHub-generated source archives have no
+separate Termage checksum. Use `--source` to force a source build. To choose a version or prefix, download the script and pass
 options to it explicitly.
 
 ```sh
@@ -35,6 +37,27 @@ export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFI
 If your platform uses another library directory, point `PKG_CONFIG_PATH` to the
 directory containing `termage.pc`. A custom prefix may also require configuring
 the runtime library search path for shared libraries.
+
+### Run the CLI
+
+```sh
+termage image picture.png
+termage doctor
+```
+
+See the [CLI guide](cli.md) for all commands and options.
+
+### Use CMake
+
+```cmake
+find_package(termage CONFIG REQUIRED)
+target_link_libraries(my_c_app PRIVATE termage::termage)
+target_link_libraries(my_cpp_app PRIVATE termage::cpp)
+```
+
+Use `termage::static` or `termage::shared` to choose linkage explicitly.
+The C++ target supplies the header-only C++20 wrapper and links the shared
+C library. Set `CMAKE_PREFIX_PATH` to the install prefix if needed.
 
 ### Link a C application
 

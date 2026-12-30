@@ -40,6 +40,18 @@ Other Unix systems have POSIX source compatibility, though individual systems
 have not been verified. See the [POSIX portability guide](docs/posix-portability.md)
 for requirements and limitations.
 
+## Command-line viewer
+
+After installing Termage, display an image or check terminal configuration.
+
+```sh
+termage image picture.png --cols 80
+termage doctor
+termage config check --renderer blockfit --cell-resolution extra
+```
+
+See the [CLI guide](docs/cli.md) for rendering, animation, raw streams and options.
+
 ## Get started
 
 ### Install
@@ -177,3 +189,8 @@ Language-specific details are available in the [Go](bindings/go/README.md),
 [Rust](bindings/rust/README.md), [C++](bindings/cpp/README.md),
 [Python](bindings/python/README.md), and
 [Node.js and TypeScript](bindings/nodejs/README.md) binding guides.
+
+## Windows validation
+
+Native Windows x64 builds are verified in CI. Interactive rendering has
+not yet been manually tested on a physical Windows machine.

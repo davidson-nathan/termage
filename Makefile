@@ -82,7 +82,7 @@ c-gallery-run: c-gallery-build
 
 # Run the gallery once for each cell-rendering strategy.
 c-gallery-matrix: c-gallery-build
-	@for strategy in blockfit dot-cell halfblock; do \
+	@for strategy in blockfit dotcell halfblock; do \
 		echo "gallery strategy: $$strategy"; \
 		TERMAGE_PROTOCOL=$$strategy build/gallery_c \
 			samples/data/building.jpg \

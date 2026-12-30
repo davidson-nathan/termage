@@ -20,6 +20,8 @@ if bash "$root/scripts/check-release-assets.sh" "$version" "$work/assets" 2>/dev
 fi
 
 touch "$work/source/CMakeLists.txt"
+mkdir -p "$work/source/cli"
+touch "$work/source/cli/cli.h"
 tar -czf "$work/source.tar.gz" -C "$work" source
 cat > "$work/bin/curl" <<'SH'
 #!/bin/sh
@@ -37,5 +39,5 @@ fi
 SH
 chmod +x "$work/bin/curl" "$work/bin/cmake"
 TEST_RELEASE_DIR="$work" PATH="$work/bin:$PATH" sh "$root/scripts/install.sh" \
-  --version "v$version" --prefix "$work/install"
+  --version "v$version" --prefix "$work/install" --source
 test -f "$work/configured"

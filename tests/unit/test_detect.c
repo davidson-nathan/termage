@@ -42,7 +42,8 @@ static int TestEnv(void)
                                NULL};
     char *noneOverrideEnv[] = {(char *)"TERMAGE_PROTOCOL=none", NULL};
     char *blockfitOverrideEnv[] = {(char *)"TERMAGE_PROTOCOL=blockfit", NULL};
-    char *dotCellOverrideEnv[] = {(char *)"TERMAGE_PROTOCOL=dot-cell", NULL};
+    char *dotCellOverrideEnv[] = {(char *)"TERMAGE_PROTOCOL=dotcell", NULL};
+    char *dotCellAliasEnv[] = {(char *)"TERMAGE_PROTOCOL=DoT-CeLl", NULL};
     char *invalidSettingsEnv[] = {(char *)"TERMAGE_RES=ultra",
                                   (char *)"TERMAGE_DITHER=blue",
                                   (char *)"TERMAGE_DEPTH=8",
@@ -124,6 +125,8 @@ static int TestEnv(void)
     CHECK(Detect_EnvScan(dotCellOverrideEnv, &result) == TERMAGE_STATUS_OK);
     CHECK(result.overrideSet == 1);
     CHECK(result.overrideProtocol == TERMAGE_PROTOCOL_DOT_CELL);
+    CHECK(Detect_EnvScan(dotCellAliasEnv, &result) == TERMAGE_STATUS_OK);
+    CHECK(result.overrideSet == 0);
     CHECK(Detect_EnvScan(invalidSettingsEnv, &result) == TERMAGE_STATUS_OK);
     CHECK(result.cellResolutionSet == 0);
     CHECK(result.cellDitherSet == 0);
@@ -141,7 +144,7 @@ static int TestPreferredProtocol(void)
     char *alacritty[] = {(char *)"TERM=alacritty", NULL};
     char *wezterm[] = {(char *)"TERM_PROGRAM=WezTerm", NULL};
     char *screen[] = {(char *)"STY=screen", NULL};
-    char *forced[] = {(char *)"TERMAGE_PROTOCOL=dot-cell", NULL};
+    char *forced[] = {(char *)"TERMAGE_PROTOCOL=dotcell", NULL};
     char *kittyId[] = {(char *)"KITTY_WINDOW_ID=1", NULL};
     char *iterm[] = {(char *)"ITERM_SESSION_ID=abc", NULL};
     struct Case
@@ -701,7 +704,7 @@ static int TestRedetectAfterEnvironmentChanges(void)
     config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
     CHECK(Context_Init(&context, &config) == TERMAGE_STATUS_OK);
 
-    CHECK(setenv("TERMAGE_PROTOCOL", "dot-cell", 1) == 0);
+    CHECK(setenv("TERMAGE_PROTOCOL", "dotcell", 1) == 0);
     CHECK(setenv("TERMAGE_RES", "extra", 1) == 0);
     CHECK(setenv("TERMAGE_DEPTH", "16", 1) == 0);
     CHECK(setenv("TERMAGE_BLOCKFIT_GRID", "2", 1) == 0);
@@ -746,7 +749,7 @@ static int TestPreferredNonTty(void)
     CHECK(termage_set_protocol_preferred(ctx, TERMAGE_PROTOCOL_BLOCKFIT) == TERMAGE_STATUS_OK);
     CHECK(termage_detect(ctx, -1) == TERMAGE_STATUS_OK);
     CHECK(termage_context_get_protocol(ctx, &protocol) == TERMAGE_STATUS_OK && protocol == TERMAGE_PROTOCOL_BLOCKFIT);
-    CHECK(setenv("TERMAGE_PROTOCOL", "dot-cell", 1) == 0);
+    CHECK(setenv("TERMAGE_PROTOCOL", "dotcell", 1) == 0);
     CHECK(termage_detect(ctx, -1) == TERMAGE_STATUS_OK);
     CHECK(termage_context_get_protocol(ctx, &protocol) == TERMAGE_STATUS_OK && protocol == TERMAGE_PROTOCOL_DOT_CELL);
     termage_context_destroy(ctx);

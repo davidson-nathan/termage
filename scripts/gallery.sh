@@ -22,7 +22,7 @@ usage() {
     printf '\n'
     printf 'Prerequisites: make, CMake, and a C compiler. Run in an interactive\n'
     printf 'terminal for native graphics protocols (Kitty, iTerm2, SIXEL).\n'
-    printf 'Set TERMAGE_PROTOCOL=kitty, iterm2, sixel, halfblock, blockfit, dot-cell, or auto.\n'
+    printf 'Set TERMAGE_PROTOCOL=kitty, iterm2, sixel, halfblock, blockfit, dotcell, or auto.\n'
     printf 'For example: TERMAGE_PROTOCOL=halfblock %s\n' "${0##*/}"
     printf 'Use auto for normal detection; a forced graphics protocol requires a\n'
     printf 'terminal that supports that protocol.\n'
@@ -143,7 +143,7 @@ for image in "${images[@]}"; do
 done
 
 if [ ! -t 0 ] || [ ! -t 1 ]; then
-    printf 'gallery: stdin or stdout is not a TTY; set TERMAGE_PROTOCOL=halfblock, blockfit, or dot-cell to force text output\n' >&2
+    printf 'gallery: stdin or stdout is not a TTY; set TERMAGE_PROTOCOL=halfblock, blockfit, or dotcell to force text output\n' >&2
 fi
 
 make -C "$repo_root" c-gallery-build

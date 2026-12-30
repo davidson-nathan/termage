@@ -16,7 +16,7 @@ source.putdata([(x * 8, y * 8, ((x // 8 + y // 8) % 2) * 255)
                 for y in range(32) for x in range(32)])
 source.save(directory / "original.png")
 previews = []
-for name in ("halfblock", "blockfit", "dot-cell"):
+for name in ("halfblock", "blockfit", "dotcell"):
     data = json.loads((directory / f"{name}.json").read_text())
     palette = [tuple(c) for c in data["palette"]]
     image = Image.new("RGB", (16 * cw, 8 * ch))

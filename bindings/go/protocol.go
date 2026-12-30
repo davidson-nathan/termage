@@ -42,7 +42,7 @@ func (p Protocol) String() string {
 	case ProtocolBlockfit:
 		return "blockfit"
 	case ProtocolDotCell:
-		return "dot-cell"
+		return "dotcell"
 	default:
 		return fmt.Sprintf("protocol(%d)", int(p))
 	}

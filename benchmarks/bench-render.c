@@ -78,7 +78,7 @@ static const char *Bench_ProtocolName(termage_protocol protocol)
     case TERMAGE_PROTOCOL_HALFBLOCK:
         return "halfblock";
     case TERMAGE_PROTOCOL_DOT_CELL:
-        return "dot-cell";
+        return "dotcell";
     case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
         return "kitty";
     case TERMAGE_PROTOCOL_ITERM2:
@@ -839,7 +839,7 @@ int main(int argc, char **argv)
 
     if (!Bench_ParseOptions(argc, argv, &options))
     {
-        fputs("usage: bench_render [--protocol all|blockfit|halfblock|dot-cell|kitty|iterm2|sixel] "
+        fputs("usage: bench_render [--protocol all|blockfit|halfblock|dotcell|kitty|iterm2|sixel] "
               "[--mode still|anim] [--workload photo|gradient|localized] [--cols N] "
               "[--rows N] [--frames N] [--warmup N] [--json] [--res low|medium|high|extra] "
               "[--blockfit-grid 2|4|8] [--blockfit-glyphs minimal|standard|full] "

@@ -61,7 +61,7 @@ static const char *protocol_name(termage_protocol protocol)
     case TERMAGE_PROTOCOL_BLOCKFIT:
         return "blockfit";
     case TERMAGE_PROTOCOL_DOT_CELL:
-        return "dot-cell";
+        return "dotcell";
     case TERMAGE_PROTOCOL_NONE:
         return "none";
     }
@@ -577,7 +577,7 @@ static void print_usage(FILE *stream)
                     "distributed gaps. Images resize to equal dimensions in each row.\n"
                     "SIXEL uses the fast palette by default; --sixel-dither improves "
                     "photo quality at additional cost.\n"
-                    "Set TERMAGE_PROTOCOL=kitty|iterm2|sixel|halfblock|blockfit|dot-cell|auto to "
+                    "Set TERMAGE_PROTOCOL=kitty|iterm2|sixel|halfblock|blockfit|dotcell|auto to "
                     "select or test a renderer.\n"
                     "Cell size is detected from the terminal when available.\n"
                     "Example: TERMAGE_PROTOCOL=sixel make "

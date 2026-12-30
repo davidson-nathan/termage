@@ -224,7 +224,7 @@ static termage_protocol Detect_ParseOverride(const char *value, bool *valid)
         return TERMAGE_PROTOCOL_BLOCKFIT;
     }
 
-    if (Detect_EqualsIgnoreCase(value, "dot-cell"))
+    if (Detect_EqualsIgnoreCase(value, "dotcell"))
     {
         return TERMAGE_PROTOCOL_DOT_CELL;
     }

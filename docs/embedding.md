@@ -298,7 +298,7 @@ The [API reference](api.md) documents ownership, drawing, and flushing.
   protocol and cell metrics are stored on the context and reused by every draw;
   read them back with `termage_context_get_protocol`.
 - The library reads the `TERMAGE_PROTOCOL` env var
-  (`kitty|iterm2|sixel|halfblock|blockfit|dot-cell|auto`) during detection. Here
+  (`kitty|iterm2|sixel|halfblock|blockfit|dotcell|auto`) during detection. Here
   `kitty` is the short selector for the Kitty graphics protocol. A named
   protocol skips capability selection and is forced; `auto` runs normal
   detection. It is the only value that delegates to detection.

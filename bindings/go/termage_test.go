@@ -77,7 +77,7 @@ func TestCellConfigProjectionAndProtocolNames(t *testing.T) {
 		value termage.Protocol
 		name  string
 	}{
-		{termage.ProtocolDotCell, "dot-cell"},
+		{termage.ProtocolDotCell, "dotcell"},
 	} {
 		ctx, err := termage.NewContext(&termage.Config{
 			WriteFD:          -1,

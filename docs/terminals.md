@@ -7,7 +7,7 @@ protocol, see [text-cell rendering](renderers.md#display-images-without-a-graphi
 Termage checks for GNU Screen through `STY` before probing for Kitty graphics
 and SIXEL. If probes are unavailable or inconclusive, it checks the terminal
 environment. An unresolved terminal uses BlockFit. Select Dot-cell explicitly
-with `TERMAGE_PROTOCOL=dot-cell`. Use `TERMAGE_PROTOCOL=auto` for detection or a
+with `TERMAGE_PROTOCOL=dotcell`. Use `TERMAGE_PROTOCOL=auto` for detection or a
 named [renderer selector](renderers.md#available-renderers) to force one.
 Applications can also set `termage_config.protocol_override`. To try a renderer
 and fall back automatically when evidence rules it out, use

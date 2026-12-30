@@ -38,7 +38,7 @@ static const char *Cli_ProtocolName(termage_protocol protocol)
     case TERMAGE_PROTOCOL_BLOCKFIT:
         return "blockfit";
     case TERMAGE_PROTOCOL_DOT_CELL:
-        return "dot-cell";
+        return "dotcell";
     default:
         return "unknown";
     }

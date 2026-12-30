@@ -153,6 +153,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 set(TERMAGE_SOVERSION 3)
 
 option(TERMAGE_BUILD_TESTS "Build unit tests" ON)
+option(TERMAGE_BUILD_CLI "Build and install the Termage command-line tool" ${PROJECT_IS_TOP_LEVEL})
 option(TERMAGE_FUZZING "Build fuzz targets" OFF)
 option(TERMAGE_BUILD_CONFORMANCE "Build pseudo-terminal conformance tests" OFF)
 option(TERMAGE_WARNINGS_AS_ERRORS "Treat warnings as errors" ON)
@@ -548,12 +549,13 @@ function(termage_apply_warnings target_name)
     endif()
 endfunction()
 
+include(GNUInstallDirs)
 function(termage_configure_lib target_name)
     target_include_directories(${target_name}
         PUBLIC
             $<BUILD_INTERFACE:${TERMAGE_GENERATED_INCLUDE_DIR}>
             $<BUILD_INTERFACE:${TERMAGE_PUBLIC_INCLUDE_DIR}>
-            $<INSTALL_INTERFACE:include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
         PRIVATE
             ${TERMAGE_PRIVATE_INCLUDE_DIRS}
             ${TERMAGE_SYSTEM_CODEC_INCLUDE_DIRS})
@@ -674,10 +676,50 @@ endif()
 
 include(GNUInstallDirs)
 
-install(TARGETS termage_static termage_shared
+set_target_properties(termage_static PROPERTIES EXPORT_NAME static)
+set_target_properties(termage_shared PROPERTIES EXPORT_NAME shared)
+add_library(termage_default INTERFACE)
+set_target_properties(termage_default PROPERTIES EXPORT_NAME termage)
+target_link_libraries(termage_default INTERFACE termage_shared)
+add_library(termage_cpp INTERFACE)
+set_target_properties(termage_cpp PROPERTIES EXPORT_NAME cpp)
+target_link_libraries(termage_cpp INTERFACE termage_default)
+target_compile_features(termage_cpp INTERFACE cxx_std_20)
+target_include_directories(termage_cpp INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/bindings/cpp/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+add_library(termage::static ALIAS termage_static)
+add_library(termage::shared ALIAS termage_shared)
+add_library(termage::termage ALIAS termage_default)
+add_library(termage::cpp ALIAS termage_cpp)
+
+if(TERMAGE_BUILD_CLI)
+    add_executable(termage_cli cli/main.c cli/options.c cli/commands.c)
+    set_target_properties(termage_cli PROPERTIES OUTPUT_NAME termage)
+    target_link_libraries(termage_cli PRIVATE termage_static)
+    termage_apply_warnings(termage_cli)
+    if(MINGW)
+        target_link_options(termage_cli PRIVATE -municode)
+    endif()
+    install(TARGETS termage_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+install(TARGETS termage_static termage_shared termage_default termage_cpp
+        EXPORT termageTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+include(CMakePackageConfigHelpers)
+set(TERMAGE_CMAKE_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/termage")
+configure_package_config_file(cmake/termageConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/termageConfig.cmake"
+    INSTALL_DESTINATION "${TERMAGE_CMAKE_INSTALL_DIR}")
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/termageConfigVersion.cmake"
+    VERSION "${TERMAGE_VERSION_NUMERIC}" COMPATIBILITY SameMajorVersion)
+install(EXPORT termageTargets NAMESPACE termage:: DESTINATION "${TERMAGE_CMAKE_INSTALL_DIR}")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/termageConfig.cmake"
+              "${CMAKE_CURRENT_BINARY_DIR}/termageConfigVersion.cmake"
+        DESTINATION "${TERMAGE_CMAKE_INSTALL_DIR}")
 install(FILES "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage.h"
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage_version.h"
@@ -715,6 +757,19 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/termage.pc"
 if(TERMAGE_BUILD_TESTS OR TERMAGE_FUZZING OR TERMAGE_BUILD_CONFORMANCE)
     if(TERMAGE_BUILD_TESTS)
         enable_testing()
+        if(TERMAGE_BUILD_CLI)
+            find_package(Python3 QUIET COMPONENTS Interpreter)
+            if(Python3_Interpreter_FOUND)
+                add_test(NAME termage-cli
+                    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/test_cli.py"
+                            "$<TARGET_FILE:termage_cli>")
+                if(UNIX)
+                    add_test(NAME termage-installer
+                        COMMAND "${Python3_EXECUTABLE}"
+                                "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/test_installer.py")
+                endif()
+            endif()
+        endif()
         if(TERMAGE_TARGET STREQUAL "windows")
             add_test(NAME termage-version-resolver COMMAND "${Python3_EXECUTABLE}"
                      "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-version.py")

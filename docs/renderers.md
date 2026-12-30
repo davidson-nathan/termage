@@ -13,7 +13,7 @@ choose one.
 | [iTerm2](protocols/iterm2.md) | `iterm2` | Inline bitmap graphics sent through OSC 1337. |
 | [SIXEL](protocols/sixel.md) | `sixel` | Palette-based bitmap graphics encoded in six-pixel bands. |
 | BlockFit | `blockfit` | Fits a block or shade glyph and two colors to each terminal cell. |
-| Dot-cell | `dot-cell` | Uses a 2×4 Braille pattern and two colors per cell. |
+| DotCell | `dotcell` | Uses a 2×4 Braille pattern and two colors per cell. |
 | Halfblock | `halfblock` | Uses an upper-half-block glyph to display two stacked color regions per cell. |
 
 See [Terminal compatibility](terminals.md) for supported hosts and settings.
@@ -22,7 +22,7 @@ See [Terminal compatibility](terminals.md) for supported hosts and settings.
 
 `TERMAGE_PROTOCOL=auto` is the only `TERMAGE_PROTOCOL` value that delegates to
 detection. A named selector forces that renderer, including `blockfit`,
-`dot-cell`, and `halfblock`; it does not check that the terminal can display the
+`dotcell`, and `halfblock`; it does not check that the terminal can display the
 selected glyphs or support the selected image protocol. `none` is not a valid
 selector. An invalid value is ignored by the environment scan.
 
@@ -128,7 +128,7 @@ and colors and work inside multiplexers without graphics passthrough.
 
 ```sh
 TERMAGE_PROTOCOL=blockfit ./build/showpng_c samples/data/chicky_512.png 40
-TERMAGE_PROTOCOL=dot-cell ./build/showpng_c samples/data/chicky_512.png 40
+TERMAGE_PROTOCOL=dotcell ./build/showpng_c samples/data/chicky_512.png 40
 TERMAGE_PROTOCOL=halfblock ./build/showpng_c samples/data/chicky_512.png 40
 ```
 
@@ -235,7 +235,7 @@ target size. The script builds the sample and supplies the bundled images.
 
 ```sh
 TERMAGE_PROTOCOL=halfblock ./scripts/gallery.sh 18 10
-TERMAGE_PROTOCOL=dot-cell TERMAGE_RES=high ./scripts/gallery.sh 18 10
+TERMAGE_PROTOCOL=dotcell TERMAGE_RES=high ./scripts/gallery.sh 18 10
 TERMAGE_PROTOCOL=blockfit TERMAGE_RES=low ./scripts/gallery.sh 18 10
 TERMAGE_PROTOCOL=blockfit TERMAGE_RES=extra ./scripts/gallery.sh 18 10
 ```

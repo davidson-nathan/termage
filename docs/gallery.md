@@ -21,7 +21,7 @@ TERMAGE_PROTOCOL=iterm2 ./scripts/gallery.sh
 TERMAGE_PROTOCOL=sixel ./scripts/gallery.sh
 TERMAGE_PROTOCOL=halfblock ./scripts/gallery.sh
 TERMAGE_PROTOCOL=blockfit ./scripts/gallery.sh
-TERMAGE_PROTOCOL=dot-cell ./scripts/gallery.sh
+TERMAGE_PROTOCOL=dotcell ./scripts/gallery.sh
 ```
 
 The terminal must support the selected protocol. Omit `TERMAGE_PROTOCOL` to let
