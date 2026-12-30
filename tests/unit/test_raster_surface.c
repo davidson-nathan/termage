@@ -42,7 +42,7 @@ static void reset(void)
 
 static int test_raster(termage_protocol protocol)
 {
-    termage_config cfg = {.write_fd = -1, .write_fn = capture, .protocol_override = protocol};
+    termage_config cfg = {.write_fd = -1, .write_fn = capture, .protocol_override = (int)protocol};
     termage_surface_options opts = TERMAGE_SURFACE_OPTIONS_INIT;
     termage_origin origin = {.col = 2, .row = 1, .preserve_cursor = 1};
     termage_placement placement = {.cols = 4, .rows = 3, .halign = -1, .valign = -1};
@@ -136,7 +136,7 @@ static int test_raster(termage_protocol protocol)
 
 static int test_managed(termage_protocol protocol)
 {
-    termage_config cfg = {.write_fd = -1, .write_fn = capture, .protocol_override = protocol};
+    termage_config cfg = {.write_fd = -1, .write_fn = capture, .protocol_override = (int)protocol};
     termage_surface_options opts = TERMAGE_SURFACE_OPTIONS_INIT;
     termage_origin origin = {.col = 2, .row = 1};
     termage_placement placement = {

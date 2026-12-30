@@ -55,7 +55,7 @@ static int tuple(const char *s, char separator, uint32_t *values, size_t count)
     return 1;
 }
 
-static int boolean(const char *s, int *out)
+static int parse_boolean(const char *s, int *out)
 {
     if (!strcmp(s, "true") || !strcmp(s, "on") || !strcmp(s, "1")) { *out = 1; return 1; }
     if (!strcmp(s, "false") || !strcmp(s, "off") || !strcmp(s, "0")) { *out = 0; return 1; }
@@ -145,7 +145,7 @@ static int setting(CliOptions *o, const char *key, const char *v)
     else if (KEY("sixel-dither") || KEY("stretch") || KEY("no-probe") ||
              KEY("preserve-cursor") || KEY("sync-output") || KEY("json") || KEY("dither"))
     {
-        if (!boolean(v, &b)) return 0;
+        if (!parse_boolean(v, &b)) return 0;
         if (KEY("sixel-dither")) o->config.sixel_dither = b;
         else if (KEY("stretch")) o->placement.preserve_aspect = !b;
         else if (KEY("no-probe")) o->no_probe = b;
