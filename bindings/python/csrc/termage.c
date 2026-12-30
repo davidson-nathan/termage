@@ -1811,6 +1811,9 @@ bool Base64_Encode(Buffer *out, const uint8_t *data, size_t size);
 /* Borrow the process environment. Its lifetime follows the host C runtime. */
 char **Platform_Environment(void);
 const char *Platform_Getenv(const char *name);
+/* Acquire a current environment snapshot for scanning, then release it. */
+char **Platform_EnvironmentSnapshot(void);
+void Platform_FreeEnvironmentSnapshot(char **environment);
 #endif
 
 /* ---- src/codec/codec.h ---- */
@@ -2305,6 +2308,7 @@ extern "C"
     } DetectProbeMode;
 
     termage_status Detect_EnvScan(char *const *envp, EnvResult *out);
+    termage_status Detect_CurrentEnvironment(EnvResult *out);
     DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env);
     termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGraphicsProbed,
                                     int sixelProbed);
@@ -63300,6 +63304,17 @@ static void Detect_RestoreProbePolicy(Context *ctx, int savedTimeout, int savedM
     ctx->probeSkipKittyGraphicsWait = savedSkip;
 }
 
+termage_status Detect_CurrentEnvironment(EnvResult *out)
+{
+    char **environment = Platform_EnvironmentSnapshot();
+    termage_status status;
+    if (environment == NULL)
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    status = Detect_EnvScan(environment, out);
+    Platform_FreeEnvironmentSnapshot(environment);
+    return status;
+}
+
 termage_status termage_detect(termage_context *context, int tty_fd)
 {
     Context *ctx = (Context *)context;
@@ -63313,7 +63328,7 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Detect_EnvScan(Platform_Environment(), &env);
+    status = Detect_CurrentEnvironment(&env);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -63435,7 +63450,7 @@ termage_status termage_probe_begin(termage_context *context)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Detect_EnvScan(Platform_Environment(), &env);
+    status = Detect_CurrentEnvironment(&env);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -63489,7 +63504,7 @@ termage_status termage_probe_end(termage_context *context, termage_protocol *pro
         return status;
     }
 
-    status = Detect_EnvScan(Platform_Environment(), &env);
+    status = Detect_CurrentEnvironment(&env);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -65535,6 +65550,16 @@ const char *Platform_Getenv(const char *name)
 {
     return getenv(name);
 }
+
+char **Platform_EnvironmentSnapshot(void)
+{
+    return Platform_Environment();
+}
+
+void Platform_FreeEnvironmentSnapshot(char **environment)
+{
+    (void)environment;
+}
 #endif
 
 #endif
@@ -65543,7 +65568,62 @@ const char *Platform_Getenv(const char *name)
 #if TERMAGE_OS_WINDOWS
 
 char **Platform_Environment(void) { return _environ; }
-const char *Platform_Getenv(const char *name) { return getenv(name); }
+
+/* The CRT environment can be stale when a host uses SetEnvironmentVariable.
+ * Four thread-local slots allow callers to retain up to three previous values
+ * while looking up another. A value expires on the fourth subsequent lookup. */
+const char *Platform_Getenv(const char *name)
+{
+#ifdef _MSC_VER
+    static __declspec(thread) char values[4][32768];
+    static __declspec(thread) unsigned int next;
+#else
+    static __thread char values[4][32768];
+    static __thread unsigned int next;
+#endif
+    char *value = values[next++ % 4U];
+    DWORD length;
+    SetLastError(ERROR_SUCCESS);
+    length = GetEnvironmentVariableA(name, value, 32768U);
+    if (length >= 32768U || (length == 0 && GetLastError() != ERROR_SUCCESS))
+        return NULL;
+    return value;
+}
+
+char **Platform_EnvironmentSnapshot(void)
+{
+    LPCH block = GetEnvironmentStringsA();
+    const char *entry;
+    size_t count = 0, bytes = 0, index;
+    char **result;
+    char *copy;
+    if (block == NULL)
+        return NULL;
+    for (entry = block; *entry != '\0'; entry += strlen(entry) + 1U)
+    {
+        ++count;
+        bytes += strlen(entry) + 1U;
+    }
+    result = malloc((count + 1U) * sizeof *result + bytes);
+    if (result != NULL)
+    {
+        copy = (char *)(result + count + 1U);
+        entry = block;
+        for (index = 0; index < count; ++index)
+        {
+            size_t length = strlen(entry) + 1U;
+            result[index] = copy;
+            memcpy(copy, entry, length);
+            copy += length;
+            entry += length;
+        }
+        result[count] = NULL;
+    }
+    FreeEnvironmentStringsA(block);
+    return result;
+}
+
+void Platform_FreeEnvironmentSnapshot(char **environment) { free(environment); }
 #endif
 
 #endif

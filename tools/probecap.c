@@ -414,7 +414,7 @@ int main(int argc, char **argv)
         return 2;
     }
 #endif
-    (void)Detect_EnvScan(Platform_Environment(), &env);
+    (void)Detect_CurrentEnvironment(&env);
 
     memset(&config, 0, sizeof config);
 #if TERMAGE_OS_WINDOWS

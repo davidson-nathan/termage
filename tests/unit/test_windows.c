@@ -1,4 +1,5 @@
 #include "platform/io.h"
+#include "platform/env.h"
 #include "platform/cells_windows.h"
 #include "platform/terminal.h"
 #include "platform/time.h"
@@ -34,6 +35,27 @@ static int Test_Detection(void)
     CHECK(Detect_EnvScan(remote, &env) == TERMAGE_STATUS_OK && !env.windowsTerminalHint);
     CHECK(Detect_EnvScan(mux, &env) == TERMAGE_STATUS_OK && !env.windowsTerminalHint);
     CHECK(Detect_EnvScan(screen, &env) == TERMAGE_STATUS_OK && !env.windowsTerminalHint);
+    return 0;
+}
+
+static int Test_ProcessEnvironment(void)
+{
+    char previous[32768];
+    DWORD length;
+    DWORD error;
+    EnvResult env;
+    const char *value;
+    SetLastError(ERROR_SUCCESS);
+    length = GetEnvironmentVariableA("TERMAGE_PROTOCOL", previous, sizeof previous);
+    error = GetLastError();
+    CHECK(length < sizeof previous);
+    CHECK(length != 0 || error == ERROR_SUCCESS || error == ERROR_ENVVAR_NOT_FOUND);
+    CHECK(SetEnvironmentVariableA("TERMAGE_PROTOCOL", "blockfit"));
+    value = Platform_Getenv("TERMAGE_PROTOCOL");
+    CHECK(value != NULL && strcmp(value, "blockfit") == 0);
+    CHECK(Detect_CurrentEnvironment(&env) == TERMAGE_STATUS_OK
+          && env.overrideSet && env.overrideProtocol == TERMAGE_PROTOCOL_BLOCKFIT);
+    CHECK(SetEnvironmentVariableA("TERMAGE_PROTOCOL", length || error == ERROR_SUCCESS ? previous : NULL));
     return 0;
 }
 
@@ -294,6 +316,7 @@ int main(void)
     if (capture) return Test_VisualCapture(capture);
     CHECK(Test_NativeCells() == 0);
     CHECK(Test_Detection() == 0);
+    CHECK(Test_ProcessEnvironment() == 0);
     CHECK(Test_Output() == 0);
     CHECK(Test_Redirection() == 0);
     CHECK(Test_HostProbe() == 0);

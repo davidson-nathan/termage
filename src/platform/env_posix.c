@@ -21,4 +21,14 @@ const char *Platform_Getenv(const char *name)
 {
     return getenv(name);
 }
+
+char **Platform_EnvironmentSnapshot(void)
+{
+    return Platform_Environment();
+}
+
+void Platform_FreeEnvironmentSnapshot(char **environment)
+{
+    (void)environment;
+}
 #endif

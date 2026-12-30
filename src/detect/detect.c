@@ -858,6 +858,17 @@ static void Detect_RestoreProbePolicy(Context *ctx, int savedTimeout, int savedM
     ctx->probeSkipKittyGraphicsWait = savedSkip;
 }
 
+termage_status Detect_CurrentEnvironment(EnvResult *out)
+{
+    char **environment = Platform_EnvironmentSnapshot();
+    termage_status status;
+    if (environment == NULL)
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    status = Detect_EnvScan(environment, out);
+    Platform_FreeEnvironmentSnapshot(environment);
+    return status;
+}
+
 termage_status termage_detect(termage_context *context, int tty_fd)
 {
     Context *ctx = (Context *)context;
@@ -871,7 +882,7 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Detect_EnvScan(Platform_Environment(), &env);
+    status = Detect_CurrentEnvironment(&env);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -993,7 +1004,7 @@ termage_status termage_probe_begin(termage_context *context)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Detect_EnvScan(Platform_Environment(), &env);
+    status = Detect_CurrentEnvironment(&env);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -1047,7 +1058,7 @@ termage_status termage_probe_end(termage_context *context, termage_protocol *pro
         return status;
     }
 
-    status = Detect_EnvScan(Platform_Environment(), &env);
+    status = Detect_CurrentEnvironment(&env);
 
     if (status != TERMAGE_STATUS_OK)
     {

@@ -47,6 +47,7 @@ extern "C"
     } DetectProbeMode;
 
     termage_status Detect_EnvScan(char *const *envp, EnvResult *out);
+    termage_status Detect_CurrentEnvironment(EnvResult *out);
     DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env);
     termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGraphicsProbed,
                                     int sixelProbed);
