@@ -33,7 +33,7 @@ The gallery uses the terminal's cell size when the terminal reports it. Run
 ## Platform support
 
 Linux, macOS, and native Windows x64 are covered by CI. See the
-[Windows build guide](docs/build-install-package.md#windows-x64-target) for
+[Windows build guide](docs/installing-and-packaging.md#windows-x64-target) for
 native Windows instructions.
 
 Other Unix systems have POSIX source compatibility, though individual systems
@@ -172,7 +172,7 @@ for runnable examples and language-specific guidance.
 - [C API reference](docs/api.md)
 - [Image formats, loaders, and limits](docs/image-formats.md)
 - [Installation guide](docs/installation.md)
-- [Build, install, and package Termage](docs/build-install-package.md)
+- [Build and test Termage](docs/building-and-testing.md)
 - [POSIX portability](docs/posix-portability.md)
 
 Static SVG decoding is optional. Enable it in the source CMake build with
@@ -194,16 +194,3 @@ Language-specific details are available in the [Go](bindings/go/README.md),
 
 Native Windows x64 builds are verified in CI. Interactive rendering has
 not yet been manually tested on a physical Windows machine.
-
-Clang-Tidy also analyzes the Windows platform sources with a MinGW-w64
-sysroot on Linux. On Debian or Ubuntu, install `clang-tidy` and
-`mingw-w64-x86-64-dev`, then run
-
-```sh
-python3 scripts/check-clang-tidy-windows.py --sysroot /usr/x86_64-w64-mingw32
-```
-
-Add `--all` to include shared library and CLI sources. This broader mode can
-report known analyzer false positives that require review. The platform-only
-check runs in CI and treats analyzer warnings as errors. Cross-analysis uses
-MinGW headers and does not replace the native Windows build.

@@ -25,7 +25,7 @@ termage --version
 `image`, `info`, `play` and `stream` accept `-` for stdin. Use `--` before a
 filename beginning with a dash. Still images support PNG, JPEG, WebP, GIF,
 QOI and optional SVG. SVG requires a build with `TERMAGE_SVG=ON` and the
-runtime dependencies described in the [build guide](build-install-package.md).
+runtime dependencies described in the [build guide](installing-and-packaging.md).
 Kitty and iTerm2 renderers are unavailable on native Windows builds.
 `play` loads GIF or WebP animations. `--loops 0` repeats until interrupted.
 Raw streams contain consecutive packed frames with no headers or row padding.

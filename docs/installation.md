@@ -178,8 +178,8 @@ npm install --save-dev @types/node
 ## Next steps
 
 See the [language quickstarts](bindings.md) for examples and the
-[build and packaging guide](build-install-package.md) for build options.
+[build and packaging guide](installing-and-packaging.md) for build options.
 
 ## Windows x64 target
 
-Build from source using CMake, Python 3.10+, and a C23-capable compiler in a Visual Studio developer shell. See the [Windows build guide](build-install-package.md#windows-x64-target) for commands and current validation status.
+Build from source using CMake, Python 3.10+, and a C23-capable compiler in a Visual Studio developer shell. See the [Windows build guide](installing-and-packaging.md#windows-x64-target) for commands and current validation status.

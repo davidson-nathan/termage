@@ -1,7 +1,7 @@
 # POSIX portability
 
 Linux and macOS have native builds. Windows x64 has a separate native build
-and [Windows build instructions](build-install-package.md#windows-x64-target).
+and [Windows build instructions](installing-and-packaging.md#windows-x64-target).
 Generic Unix provides POSIX source compatibility, unverified on individual
 systems. No binary packages are promised for individual Generic Unix systems.
 

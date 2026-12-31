@@ -2,7 +2,7 @@
 
 Use these examples to integrate Termage into your application. For installation
 commands and prerequisites, see the [installation guide](installation.md). For
-source builds and system libraries, see the [build guide](build-install-package.md).
+source builds and system libraries, see the [build guide](installing-and-packaging.md).
 
 ## Protocol selection
 
@@ -46,7 +46,7 @@ thirdparty/termage/
 
 The bundle's CMake entry point defines a static target. For installed libraries,
 headers, and pkg-config metadata, use the source build described in the
-[build guide](build-install-package.md). The amalgamation includes vendored image
+[build guide](installing-and-packaging.md). The amalgamation includes vendored image
 decoders and does not use system JPEG, WebP, or SVG selections.
 
 ## C
@@ -215,7 +215,7 @@ uses bounded native queues and copied frame submissions. See the
 The `@nathansan/termage` npm package provides CommonJS and ESM APIs over a
 Node-API 8 native addon. Its `index.d.ts` declares the TypeScript surface, so
 JavaScript and TypeScript callers use the same classes, option objects, and
-numeric enum values. Native Windows x64 is a target under validation. See the [Windows build guide](build-install-package.md#windows-x64-target).
+numeric enum values. Native Windows x64 is a target under validation. See the [Windows build guide](installing-and-packaging.md#windows-x64-target).
 Install Node.js 18 or newer, a C compiler, `make`, and Python 3, then:
 
 ```sh
