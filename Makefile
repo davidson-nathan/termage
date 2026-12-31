@@ -15,7 +15,7 @@ IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
 GO   ?= go
 
-.PHONY: build test lib ci c-sample-build c-sample-run c-gallery-build c-gallery-run c-gallery-matrix cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync check-go-amalgamation go-version go-sample-update go-sample-build go-sample-run bundle release help
+.PHONY: build test lib ci c-sample-build c-sample-run c-gallery-build c-gallery-run c-gallery-matrix cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run amalgamation-sync go-amalgamation-sync check-go-amalgamation go-version go-sample-update go-sample-build go-sample-run bundle release help
 
 # Build the native library and refresh the checked-in Go binding snapshot.
 build: go-amalgamation-sync
@@ -32,7 +32,7 @@ test: go-amalgamation-sync
 lib: build
 
 # Run the same single-platform checks as push CI. Release packaging is separate.
-ci:
+ci: amalgamation-sync
 	pnpm --dir bindings/nodejs install --ignore-scripts
 	pnpm --dir bindings/nodejs run format:check
 	bash scripts/ci-check.sh native
@@ -121,7 +121,11 @@ rust-sample-build: go-amalgamation-sync
 rust-sample-run: rust-sample-build
 	cd bindings/rust && cargo run -q -p termage --example showpng -- ../../$(IMG) $(COLS)
 
-# Refresh the generated Go binding amalgamation.
+# Refresh all checked-in binding snapshots from the native sources.
+amalgamation-sync:
+	bash scripts/sync-amalgamation.sh
+
+# Refresh only the generated Go binding amalgamation.
 go-amalgamation-sync:
 	bash scripts/sync-amalgamation.sh go
 
@@ -139,7 +143,7 @@ go-sample-update:
 	cd samples/go/showpng && GOWORK=off $(GO) get github.com/davidson-nathan/termage/bindings/go@latest
 
 # The published binding includes its C amalgamation.
-go-sample-build: go-sample-update
+go-sample-build: go-amalgamation-sync go-sample-update
 	mkdir -p build
 	cd samples/go/showpng && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false $(GO) build -mod=mod -o ../../../build/showpng_go .
 
@@ -148,11 +152,11 @@ go-sample-run: go-sample-build
 	env -u LD_LIBRARY_PATH build/showpng_go $(IMG) $(COLS)
 
 # Generate the drop-in C, C++, and Rust bundle under dist/bundle.
-bundle: go-amalgamation-sync
+bundle: amalgamation-sync
 	python3 tools/make_release_bundle.py
 
 # Build the complete local release archive set under dist/release.
-release: go-amalgamation-sync
+release: amalgamation-sync
 	TERMAGE_SIGN=0 bash scripts/make-release.sh
 
 # List all targets
@@ -176,6 +180,7 @@ help:
 	@echo "  rust-sample-build - build the Rust showpng example (cargo, workdir bindings/rust)"
 	@echo "  rust-sample-run   - run the Rust sample: cargo run --example showpng -- ../../\$$(IMG) \$$(COLS)"
 	@echo "  go-amalgamation-sync - refresh the generated Go binding amalgamation"
+	@echo "  amalgamation-sync - refresh Go, Python and Node.js binding snapshots"
 	@echo "  go-sample-build - build the Go showpng sample -> build/showpng_go"
 	@echo "  go-sample-run   - run the Go sample: build/showpng_go \$$(IMG) \$$(COLS)"
 	@echo "  bundle          - generate the C, C++, and Rust bundle folder dist/bundle"
@@ -184,7 +189,7 @@ help:
 	@echo "Variables: IMG (default: $(IMG)), COLS (default: $(COLS)), GALLERY_COLS and GALLERY_ROWS (set together), TERMAGE_PROTOCOL (env)"
 
 .PHONY: version-test
-version-test: ## Test release version verification
+version-test: go-amalgamation-sync ## Test release version verification
 	python3 -B scripts/test-release-artifacts.py
 	sh scripts/test-version.sh
 

@@ -49357,6 +49357,7 @@ static void Gif_BlitFrame(uint8_t *canvas, uint32_t canvasWidth, uint32_t canvas
                 break;
             }
 
+            /* The caller blits only after LZW decoding fills the entire frame. */
             index = indices[(size_t)y * (size_t)frameWidth + (size_t)x];
 
             if (transparentIndex >= 0 && (int)index == transparentIndex)
@@ -49516,6 +49517,7 @@ static termage_status Gif_DecodeImageData(GifReader *reader, uint16_t frameWidth
     }
 
     pixelCount = (size_t)pixelCount64;
+    /* Successful LZW decoding writes every index before the buffer is used. */
     indices = malloc(pixelCount);
 
     if (indices == NULL)
@@ -54705,6 +54707,8 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba, ui
         return status;
     }
 
+    /* Image_CheckLimits rejects zero dimensions; checked multiplication keeps
+     * their nonzero byte count from wrapping before allocation. */
     copy = malloc(total);
 
     if (copy == NULL)
@@ -59605,6 +59609,7 @@ termage_status AnimationRenderer_Stop(Animation *animation)
 
     renderer = animation->renderer;
 
+    /* Prepare requires and retains a non-null context for the renderer. */
     if (!renderer->prepared)
     {
         AnimationRenderer_ClearKittyImageId(renderer, animation);
@@ -60167,8 +60172,9 @@ static termage_status Stream_NewCopy(Animation *animation, const termage_frame_v
         free(frame);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
-
     copyStride = rowBytes;
+    /* The caller validates nonzero dimensions and pixel format before copying.
+     * Checked multiplication preserves that nonzero byte count here. */
     frame->ownedPlanes[0] = malloc(bytes);
 
     if (frame->ownedPlanes[0] == NULL)

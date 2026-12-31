@@ -62,6 +62,13 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Verify committed binding snapshots
+        run: |
+          bash scripts/check-amalgamation.sh || {
+            echo "error: run make amalgamation-sync and commit the generated files before releasing" >&2
+            exit 1
+          }
+
   package:
     name: Package
     needs: version
@@ -80,6 +87,7 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          make amalgamation-sync
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
             test "$(sh scripts/version.sh exact-tag)" = "$GITHUB_REF_NAME"
           fi
@@ -162,6 +170,8 @@ jobs:
           cache: false
       - name: Set up Rust
         run: rustup default stable
+      - name: Refresh binding snapshots
+        run: make amalgamation-sync
       - name: Build release artifacts
         run: TERMAGE_SIGN=0 bash scripts/make-release.sh
       - name: Verify release artifacts

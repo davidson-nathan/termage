@@ -37,6 +37,9 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      - name: Refresh and verify binding snapshots
+        shell: bash
+        run: PYTHON=python bash scripts/ci-sync-amalgamation.sh
       - name: Install pinned LLVM and cgo compiler
         run: |
           choco install llvm --version=19.1.7 --yes --no-progress --allow-downgrade

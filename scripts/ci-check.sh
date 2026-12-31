@@ -6,6 +6,11 @@ cd "$(dirname "$0")/.."
 case "${1:-}" in
 native)
 	python3 scripts/check-workflow-actions.py
+	if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+		bash scripts/ci-sync-amalgamation.sh
+	else
+		make amalgamation-sync
+	fi
 	bash scripts/check-amalgamation.sh
 	python3 scripts/check-binding-coverage.py
 	cmake -S . -B build/ci -DTERMAGE_WARNINGS_AS_ERRORS=ON -DTERMAGE_BUILD_TESTS=ON

@@ -34,7 +34,7 @@ else
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/termage-amalgamation.XXXXXX")
     trap 'rm -r -- "$tmp"' EXIT
 fi
-python3 tools/amalgamate.py --out-dir "$tmp" \
+"${PYTHON:-python3}" tools/amalgamate.py --out-dir "$tmp" \
 	--version "$version" --version-header-fallback
 
 for target in "${targets[@]}"; do
