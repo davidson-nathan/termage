@@ -85,7 +85,7 @@ root. The commands use shasum for checksum verification.
 ```sh
 (
   set -eu
-  version=0.3.1
+  version=0.3.2
   archive="termage-${version}-bundle.tar.gz"
   release="https://github.com/davidson-nathan/termage/releases/download/v${version}"
   curl -fLO "$release/$archive"
@@ -131,7 +131,7 @@ Add the Git dependency to your Cargo project. The build requires a C compiler
 for your platform. Choose a tag that contains the Rust binding you need.
 
 ```sh
-cargo add termage --git https://github.com/davidson-nathan/termage.git --tag v0.3.1
+cargo add termage --git https://github.com/davidson-nathan/termage.git --tag v0.3.2
 ```
 
 Change `--tag` to select another version. Cargo records the resolved commit
@@ -151,13 +151,13 @@ Go records the selected version in your project's `go.mod`.
 ## Python
 
 Install the binding from the repository using pip. Python 3.10+ or PyPy, Git,
-and a C compiler are required. The command selects the v0.3.1 release tag.
+and a C compiler are required. The command selects the v0.3.2 release tag.
 
 ```sh
-python -m pip install "git+https://github.com/davidson-nathan/termage.git@v0.3.1#subdirectory=bindings/python"
+python -m pip install "git+https://github.com/davidson-nathan/termage.git@v0.3.2#subdirectory=bindings/python"
 ```
 
-Replace `v0.3.1` with another tag or commit to select a different source revision. From a checkout, run `python -m pip install ./bindings/python`.
+Replace `v0.3.2` with another tag or commit to select a different source revision. From a checkout, run `python -m pip install ./bindings/python`.
 
 ## JavaScript and TypeScript
 
@@ -165,7 +165,7 @@ Install the npm package in your project. Node.js 18+, a C compiler, make,
 and Python 3 are required to build the native addon.
 
 ```sh
-npm install @nathansan/termage@0.3.1
+npm install @nathansan/termage@0.3.2
 ```
 
 The package includes TypeScript declarations. Install Node.js types for

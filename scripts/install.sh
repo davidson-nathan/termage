@@ -15,7 +15,7 @@ Install Termage from a GitHub release.
 Usage: install.sh [--version VERSION|latest] [--prefix DIRECTORY] [--source]
 
 Options:
-  --version VERSION  Install a release such as 0.3.1 or v0.3.1 (default: latest)
+  --version VERSION  Install a release such as 0.3.2 or v0.3.2 (default: latest)
   --prefix DIRECTORY Install under DIRECTORY (default: $HOME/.local)
   --source           Build from source instead of using a verified SDK archive
   -h, --help         Show this help

@@ -12,7 +12,7 @@ compiler. The commands below install under `~/.local` with the bundled JPEG
 and WebP codecs.
 
 ```sh
-version=0.3.1
+version=0.3.2
 curl -fL "https://github.com/davidson-nathan/termage/archive/refs/tags/v$version.tar.gz" -o termage.tar.gz &&
   mkdir "termage-$version" &&
   tar -xzf termage.tar.gz -C "termage-$version" --strip-components=1 &&

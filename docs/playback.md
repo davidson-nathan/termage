@@ -1,6 +1,6 @@
 # Play video and animations
 
-This guide uses the Termage v0.3.1 API. Start with
+This guide uses the Termage v0.3.2 API. Start with
 [embedding Termage](embedding.md) for terminal detection, placement and cleanup.
 
 ## Choose a playback path

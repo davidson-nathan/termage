@@ -1,6 +1,6 @@
 {
   "name": "@nathansan/termage",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Terminal image rendering for JavaScript and TypeScript",
   "license": "Apache-2.0",
   "repository": {

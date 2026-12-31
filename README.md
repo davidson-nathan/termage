@@ -74,7 +74,7 @@ export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFI
 #### Rust
 
 ```sh
-cargo add termage --git https://github.com/davidson-nathan/termage.git --tag v0.3.1
+cargo add termage --git https://github.com/davidson-nathan/termage.git --tag v0.3.2
 ```
 
 #### Go
@@ -86,7 +86,7 @@ go get github.com/davidson-nathan/termage/bindings/go
 #### Python
 
 ```sh
-python -m pip install "git+https://github.com/davidson-nathan/termage.git@v0.3.1#subdirectory=bindings/python"
+python -m pip install "git+https://github.com/davidson-nathan/termage.git@v0.3.2#subdirectory=bindings/python"
 ```
 
 #### JavaScript and TypeScript

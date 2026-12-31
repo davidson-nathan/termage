@@ -2,6 +2,31 @@
 
 Release notes for Termage are listed in reverse chronological order.
 
+## [0.3.2] — 2026-12-31
+
+### Added
+
+- Add native Windows x64 support and Windows console cell rendering.
+- Add the `termage` CLI for images, playback, raw streaming and diagnostics.
+- Add a portable WebAssembly backend for JavaScript and TypeScript.
+- Add managed surface policies, raster occlusion, damage reporting and generation checks.
+- Add preferred renderer selection with automatic fallback.
+- Export CMake SDK targets and install the CLI by default.
+- Add rendering quality comparison tools.
+- Add generic POSIX Unix source compatibility.
+
+### Changed
+
+- Isolate platform services behind private contracts.
+- Optimize SIXEL band encoding.
+- Expand cross-language validation and release artifact checks.
+
+### Fixed
+
+- Correct animation creation strict-aliasing violations.
+- Fix Windows environment detection and platform exports.
+- Improve cross-platform builds and standalone consumer packaging.
+
 ## [0.3.1] — 2026-12-26
 
 ### Added
