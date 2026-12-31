@@ -395,6 +395,7 @@ static int stream_raw(termage_context *ctx, const CliOptions *o)
     termage_status status;
     uint64_t due = 0;
     int result = 0;
+    /* cli_parse requires a path for CLI_STREAM. */
     source.file = !strcmp(o->path, "-") ? stdin : cli_open(o->path, "rb");
     if (!source.file) { fprintf(stderr, "termage: %s: %s\n", o->path, strerror(errno)); return 1; }
     source.width = o->width; source.height = o->height; source.format = o->pixel_format;

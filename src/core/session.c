@@ -569,6 +569,7 @@ termage_status AnimationRenderer_Stop(Animation *animation)
 
     renderer = animation->renderer;
 
+    /* Prepare requires and retains a non-null context for the renderer. */
     if (!renderer->prepared)
     {
         AnimationRenderer_ClearKittyImageId(renderer, animation);

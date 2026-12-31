@@ -9,6 +9,15 @@ permissions:
   contents: read
 
 jobs:
+  windows-clang-tidy:
+    name: Windows platform Clang-Tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install Clang-Tidy and MinGW headers
+        run: sudo apt-get update && sudo apt-get install -y clang-tidy mingw-w64-x86-64-dev
+      - name: Analyze Windows platform sources
+        run: python3 scripts/check-clang-tidy-windows.py --sysroot /usr/x86_64-w64-mingw32
   windows:
     name: Test (${{ matrix.os }})
     strategy:

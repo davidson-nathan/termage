@@ -168,6 +168,7 @@ static int Test_Utf8File(void)
     HANDLE file;
     DWORD written;
     size_t count;
+    int fixtureError, closeResult;
     termage_context *ctx = NULL;
     termage_image *image = NULL;
     CHECK(GetTempPathW(MAX_PATH, dir) && GetTempFileNameW(dir, L"tmg", 0, original));
@@ -178,7 +179,9 @@ static int Test_Utf8File(void)
     fixture = fopen("tests/fixtures/jpeg/one_by_one.jpg", "rb");
     CHECK(fixture != NULL);
     count = fread(bytes, 1, sizeof bytes, fixture);
-    CHECK(count > 0 && !ferror(fixture) && fclose(fixture) == 0);
+    fixtureError = ferror(fixture);
+    closeResult = fclose(fixture);
+    CHECK(count > 0 && !fixtureError && closeResult == 0);
     file = CreateFileW(path, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(file != INVALID_HANDLE_VALUE);
     CHECK(WriteFile(file, bytes, (DWORD)count, &written, NULL) && written == count);

@@ -45,6 +45,16 @@ class CliTests(unittest.TestCase):
             config.write_text("cols=nope\n", encoding="utf8")
             self.assertEqual(run_cli("config", "check", "--config", config).returncode, 2)
 
+    def test_kitty_zlib_level(self):
+        for level in range(1, 10):
+            with self.subTest(level=level):
+                result = run_cli("config", "check", "--kitty-zlib-level", level)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        for level in ("0", "10", "bogus", ""):
+            with self.subTest(level=level):
+                result = run_cli("config", "check", f"--kitty-zlib-level={level}")
+                self.assertEqual(result.returncode, 2, result.stderr)
+
     def test_environment_validation(self):
         result = run_cli("config", "check", "--json", env={"TERMAGE_PROTOCOL": "bogus"})
         self.assertEqual(result.returncode, 1)

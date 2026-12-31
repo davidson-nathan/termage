@@ -178,10 +178,15 @@ fn main() {
     println!("cargo:rustc-cfg=termage_version_generated");
     println!("cargo:rustc-check-cfg=cfg(termage_version_generated)");
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let c_file = manifest_dir.join("../../termage.c");
     let bundle_dir = manifest_dir.join("../..");
+    let version_file = manifest_dir.join("src/version_generated.rs");
 
     println!("cargo:rerun-if-changed={}", c_file.display());
+    println!("cargo:rerun-if-changed={}", version_file.display());
+    std::fs::copy(&version_file, out_dir.join("version_generated.rs"))
+        .expect("copy generated Termage version constants");
 
     cc::Build::new()
         .file(&c_file)

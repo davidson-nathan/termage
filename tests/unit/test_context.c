@@ -325,6 +325,7 @@ static int TestProtocolSetters(void)
     CHECK(termage_context_create(&publicCtx, &config) == TERMAGE_STATUS_OK);
     ctx = (Context *)publicCtx;
     CHECK(termage_set_protocol_preferred(publicCtx, TERMAGE_PROTOCOL_NONE) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    /* Values outside the protocol range exercise API validation. */
     CHECK(termage_set_protocol_preferred(publicCtx, (termage_protocol)-1) == TERMAGE_STATUS_INVALID_ARGUMENT);
     CHECK(termage_set_protocol_preferred(publicCtx, (termage_protocol)(TERMAGE_PROTOCOL_DOT_CELL + 1)) == TERMAGE_STATUS_INVALID_ARGUMENT);
     CHECK(ctx->protocolOverride == TERMAGE_PROTOCOL_HALFBLOCK);

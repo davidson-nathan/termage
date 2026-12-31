@@ -194,3 +194,16 @@ Language-specific details are available in the [Go](bindings/go/README.md),
 
 Native Windows x64 builds are verified in CI. Interactive rendering has
 not yet been manually tested on a physical Windows machine.
+
+Clang-Tidy also analyzes the Windows platform sources with a MinGW-w64
+sysroot on Linux. On Debian or Ubuntu, install `clang-tidy` and
+`mingw-w64-x86-64-dev`, then run
+
+```sh
+python3 scripts/check-clang-tidy-windows.py --sysroot /usr/x86_64-w64-mingw32
+```
+
+Add `--all` to include shared library and CLI sources. This broader mode can
+report known analyzer false positives that require review. The platform-only
+check runs in CI and treats analyzer warnings as errors. Cross-analysis uses
+MinGW headers and does not replace the native Windows build.

@@ -445,8 +445,9 @@ static termage_status Stream_NewCopy(Animation *animation, const termage_frame_v
         free(frame);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
-
     copyStride = rowBytes;
+    /* The caller validates nonzero dimensions and pixel format before copying.
+     * Checked multiplication preserves that nonzero byte count here. */
     frame->ownedPlanes[0] = malloc(bytes);
 
     if (frame->ownedPlanes[0] == NULL)

@@ -111,6 +111,7 @@ void TestVersionAndStatus()
 {
     const char *version = termage::Version();
     CHECK(version != nullptr);
+    if (version == nullptr) return;
     CHECK(version[0] != '\0');
 
     CHECK(std::strcmp(version, TERMAGE_VERSION_STRING) == 0);
@@ -121,6 +122,7 @@ void TestVersionAndStatus()
 
     const char *okStr = termage::StatusString(termage::Status::Ok);
     CHECK(okStr != nullptr);
+    if (okStr == nullptr) return;
     CHECK(okStr[0] != '\0');
 }
 
@@ -400,6 +402,7 @@ void TestMoveSemantics()
     termage::Animation animation = std::move(animResult).Value();
     CHECK(animation.IsValid());
 
+    // IsValid is safe on moved-from wrappers and verifies that ownership transferred.
     termage::Context movedContext = std::move(context);
     CHECK(movedContext.IsValid());
     CHECK(!context.IsValid());

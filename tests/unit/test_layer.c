@@ -82,6 +82,7 @@ static int TestLayerValidation(void)
     termage_placement placement = {.cols = 4, .rows = 2};
     termage_surface *surface = NULL;
     termage_context *ctx = NULL;
+    /* An out-of-range plane must be rejected by the layer setter. */
     termage_layer bad = {(termage_layer_plane)7, 0U};
 
     CHECK(open_context(TERMAGE_PROTOCOL_HALFBLOCK, &ctx));

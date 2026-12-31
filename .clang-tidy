@@ -1,0 +1,3 @@
+# The generic API-name check flags safe uses of standard C functions as well.
+# Retain the analyzer's specific security and bounds diagnostics.
+Checks: 'clang-analyzer-*,-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling'

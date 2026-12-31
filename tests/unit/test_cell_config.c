@@ -60,6 +60,7 @@ static int TestInvalidValuesUseDefaults(void)
 
     memset(&config, 0, sizeof config);
     config.write_fd = -1;
+    /* Deliberately invalid enum values must fall back to the defaults. */
     config.cell_resolution = (termage_cell_resolution)99;
     config.cell_dither = (termage_cell_dither)99;
     config.blockfit_grid = 3U;

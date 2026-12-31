@@ -50,6 +50,8 @@ typedef struct FakeProfile
     uint32_t cellHeight;
     uint32_t gridCols;
     uint32_t gridRows;
+    /* Non-zero: force this protocol and skip probing. */
+    int protocolOverride;
     const uint8_t *passthrough;
     size_t passthroughSize;
     int sixelDraw;
@@ -62,9 +64,6 @@ typedef struct FakeProfile
      * animation follow-up (still-image-error profiles, non-Kitty profiles). */
     const uint8_t *kittyAnimResponse;
     size_t kittyAnimResponseSize;
-    /* Non-zero: force this protocol via termage_config.protocol_override and
-     * skip probing entirely (forced capability profile). */
-    int protocolOverride;
 } FakeProfile;
 
 typedef struct FakeCapture
@@ -172,14 +171,14 @@ static const FakeProfile k_profiles[] = {
      20u,
      80u,
      24u,
+     0,
      k_nonScrollerPassthrough,
      sizeof k_nonScrollerPassthrough,
      1,
      24u,
      7u,
      NULL,
-     0u,
-     0},
+     0u},
     {"scroller",
      "screen",
      "screen-session",
@@ -192,14 +191,14 @@ static const FakeProfile k_profiles[] = {
      24u,
      80u,
      24u,
+     0,
      k_scrollerPassthrough,
      sizeof k_scrollerPassthrough,
      1,
      24u,
      7u,
      NULL,
-     0u,
-     0},
+     0u},
     {"kitty-error",
      "xterm-kitty",
      NULL,
@@ -212,14 +211,14 @@ static const FakeProfile k_profiles[] = {
      16u,
      80u,
      24u,
+     0,
      k_kittyErrorPassthrough,
      sizeof k_kittyErrorPassthrough,
      0,
      0u,
      0u,
      NULL,
-     0u,
-     0},
+     0u},
     {/* Still-image OK + animation OK → full Kitty with animation. */
      "kitty-animation",
      "xterm-kitty",
@@ -233,14 +232,14 @@ static const FakeProfile k_profiles[] = {
      16u,
      80u,
      24u,
+     0,
      k_kittyOkPassthrough,
      sizeof k_kittyOkPassthrough,
      0,
      0u,
      0u,
      k_kittyAnimOk,
-     sizeof k_kittyAnimOk - 1u,
-     0},
+     sizeof k_kittyAnimOk - 1u},
     {/* Still-image OK + animation E → basic Kitty, animation cleared. */
      "kitty-basic-only",
      "xterm-kitty",
@@ -254,14 +253,14 @@ static const FakeProfile k_profiles[] = {
      16u,
      80u,
      24u,
+     0,
      k_kittyBasicOnlyPassthrough,
      sizeof k_kittyBasicOnlyPassthrough,
      0,
      0u,
      0u,
      k_kittyAnimError,
-     sizeof k_kittyAnimError - 1u,
-     0},
+     sizeof k_kittyAnimError - 1u},
     {/* Forced capability profile: protocol_override selects Kitty graphics
       * without probing. No probe bits are present, so
       * Context_ApplyBackendCapabilities keeps the vtable default record
@@ -278,14 +277,14 @@ static const FakeProfile k_profiles[] = {
      16u,
      80u,
      24u,
+     TERMAGE_PROTOCOL_KITTY_GRAPHICS,
      NULL,
      0u,
      0,
      0u,
      0u,
      NULL,
-     0u,
-     TERMAGE_PROTOCOL_KITTY_GRAPHICS},
+     0u},
 };
 
 static const FakeProfile *Fake_FindProfile(const char *name)

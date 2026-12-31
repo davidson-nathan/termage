@@ -732,6 +732,7 @@ static void Gif_BlitFrame(uint8_t *canvas, uint32_t canvasWidth, uint32_t canvas
                 break;
             }
 
+            /* The caller blits only after LZW decoding fills the entire frame. */
             index = indices[(size_t)y * (size_t)frameWidth + (size_t)x];
 
             if (transparentIndex >= 0 && (int)index == transparentIndex)
@@ -891,6 +892,7 @@ static termage_status Gif_DecodeImageData(GifReader *reader, uint16_t frameWidth
     }
 
     pixelCount = (size_t)pixelCount64;
+    /* Successful LZW decoding writes every index before the buffer is used. */
     indices = malloc(pixelCount);
 
     if (indices == NULL)

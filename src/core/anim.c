@@ -350,6 +350,8 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba, ui
         return status;
     }
 
+    /* Image_CheckLimits rejects zero dimensions; checked multiplication keeps
+     * their nonzero byte count from wrapping before allocation. */
     copy = malloc(total);
 
     if (copy == NULL)

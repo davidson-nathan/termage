@@ -235,6 +235,7 @@ static int setting(CliOptions *o, const char *key, const char *v)
         uint32_t dims[2];
         if (strlen(v) >= sizeof o->cell_size || !tuple(v, 'x', dims, 2) || !dims[0] || !dims[1])
             return 0;
+        /* The length was checked above. */
         strcpy(o->cell_size, v);
     }
     else if (KEY("kitty-payload") || KEY("kitty-zlib-level") || KEY("kitty-verbose") ||
@@ -248,15 +249,17 @@ static int setting(CliOptions *o, const char *key, const char *v)
         if (KEY("kitty-payload"))
         { if (!choice(v, payload, 3, &c)) return 0; dest = o->kitty_payload; }
         else if (KEY("kitty-zlib-level"))
-        { if (!choice(v, levels, 9, &c)) return 0; dest = o->kitty_zlib; }
+        { if (!choice(v, levels, sizeof levels / sizeof levels[0], &c)) return 0; dest = o->kitty_zlib; }
         else if (KEY("windows-output"))
         { if (!choice(v, windows, 3, &c)) return 0; dest = o->windows_output; }
         else
         {
             if (!choice(v, switches, 2, &c)) return 0;
+            /* Store the switch as a one-character string for the environment setting. */
             if (KEY("kitty-verbose")) { strcpy(o->kitty_verbose, c == 0 ? "1" : "0"); return 1; }
             dest = o->exif;
         }
+        /* choice accepts only the short literals above, which fit the 64-byte fields. */
         strcpy(dest, v);
     }
     else if (KEY("loops")) return number(v, UINT32_MAX, &o->loops);
@@ -268,6 +271,7 @@ static int setting(CliOptions *o, const char *key, const char *v)
     else if (KEY("output"))
     {
         if (!*v || strlen(v) >= sizeof o->output) return 0;
+        /* The length was checked above. */
         strcpy(o->output, v);
     }
     else return 0;
